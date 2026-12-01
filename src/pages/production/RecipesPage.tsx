@@ -21,7 +21,7 @@ import {
   type SortOption,
 } from "../../components/shared/ui-kit";
 import { homePath } from "../../utils/auth";
-import { getIngredient, usableLotQuantity } from "../shared/business-demo";
+import { getIngredient } from "../shared/business-demo";
 import type {
   ProductionBatch,
   RecipeApproval,
@@ -31,13 +31,16 @@ import type {
   RecipeVersion,
 } from "../shared/business-demo";
 import {
-  formatCurrency,
   formatDate,
   getTodayISO,
   makeId,
 } from "../shared/formatters";
 import { matchIngredientInRecipe } from "../shared/recipe-helpers";
-import { useDemoState } from "../shared/useDemoState";
+import type { DemoState } from "../shared/business-demo";
+import { useOriginalCatalog } from "../inventory/useOriginalCatalog";
+import { recipePath, type Recipe } from "../inventory/catalog-workflow-api";
+import { inventoryError } from "../inventory/inventory-api";
+import { canOperate, writeOperation } from "../shared/operations-api";
 
 type RecipeSortKey =
   | "priority-asc"
@@ -145,7 +148,8 @@ function bumpVersion(ver: string): string {
 
 export default function RecipesPage() {
   const toast = useToast();
-  const [data, setData] = useDemoState();
+  const { data, records, reload } = useOriginalCatalog("recipes");
+  const [saving, setSaving] = useState(false);
 
   const [ui, setUi] = usePageUiState<{
     search: string;
@@ -350,155 +354,13 @@ export default function RecipesPage() {
     setReplaceOpen(true);
   }
 
-  function applyQuickReplace() {
-    if (!fromIngId || !toIngId || selectedRecipeIds.length === 0) return;
-    const fromIng = getIngredient(data, fromIngId);
-    const toIng = getIngredient(data, toIngId);
-    if (!fromIng || !toIng) return;
-
-    const prevRecipes = data.recipes;
-    const prevBatches = data.batches;
-    const parsedQty = Number(customNewQty);
-    const useCustomQty = customNewQty.trim() !== "" && Number.isFinite(parsedQty) && parsedQty > 0;
-
-    const affectedBatches = data.batches.filter((b) => {
-      const rec = data.recipes.find((r) => r.id === b.recipeId);
-      const outputId = rec?.outputIngredientId;
-      return (
-        outputId === fromIngId ||
-        b.inputs.some((inp) => inp.ingredientId === fromIngId)
-      );
-    });
-
-    const remakeBatches: ProductionBatch[] = [];
-    if (disposition === "discard-remake") {
-      // Khởi tạo lệnh sản xuất bù (Remake Batch) cho bán thành phẩm/công thức bị thu hồi
-      remakeBatches.push({
-        id: makeId("batch-remake"),
-        code: `REMAKE-${getTodayISO().replace(/-/g, "").slice(2)}-${data.batches.length + 1}`,
-        recipeId: selectedRecipeIds[0],
-        shift: "Ca sáng",
-        plannedQuantity: 10000,
-        inputs: [],
-        actualQuantity: null,
-        wasteQuantity: null,
-        unit: toIng.baseUnit,
-        startedAt: `${getTodayISO()}T09:00`,
-        expiryDate: "",
-        quality: "unchecked",
-        operator: "Nhân viên chế biến (Lệnh làm lại)",
-        approver: "",
-        status: "planned",
-        distributions: [],
-      });
-    }
-
-    setData((current) => ({
-      ...current,
-      recipes: current.recipes.map((recipe) => {
-        if (!selectedRecipeIds.includes(recipe.id)) return recipe;
-        const nextIngredients = recipe.ingredients.map((line) => {
-          if (line.ingredientId === fromIngId) {
-            return {
-              ...line,
-              ingredientId: toIngId,
-              quantity: useCustomQty ? parsedQty : line.quantity,
-              unit: toIng.baseUnit,
-              note: `Thay từ ${fromIng.name}`,
-            };
-          }
-          // Nếu đang khớp gián tiếp qua F1 mà người dùng chọn tách/đổi trực tiếp sang NL mới:
-          const lineIng = current.ingredients.find((i) => i.id === line.ingredientId);
-          if (
-            lineIng?.tier === "F1" &&
-            lineIng.parentF0Items?.some((f0) => f0.ingredientId === fromIngId)
-          ) {
-            return {
-              ...line,
-              ingredientId: toIngId,
-              quantity: useCustomQty ? parsedQty : line.quantity,
-              unit: toIng.baseUnit,
-              note: `Tách nhánh khỏi ${lineIng.name}`,
-            };
-          }
-          return line;
-        });
-
-        const historyEntry = {
-          id: makeId("rep-hist"),
-          date: getTodayISO(),
-          actor: "Quản lý sản phẩm",
-          fromIngredientId: fromIngId,
-          toIngredientId: toIngId,
-          disposition,
-          note:
-            disposition === "discard-remake"
-              ? `Thu hồi & hủy ${affectedBatches.length} mẻ cũ; tạo lệnh làm lại`
-              : "Bán hết lô cũ còn hạn, áp dụng NL mới cho mẻ tiếp theo",
-        };
-
-        return {
-          ...recipe,
-          version: bumpVersion(recipe.version),
-          effectiveDate: getTodayISO(),
-          changeReason: `Thay nhanh: ${fromIng.name} -> ${toIng.name}`,
-          ingredients: nextIngredients,
-          replacementHistory: [historyEntry, ...(recipe.replacementHistory ?? [])],
-        };
-      }),
-      batches:
-        disposition === "discard-remake"
-          ? [
-            ...remakeBatches,
-            ...current.batches.map((b) =>
-              affectedBatches.some((ab) => ab.id === b.id)
-                ? { ...b, status: "held" as const }
-                : b,
-            ),
-          ]
-          : current.batches,
-    }));
-
-    setUndoSnapshot({
-      recipes: prevRecipes,
-      batches: prevBatches,
-      label: `Đã thay "${fromIng.name}" -> "${toIng.name}" cho ${selectedRecipeIds.length} công thức`,
-    });
-    setReplaceOpen(false);
-    toast.success(
-      `Đã cập nhật ${selectedRecipeIds.length} công thức (các món khác giữ nguyên).`,
-    );
-  }
-
-  function updateRecipePriority(recipe: RecipeVersion, priority: RecipePriority) {
-    setData((current) => ({
-      ...current,
-      recipes: current.recipes.map((r) => (r.id === recipe.id ? { ...r, priority } : r)),
-    }));
-    toast.info(`Đã đặt độ ưu tiên ${PRIORITY_META[priority].label} cho ${recipe.code}.`);
-  }
-
-  const currentCost = (recipe: RecipeVersion) =>
-    recipe.ingredients
-      .filter((line) => line.useType !== "optional-topping")
-      .reduce((sum, line) => {
-        const lots = data.lots.filter(
-          (lot) =>
-            lot.ingredientId === line.ingredientId && usableLotQuantity(lot) > 0,
-        );
-        const totalQty = lots.reduce((value, lot) => value + usableLotQuantity(lot), 0);
-        const totalValue = lots.reduce(
-          (value, lot) => value + usableLotQuantity(lot) * lot.unitCost,
-          0,
-        );
-        const unitCost = totalQty > 0 ? totalValue / totalQty : 0;
-        return sum + line.quantity * unitCost;
-      }, 0);
+  function applyQuickReplace() { toast.warning("Backend chưa có API thay nguyên liệu hàng loạt và cập nhật các mẻ liên quan."); }
+  function updateRecipePriority(_recipe: RecipeVersion, _priority: RecipePriority) { toast.warning("Backend chưa lưu mức ưu tiên công thức."); }
 
   function openNew() {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, effectiveDate: getTodayISO() });
-    setLines([EMPTY_LINE()]);
+    setForm({ ...EMPTY_FORM, productId: data.products[0]?.id ?? "", outputIngredientId: "", effectiveDate: getTodayISO() });
+    setLines([{ ...EMPTY_LINE(), ingredientId: data.ingredients[0]?.id ?? "" }]);
     setFormDrawerOpen(true);
   }
 
@@ -521,125 +383,49 @@ export default function RecipesPage() {
     setFormDrawerOpen(true);
   }
 
-  function saveDraft(event: FormEvent) {
+  async function saveDraft(event: FormEvent) {
     event.preventDefault();
-    const yieldQuantity = Number(form.yieldQuantity);
-    if (
-      !form.version.trim() ||
-      !form.effectiveDate ||
-      !form.changeReason.trim() ||
-      !Number.isFinite(yieldQuantity) ||
-      yieldQuantity <= 0
-    ) {
-      toast.warning("Vui lòng nhập đầy đủ phiên bản, ngày hiệu lực, sản lượng và lý do.");
+    if (saving || !canOperate("catalog.manage")) return;
+    const changeReason = form.changeReason.trim();
+    const draft = records?.recipeDetails.find(({ id }) => id === editing?.id);
+    if (!changeReason || !Number.isFinite(Number(form.yieldQuantity)) || Number(form.yieldQuantity) <= 0 || !lines.length ||
+      lines.some((line) => !data.ingredients.some(({ id }) => id === line.ingredientId) || !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0)) {
+      toast.warning("Cần lý do thay đổi, sản lượng và nguyên liệu có mã backend hợp lệ.");
       return;
     }
-    if (
-      !lines.length ||
-      lines.some(
-        (l) => !l.ingredientId || !Number.isFinite(Number(l.quantity)) || Number(l.quantity) <= 0,
-      )
-    ) {
-      toast.warning("Mỗi dòng nguyên liệu phải có định lượng dương.");
+    const product = records?.products.find(({ id }) => id === form.productId);
+    const variant = product?.variants.find(({ sizeCode }) => sizeCode === (form.size === "Phần" ? "ONE" : form.size));
+    if (!draft && (form.kind === "drink" ? !variant : !form.outputIngredientId)) {
+      toast.warning("Cần chọn size hoặc mã bán thành phẩm từ backend.");
       return;
     }
-
-    const nextRecipe: RecipeVersion = {
-      id: editing?.id ?? makeId("recipe"),
-      code:
-        editing?.code ??
-        (form.kind === "drink"
-          ? `RC-${data.products.find((p) => p.id === form.productId)?.code}-${form.size}-${form.version}`
-          : `RC-BTP-${form.outputIngredientId}-${form.version}`),
-      kind: form.kind,
-      productId: form.kind === "drink" ? form.productId : null,
-      outputIngredientId: form.kind === "prep" ? form.outputIngredientId : null,
-      size: form.kind === "prep" ? "Mẻ" : form.size,
-      priority: form.priority,
-      hierarchyPath: "F0 -> F1 -> Món",
-      yieldQuantity,
-      yieldUnit: form.yieldUnit,
-      version: form.version.trim(),
-      effectiveDate: form.effectiveDate,
-      approver: form.approver.trim(),
-      changeReason: form.changeReason.trim(),
-      status: "draft",
-      ingredients: lines.map((line) => ({
-        ...line,
-        quantity: Number(line.quantity),
-        unit: getIngredient(data, line.ingredientId)?.baseUnit ?? "",
-      })),
+    const fields = {
+      changeReason, yieldQuantity: form.yieldQuantity,
+      items: lines.map((line) => ({ inventoryItemId: line.ingredientId, quantity: line.quantity, note: line.note,
+        scaleBy: draft?.items?.find(({ id }) => id === line.id)?.scaleBy ?? "NONE" })),
+      steps: draft?.steps?.map(({ instruction }) => instruction) ?? [],
     };
-
-    setData((current) => ({
-      ...current,
-      recipes: editing
-        ? current.recipes.map((item) => (item.id === editing.id ? nextRecipe : item))
-        : [nextRecipe, ...current.recipes],
-    }));
-    setSelectedId(nextRecipe.id);
-    setFormDrawerOpen(false);
-    toast.success("Đã lưu công thức nháp.");
+    setSaving(true);
+    try {
+      const result = draft
+        ? await writeOperation<Recipe>(recipePath + "/" + draft.id, "PATCH", { ...fields, lockVersion: draft.lockVersion })
+        : await writeOperation<Recipe>(recipePath, "POST", { ...fields, ...(form.kind === "drink"
+          ? { targetType: "VARIANT", variantId: variant!.id } : { targetType: "INVENTORY_ITEM", outputItemId: form.outputIngredientId }) });
+      setSelectedId(result.id); setFormDrawerOpen(false); reload(); toast.success("Đã lưu công thức nháp.");
+    } catch (error) { toast.error(inventoryError(error)); }
+    finally { setSaving(false); }
   }
 
-  function sendForApproval(recipe: RecipeVersion) {
-    setData((current) => ({
-      ...current,
-      recipes: current.recipes.map((item) =>
-        item.id === recipe.id ? { ...item, status: "pending" } : item,
-      ),
-    }));
-    toast.info(`Đã gửi duyệt công thức ${recipe.code}.`);
-  }
-
-  function approve(recipe: RecipeVersion) {
-    if (recipe.status !== "pending" || !recipe.ingredients.length) return;
-    const approverName = recipe.approver.trim() || "Quản lý sản phẩm";
-    setData((current) => {
-      const recipes = current.recipes.map((item) =>
-        item.id === recipe.id
-          ? { ...item, approver: approverName, status: "approved" as const }
-          : item,
-      );
-      const productId = recipe.productId;
-      if (!productId) return { ...current, recipes };
-      const product = current.products.find((item) => item.id === productId);
-      if (!product) return { ...current, recipes };
-
-      const complete = product.variants.every((variant) =>
-        recipes.some(
-          (item) =>
-            item.productId === productId &&
-            item.size === variant.size &&
-            item.status === "approved" &&
-            item.ingredients.length > 0,
-        ),
-      );
-      return {
-        ...current,
-        recipes,
-        products: complete
-          ? current.products.map((item) => {
-            if (item.id !== productId) return item;
-            const nextCogs: Record<string, number | null> = { ...item.cogsBySize };
-            for (const variant of item.variants) {
-              if (nextCogs[variant.size] == null) {
-                nextCogs[variant.size] = variant.size === "L" ? 15600 : 11300;
-              }
-            }
-            return {
-              ...item,
-              status: item.lockedStoreIds.length
-                ? ("branch-locked" as const)
-                : ("active" as const),
-              cogsBySize: nextCogs,
-              note: "Đã phê duyệt công thức chuẩn, mở bán toàn chuỗi.",
-            };
-          })
-          : current.products,
-      };
-    });
-    toast.success(`Đã phê duyệt công thức ${recipe.code}.`);
+  async function transitionRecipe(recipe: RecipeVersion, action: "submit" | "approve") {
+    const current = records?.recipeDetails.find(({ id }) => id === recipe.id);
+    if (saving || !current || !canOperate(action === "submit" ? "catalog.manage" : "catalog.approve")) return;
+    setSaving(true);
+    try {
+      await writeOperation(recipePath + "/" + recipe.id + "/" + action, "POST",
+        action === "submit" ? { lockVersion: current.lockVersion } : {});
+      reload(); toast.success(action === "submit" ? "Đã gửi duyệt công thức." : "Đã phê duyệt công thức.");
+    } catch (error) { toast.error(inventoryError(error)); }
+    finally { setSaving(false); }
   }
 
   const selectedIng = ui.ingredientId !== "ALL" ? getIngredient(data, ui.ingredientId) : null;
@@ -791,14 +577,15 @@ export default function RecipesPage() {
           <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
             <div className="font-semibold mb-1">Luồng phân cấp &amp; Lý do phiên bản</div>
             <p className="text-[var(--muted)]">
-              Luồng nguyên liệu: <b>{recipe.hierarchyPath ?? "F0 -> F1 -> Món"}</b>
+              Luồng nguyên liệu: <b>{recipe.hierarchyPath ?? "—"}</b>
             </p>
             <p className="text-[var(--muted)] mt-1">
               Lý do cập nhật: {recipe.changeReason || "—"}
             </p>
+            <ol className="list-decimal pl-4">{records?.recipeDetails.find(({ id }) => id === recipe.id)?.steps?.map(({ stepNo, instruction }) => <li key={stepNo}>{instruction}</li>)}</ol>
             <p className="text-[var(--muted)] mt-1">
               Người duyệt: <b>{recipe.approver || "Chưa duyệt"}</b> · COGS ước tính:{" "}
-              <b>{formatCurrency(currentCost(recipe))}</b>
+              <b>—</b>
             </p>
           </div>
         </div>
@@ -852,7 +639,8 @@ export default function RecipesPage() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => sendForApproval(recipe)}
+                disabled={saving || !canOperate("catalog.manage")}
+                onClick={() => void transitionRecipe(recipe, "submit")}
               >
                 Gửi duyệt
               </button>
@@ -862,7 +650,8 @@ export default function RecipesPage() {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => approve(recipe)}
+              disabled={saving || !canOperate("catalog.approve")}
+              onClick={() => void transitionRecipe(recipe, "approve")}
             >
               Duyệt công thức
             </button>
@@ -957,11 +746,7 @@ export default function RecipesPage() {
             key: "prep",
             label: "Công thức cốt F1",
             value: String(data.recipes.filter((r) => r.kind === "prep").length),
-            subLabel: `COGS đang lọc: ${formatCurrency(
-              rowsWithMatch
-                .filter((r) => r.recipe.status === "approved")
-                .reduce((sum, r) => sum + currentCost(r.recipe), 0),
-            )}`,
+            subLabel: "Chưa có dữ liệu giá vốn",
             icon: "factory",
             tone: "info",
             active: ui.kind === "prep",
@@ -1547,7 +1332,7 @@ export default function RecipesPage() {
           </>
         }
       >
-        <form id="recipe-draft-form" className="space-y-3 text-xs" onSubmit={saveDraft}>
+        <form id="recipe-draft-form" className="space-y-3 text-xs" onSubmit={(event) => void saveDraft(event)}>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="form-label" htmlFor="rec-kind">
@@ -1755,16 +1540,7 @@ export default function RecipesPage() {
 
       <UndoBanner
         message={undoSnapshot?.label ?? null}
-        onUndo={() => {
-          if (!undoSnapshot) return;
-          setData((cur) => ({
-            ...cur,
-            recipes: undoSnapshot.recipes,
-            batches: undoSnapshot.batches,
-          }));
-          setUndoSnapshot(null);
-          toast.info("Đã hoàn tác thay thế nguyên liệu.");
-        }}
+        onUndo={() => setUndoSnapshot(null)}
         onDismiss={() => setUndoSnapshot(null)}
       />
     </div>
@@ -1786,7 +1562,7 @@ function FragmentLineRow({
   isF1: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
-  allIngredients: ReturnType<typeof useDemoState>[0]["ingredients"];
+  allIngredients: DemoState["ingredients"];
 }) {
   return (
     <>

@@ -1,12 +1,12 @@
-import { can, canVisit, homePath, currentStaff, readStaffProfile, saveStaffProfile, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
-import { loadCashShifts } from "../shared/cash-shifts-store";
+import { can, canVisit, homePath, currentStaff, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
+import { getBackendBranchId, getBackendStaff } from "../../utils/backend-auth";
+import { readOperation } from "../shared/operations-api";
+import { useInventoryQuery } from "../inventory/inventory-ui";
 import { formatCurrency } from "../shared/formatters";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
-
-const DEFAULT_PHONE = { owner: "0903 123 456", manager: "0907 654 321", cashier: "0908 111 222", warehouse: "0909 888 777" } as const;
 
 export default function ProfilePage() {
   const staff = currentStaff();
@@ -18,20 +18,10 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
   const toast = useToast();
   const navigate = useNavigate();
   const user = sessionUser();
-  const [initial] = useState(() => {
-    try {
-      return {
-        name: readStaffProfile(staff, "name") ?? staff.name,
-        phone: readStaffProfile(staff, "phone") ?? DEFAULT_PHONE[role],
-        address: readStaffProfile(staff, "address") ?? "", error: ""
-      };
-    } catch {
-      return { name: staff.name, phone: "", address: "", error: "Không đọc được hồ sơ. Vui lòng tải lại trang trước khi lưu." };
-    }
-  });
-  const [fullName, setFullName] = useState(initial.name);
-  const [phone, setPhone] = useState(initial.phone);
-  const [address, setAddress] = useState(initial.address);
+  const [fullName, setFullName] = useState(staff.name);
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const employeeCode = getBackendStaff()?.employeeCode ?? staff.staffId;
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -43,43 +33,20 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
       .map((w) => w[0]?.toUpperCase() || "")
       .join("") || "HL";
 
-  const openBranchShift = (() => {
-    try {
-      if (!staff.branchId) return null;
-      return loadCashShifts().find((s) => s.branchId === staff.branchId && s.status !== "closed") ?? null;
-    } catch {
-      return null;
-    }
-  })();
+  const branchId = getBackendBranchId();
+  const loadShifts = useCallback(() => branchId && (role === "cashier" || role === "manager")
+    ? readOperation<Array<{ id: string; terminalCode: string; openingCashVnd: number; openedById: string }>>(
+        `/cash-shifts?branchId=${branchId}&status=OPEN&pageSize=100`,
+      ) : Promise.resolve([]), [branchId, role]);
+  const shift = useInventoryQuery(loadShifts).data?.[0];
+  const openBranchShift = shift ? {
+    id: shift.id, counterName: shift.terminalCode, openingCash: shift.openingCashVnd,
+    staffName: shift.openedById === staff.staffId ? user.name : shift.openedById,
+  } : null;
 
   function handleSaveProfile(e?: React.FormEvent) {
-    if (e) e.preventDefault();
-    if (newPassword || confirmPassword) {
-      if (!newPassword.trim() || newPassword.length < 8) {
-        toast.warning("Mật khẩu mới phải có tối thiểu 8 ký tự (không chỉ gồm khoảng trắng)!");
-        return;
-      }
-      if (newPassword !== confirmPassword) {
-        toast.error("Mật khẩu xác nhận không khớp!");
-        return;
-      }
-    }
-    try {
-      if (initial.error) throw new Error(initial.error);
-      saveStaffProfile(staff.staffId, {
-        name: fullName, phone, address,
-        ...(newPassword ? { password: newPassword } : {}),
-      });
-      setNewPassword("");
-      setConfirmPassword("");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Không lưu được hồ sơ.");
-      return;
-    }
-    window.dispatchEvent(new Event("milktyway:profile-updated"));
-    toast.success("Đã cập nhật hồ sơ nhân sự thành công!", {
-      title: "Hồ Sơ",
-    });
+    e?.preventDefault();
+    toast.warning("Backend chưa hỗ trợ cập nhật hồ sơ hoặc mật khẩu nhân viên.");
   }
 
   return (
@@ -121,7 +88,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
           <div className="text-[13px] text-[var(--primary)] font-semibold mt-1">
             {user.roleLabel}
           </div>
-          <div className="text-xs text-[var(--muted)] mt-0.5">Mã NV: {staff.staffId}</div>
+          <div className="text-xs text-[var(--muted)] mt-0.5">Mã NV: {employeeCode}</div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold mt-2 border border-emerald-200">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             {openBranchShift ? `Ca đang mở · ${openBranchShift.id}` : user.branchLabel}
@@ -317,7 +284,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                         ? `Thiết bị quầy ${staff.counterId ?? "Quản lý"} — ${staff.branchId}`
                         : `Phiên điều hành — ${user.branchLabel}`}
                     </div>
-                    <div className="text-[var(--muted)]">Tài khoản: {staff.staffId} · TP. Hồ Chí Minh</div>
+                    <div className="text-[var(--muted)]">Tài khoản: {employeeCode}</div>
                   </div>
                 </div>
                 <Badge variant="success">Đang hoạt động</Badge>

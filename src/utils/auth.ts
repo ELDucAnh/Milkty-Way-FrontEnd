@@ -25,6 +25,18 @@ export interface StaffSession {
   staffId: string;
 }
 
+type BackendSession = {
+  staff: StaffRecord;
+  permissions: readonly string[];
+};
+
+let backendSession: BackendSession | null | undefined;
+
+export function setBackendSession(session: BackendSession | null): void {
+  backendSession = session;
+  notifySessionChanged();
+}
+
 export const STAFF_SESSION_CHANGED = "milktyway:staff-session-changed";
 function notifySessionChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(STAFF_SESSION_CHANGED));
@@ -190,6 +202,7 @@ export function readStaffProfile(
 }
 
 export function displayName(staff: StaffRecord): string {
+  if (backendSession !== undefined) return staff.name;
   try { return readStaffProfile(staff, "name")?.trim() || staff.name; }
   catch { return staff.name; }
 }
@@ -240,6 +253,7 @@ function encodeSession(staffId: string): string {
  * Phiên hỏng trong sessionStorage không fallback sang phiên localStorage.
  */
 export function currentStaff(): StaffRecord | null {
+  if (backendSession !== undefined) return backendSession?.staff ?? null;
   try {
     const tabSession = sessionStorage.getItem(STAFF_SESSION_KEY);
     const storage = tabSession !== null ? sessionStorage : localStorage;
@@ -291,6 +305,7 @@ export function authenticateStaff(
   email: string,
   password: string,
 ): StaffRecord | null {
+  if (backendSession !== undefined) return null;
   const normalizedEmail = email.trim().toLowerCase();
 
   const staff = staffDirectory.find(
@@ -370,18 +385,18 @@ export const isBranchScoped = () => scopedBranch() !== null;
 // ---- Quyền truy cập trang ----
 
 const cashierPages = new Set([
-  "/sales/pos", "/sales", "/sales/preparation", "/sales/shifts", "/sales/returns",
+  "/sales/pos", "/sales", "/sales/preparation", "/sales/shifts", "/sales/shifts/operations", "/sales/returns",
   "/invoices", "/marketing", "/marketing/promotions", "/marketing/branch-promotions", "/sales/promotions",
   "/inventory", "/inventory/products", "/profile", "/pages/profile", "/logout",
 ]);
 const managerPages = new Set([
-  "/dashboard", "/sales", "/sales/preparation", "/sales/shifts", "/sales/returns", "/sales/promotions",
+  "/dashboard", "/sales", "/sales/preparation", "/sales/shifts", "/sales/shifts/operations", "/sales/returns", "/sales/promotions",
   "/invoices", "/marketing", "/marketing/promotions", "/marketing/branch-promotions",
   "/inventory", "/inventory/products", "/inventory/ingredients", "/inventory/stock-adjustment",
   "/purchases", "/purchases/new", "/purchases/add-purchase", "/purchases/purchases",
   "/distribution", "/distribution/planning", "/production/planning", "/stores", "/stores/ingredients", "/stores/shift-reconciliation",
   "/reports", "/reports/sales-report", "/reports/inventory-report", "/reports/profit-loss",
-  "/users", "/users/users", "/users/roles",
+  "/users", "/users/users", "/users/roles", "/users/operations",
   "/profile", "/pages/profile", "/logout",
 ]);
 const warehousePages = new Set([
@@ -395,11 +410,36 @@ const warehousePages = new Set([
 ]);
 const detailPages = [/^\/invoices\/[^/]+$/];
 
+const backendPagePermissions: Array<[RegExp, string]> = [
+  [/^\/users(?:\/|$)/, "users.read"],
+  [/^\/inventory\/products\/new$|^\/inventory\/add-product$/, "catalog.manage"],
+  [/^\/inventory\/branches$/, "branches.manage"],
+  [/^\/inventory(?:\/products(?:\/[^/]+)?|\/categories|\/price-lists)?$|^\/production\/recipes(?:\/operations)?$/, "catalog.read"],
+  [/^\/sales\/pos$/, "orders.pos"],
+  [/^\/sales\/preparation$/, "orders.kitchen"],
+  [/^\/sales$|^\/invoices(?:\/|$)/, "orders.read"],
+  [/^\/inventory\/(?:ingredients|stock-adjustment|units)$|^\/stores(?:\/|$)/, "inventory.read"],
+  [/^\/reports\/inventory-report$/, "reports.inventory"],
+  [/^\/dashboard$|^\/reports(?:\/|$)/, "reports.read"],
+];
+
 export function canVisit(
   path: string,
   role: Role | null = checkLogin(),
 ): boolean {
   const normalized = path.replace(/\/+$/, "").toLowerCase() || "/";
+
+  if (backendSession && role === backendSession.staff.loginRole) {
+    if (["/", "/profile", "/pages/profile", "/logout"].includes(normalized)) return true;
+    if ((role === "cashier" || role === "manager") && !backendSession.staff.branchId) {
+      return false;
+    }
+    if (normalized === "/sales/shifts" || normalized === "/sales/shifts/operations") {
+      return ["shifts.summary", "shifts.open", "shifts.close"].some((permission) => backendSession?.permissions.includes(permission));
+    }
+    const requirement = backendPagePermissions.find(([pattern]) => pattern.test(normalized));
+    if (requirement) return backendSession.permissions.includes(requirement[1]);
+  }
 
   if (role === "cashier") {
     return (
@@ -487,10 +527,33 @@ const warehouseActions = new Set<Action>([
   "stock.count",
 ]);
 
+const backendActionPermissions: Partial<Record<Action, string>> = {
+  "product.manage": "catalog.manage",
+  "product.lockAtBranch": "catalog.branchAvailability",
+  "promotion.manage": "promotions.manage",
+  "ingredient.manage": "inventory.manageItems",
+  "stock.approveAdjustment": "inventory.approveCount",
+  "purchase.receive": "inventory.receive",
+  "pos.use": "orders.pos",
+  "order.create": "orders.pos",
+  "order.reportShortage": "inventory.reportShortage",
+  "payment.refundReview": "payments.refund",
+  "user.manageBranch": "users.updateAccess",
+  "role.assign": "users.updateAccess",
+  "staff.assignBranch": "staffAssignments.create",
+  "shift.openBranch": "shifts.open",
+  "shift.closeRequestBranch": "shifts.close",
+};
+
 export function can(
   action: Action,
   role: Role | null = checkLogin(),
 ): boolean {
+  if (backendSession && role === backendSession.staff.loginRole) {
+    const permission = backendActionPermissions[action];
+    if (permission) return backendSession.permissions.includes(permission);
+    if (action === "shift.verifySecondParty") return false;
+  }
   // Phải kiểm tra trước nhánh mặc định của owner.
   if (shiftActions.has(action)) {
     if (action === "shift.verifySecondParty") {
@@ -522,6 +585,7 @@ export function canAtBranch(
   const staff = currentStaff();
 
   if (!staff?.loginRole || !branchId.trim()) return false;
+  if (backendSession && staff.loginRole !== "owner" && staff.branchId !== branchId) return false;
   if (action === "shift.verifySecondParty") {
     return staff.branchId === branchId && staff.canVerifyShift &&
       (staff.loginRole === "manager" || staff.loginRole === "cashier");
@@ -674,6 +738,9 @@ const roleLabels: Record<Role, string> = {
 
 function staffBranchLabel(staff: StaffRecord): string {
   if (staff.branchId) return staff.branchId;
+  if (backendSession && staff.loginRole !== "owner") {
+    return staff.loginRole === "warehouse" ? "Kho được phân công" : "Chưa có chi nhánh";
+  }
   return staff.loginRole === "owner"
     ? "Toàn chuỗi"
     : "Kho Tổng & Điều Phối CN";

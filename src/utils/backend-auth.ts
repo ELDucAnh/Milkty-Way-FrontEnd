@@ -1,0 +1,256 @@
+import { setBackendSession, type Role } from "./auth";
+
+const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "http://localhost:3000/api/v1").replace(/\/+$/, "");
+const roles = {
+  ADMIN: "owner",
+  BRANCH_MANAGER: "manager",
+  POS_STAFF: "cashier",
+  INVENTORY_STAFF: "warehouse",
+} as const satisfies Record<string, Role>;
+
+type StaffScope =
+  | { kind: "CHAIN" }
+  | { kind: "BRANCH"; branchIds: string[] }
+  | { kind: "WAREHOUSE"; warehouseIds: string[] };
+
+export type BackendStaff = {
+  kind: "STAFF";
+  id: string;
+  employeeCode: string;
+  email: string;
+  fullName: string;
+  role: keyof typeof roles;
+  status: "ACTIVE" | "LOCKED";
+  scopes: StaffScope[];
+  assignments: Array<{
+    id: string;
+    branchId: string | null;
+    warehouseId: string | null;
+    terminalId: string | null;
+    startedAt: string;
+  }>;
+  permissions: string[];
+};
+
+type Credentials = { accessToken: string; expiresIn: number };
+type SessionStatus = "loading" | "ready" | "error";
+type Branch = { id: string; code: string };
+type Terminal = { id: string; code: string };
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code?: string, message?: string) {
+    super(message || `MilktyWay API returned ${status}`);
+  }
+}
+
+type ApiResult<T> = { data: T; meta?: { page: number; pageSize: number; total: number } };
+
+async function requestResult<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
+  const headers = new Headers(options.headers);
+  headers.set("X-Requested-With", "MilktyWay");
+  if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    ...options,
+    headers,
+    credentials: "include",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.error?.code, body?.error?.message);
+  }
+  return response.status === 204 ? { data: undefined as T } : await response.json();
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  return (await requestResult<T>(path, options)).data;
+}
+
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+const isUnauthorized = (error: unknown) => error instanceof ApiError && error.status === 401;
+const sessionLock = "milktyway.staff.auth";
+const sessionEventKey = "milktyway.staff.auth.changed";
+
+function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request(sessionLock, operation) : operation();
+}
+
+let credentials: Credentials | null = null;
+let staff: BackendStaff | null = null;
+let activeBranchId: string | null = null;
+let status: SessionStatus = "loading";
+let restoring: Promise<void> | undefined;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+if (typeof window !== "undefined") setBackendSession(null);
+
+export const getBackendStaff = () => staff;
+export const getBackendBranchId = () => activeBranchId;
+export const getSessionStatus = () => status;
+
+export async function staffRequest<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
+  const userId = staff?.id;
+  const token = credentials?.accessToken;
+  if (!userId || !token) throw new ApiError(401);
+  const send = (accessToken: string) => {
+    const headers = new Headers(options.headers);
+    headers.set("Authorization", `Bearer ${accessToken}`);
+    return requestResult<T>(path, { ...options, headers });
+  };
+  try {
+    return await send(token);
+  } catch (error) {
+    if (!isUnauthorized(error)) throw error;
+    if (userId === staff?.id && token === credentials?.accessToken) await restoreSession(true);
+    if (userId !== staff?.id || !credentials) throw error;
+    return send(credentials.accessToken);
+  }
+}
+
+function notifyOtherTabs() {
+  try { localStorage.setItem(sessionEventKey, Date.now().toString()); }
+  catch { /* The current tab can still use its server session. */ }
+}
+
+if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
+  if (event.key === sessionEventKey) void restoreSession();
+});
+
+function clearSession(nextStatus: SessionStatus) {
+  clearTimeout(refreshTimer);
+  credentials = null;
+  staff = null;
+  activeBranchId = null;
+  status = nextStatus;
+  setBackendSession(null);
+}
+
+async function readAssignment(profile: BackendStaff, accessToken: string) {
+  const unassigned = { branchId: null, branchCode: null, counterCode: null };
+  const assignedBranches = new Set(profile.scopes.flatMap(
+    (scope) => scope.kind === "BRANCH" ? scope.branchIds : [],
+  ));
+  if (!assignedBranches.size) return unassigned;
+
+  // Resolve codes for screens that still identify their local records by branch code.
+  try {
+    const endpoint = "/branches?pageSize=100";
+    const first = await requestResult<Branch[]>(endpoint);
+    const branches = first.data;
+    if (first.meta && !branches.some(({ id }) => assignedBranches.has(id))) {
+      const remaining = await Promise.all(Array.from(
+        { length: Math.ceil(first.meta.total / first.meta.pageSize) - 1 },
+        (_, index) => request<Branch[]>(`${endpoint}&page=${index + 2}`),
+      ));
+      branches.push(...remaining.flat());
+    }
+    const assignment = profile.assignments.find(
+      (entry) => entry.branchId && assignedBranches.has(entry.branchId) &&
+        branches.some((branch) => branch.id === entry.branchId),
+    );
+    const branch = branches.find((entry) => entry.id === assignment?.branchId);
+    if (!branch) return unassigned;
+
+    const counter = assignment?.terminalId
+      ? await request<Terminal[]>(`/pos-terminals?branchId=${branch.id}&pageSize=100`, {
+          headers: bearer(accessToken),
+        }).then((terminals) => terminals.find((terminal) => terminal.id === assignment.terminalId))
+          .catch(() => undefined)
+      : undefined;
+    return { branchId: branch.id, branchCode: branch.code, counterCode: counter?.code ?? null };
+  } catch {
+    return unassigned;
+  }
+}
+
+async function loadSession(next: Credentials): Promise<void> {
+  const profile = await request<BackendStaff>("/auth/me", { headers: bearer(next.accessToken) });
+  if (profile.kind !== "STAFF" || profile.status !== "ACTIVE" ||
+      !Object.prototype.hasOwnProperty.call(roles, profile.role)) {
+    throw new ApiError(401);
+  }
+  const role = roles[profile.role];
+  const { branchId, branchCode, counterCode } = await readAssignment(profile, next.accessToken);
+  credentials = next;
+  staff = profile;
+  activeBranchId = branchId;
+  status = "ready";
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => { void restoreSession(true); }, Math.max(1, next.expiresIn - 30) * 1000);
+  setBackendSession({
+    staff: {
+      staffId: profile.id,
+      name: profile.fullName,
+      businessRole: role,
+      loginRole: role,
+      email: profile.email,
+      branchId: branchCode,
+      counterId: counterCode,
+      canVerifyShift: false,
+    },
+    permissions: profile.permissions,
+  });
+}
+
+async function refreshCredentials(): Promise<Credentials> {
+  // Another tab may have rotated the cookie since this tab last used it.
+  const { csrfToken } = await request<{ csrfToken: string }>("/auth/csrf?kind=STAFF");
+  return request<Credentials>("/auth/refresh", {
+    method: "POST",
+    headers: { "X-CSRF-Token": csrfToken },
+    body: JSON.stringify({ kind: "STAFF" }),
+  });
+}
+
+export function restoreSession(inBackground = false): Promise<void> {
+  if (restoring) return restoring;
+  if (!inBackground) clearSession("loading");
+  restoring = withSessionLock(async () => {
+    try { await loadSession(await refreshCredentials()); }
+    catch (error) { clearSession(isUnauthorized(error) ? "ready" : "error"); }
+  }).finally(() => { restoring = undefined; });
+  return restoring;
+}
+
+export function loginStaff(email: string, password: string, remember: boolean): Promise<void> {
+  return withSessionLock(async () => {
+    const next = await request<Credentials>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: email.trim(), password, remember }),
+    });
+    try {
+      await loadSession(next);
+      notifyOtherTabs();
+    } catch (error) {
+      clearSession("ready");
+      throw error;
+    }
+  });
+}
+
+export function logoutStaff(): Promise<void> {
+  return withSessionLock(async () => {
+    try {
+      if (credentials) {
+        try {
+          await request("/auth/logout", { method: "POST", headers: bearer(credentials.accessToken) });
+        } catch (error) {
+          if (!isUnauthorized(error)) throw error;
+          const next = await refreshCredentials();
+          credentials = next;
+          await request("/auth/logout", { method: "POST", headers: bearer(next.accessToken) });
+        }
+      }
+    } catch (error) {
+      if (!isUnauthorized(error)) throw error;
+    }
+    clearSession("ready");
+    notifyOtherTabs();
+  });
+}
+
+export function loginErrorMessage(error: unknown): string {
+  if (isUnauthorized(error)) return "Email hoặc mật khẩu chưa đúng, hoặc tài khoản đã bị khóa.";
+  if (error instanceof ApiError && error.status === 429) return "Bạn thử đăng nhập quá nhiều lần. Vui lòng đợi rồi thử lại.";
+  return "Không đăng nhập được vào máy chủ. Vui lòng kiểm tra kết nối và thử lại.";
+}

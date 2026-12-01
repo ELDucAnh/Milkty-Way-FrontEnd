@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { getBackendStaff } from "../../utils/backend-auth";
 import {
-    can, canAtBranch, isCashier, scopedBranch,
-    currentStaff,
-    STAFF_SESSION_CHANGED,
+    can, isCashier, scopedBranch, currentStaff,
 } from "../../utils/auth";
+import { listBranches, listManagedBranches } from "../inventory/inventory-api";
+import { useInventoryQuery } from "../inventory/inventory-ui";
+import { allOperationRows, canOperate, inBranchScope, listTerminals, operationPage, readOperation, type Terminal } from "../shared/operations-api";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
@@ -14,20 +16,8 @@ import {
     formatDateTime,
     SalesPageHeader,
 } from "./sales-support";
-import {
-    loadCashShifts,
-    STORAGE_SHIFTS,
-} from "../shared/cash-shifts-store";
+import { loadCashShifts } from "../shared/cash-shifts-store";
 import type { CashShift } from "../shared/cash-shifts-store";
-import {
-    CASH_SHIFTS_CHANGED, getShiftCashSummary,
-} from "../shared/cash-shift-workflow";
-import {
-    STORAGE_ORDERS,
-} from "../shared/sales-orders-store";
-import {
-    DEMO_STORAGE_KEY,
-} from "../shared/business-demo";
 import {
     CashShiftHandover,
     OpenCashShiftForm,
@@ -40,29 +30,41 @@ export {
 } from "../shared/cash-shifts-store";
 export type { CashShift } from "../shared/cash-shifts-store";
 
-function readSnapshot(): {
-    shifts: CashShift[];
-    error: string | null;
-} {
-    try {
-        return {
-            shifts: loadCashShifts(),
-            error: null,
-        };
-    } catch (error) {
-        return {
-            shifts: [],
-            error: error instanceof Error
-                ? error.message
-                : "Không đọc được dữ liệu ca.",
-        };
-    }
-}
+type ShiftRecord = {
+  id: string; terminalId: string; terminalCode: string; branchId: string; openedById: string;
+  openedAt: string; closedAt: string | null; openingCashVnd: number; closingCashVnd: number | null; note: string | null;
+};
 
+async function loadShiftSnapshot() {
+  const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listBranches())).filter(({ id }) => inBranchScope(id));
+  const data = await Promise.all(branches.map(async ({ id, code }) => {
+    const [terminals, shifts] = await Promise.all([
+      listTerminals(id),
+      allOperationRows<ShiftRecord>((page, size) => operationPage("/cash-shifts", page, { branchId: id }, size)),
+    ]);
+    return { code, terminals, shifts };
+  }));
+  return {
+    terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),
+    shifts: data.flatMap(({ code, shifts }) => shifts.map((row): CashShift => ({
+      id: row.id, branchId: code, counterId: row.terminalCode, counterName: row.terminalCode,
+      openedByStaffId: row.openedById, staffName: currentStaff()?.staffId === row.openedById ? currentStaff()?.name ?? "—" : "—",
+      openedAt: row.openedAt, closedAt: row.closedAt, openingCash: row.openingCashVnd, expectedCash: null,
+      countedCash: row.closingCashVnd, recipientId: null, handoverNote: row.note ?? "", pendingOrders: [],
+      status: row.closedAt ? "closed" : "open",
+    }))).sort((left, right) => right.openedAt.localeCompare(left.openedAt)),
+  };
+}
 export default function ShiftsPage() {
     const toast = useToast();
     const [pageSize, setPageSize] = useState(10);
-    const [shiftSnapshot, setShiftSnapshot] = useState(readSnapshot);
+    const live = getBackendStaff() !== null;
+    const query = useInventoryQuery(loadShiftSnapshot);
+    const shiftSnapshot = live ? query : {
+        ...query,
+        data: { shifts: loadCashShifts(), terminals: new Map<string, Terminal[]>() },
+        error: "",
+    };
     const [searchParams] = useSearchParams();
     const [selectedId, setSelectedId] = useState(() => searchParams.get("shiftId") ?? "");
     const [revision, setRevision] = useState(0);
@@ -72,12 +74,12 @@ export default function ShiftsPage() {
     const shifts = !staff?.loginRole
         ? []
         : staff.loginRole === "owner"
-            ? shiftSnapshot.shifts
+            ? (shiftSnapshot.data?.shifts ?? [])
             : (
                 staff.loginRole === "cashier" ||
                 staff.loginRole === "manager"
             ) && staff.branchId
-                ? shiftSnapshot.shifts.filter(
+                ? (shiftSnapshot.data?.shifts ?? []).filter(
                     shift => shift.branchId === staff.branchId,
                 )
                 : [];
@@ -86,39 +88,15 @@ export default function ShiftsPage() {
         ? shifts.find(shift => shift.id === selectedId)
         : shifts[0];
 
+    const loadSummary = useCallback(() => selectedShift && canOperate("shifts.summary")
+        ? readOperation<ShiftRecord>("/cash-shifts/" + selectedShift.id + "/summary") : Promise.resolve(null), [selectedShift?.id]);
+    const summary = useInventoryQuery(loadSummary);
+
     function refresh() {
-        setShiftSnapshot(readSnapshot());
+        shiftSnapshot.reload();
+        summary.reload();
         setRevision(current => current + 1);
     }
-
-    useEffect(() => {
-        function refreshFromStorage(event: StorageEvent) {
-            if (
-                event.key === null ||
-                event.key === STORAGE_SHIFTS ||
-                event.key === STORAGE_ORDERS ||
-                event.key === DEMO_STORAGE_KEY
-            ) {
-                refresh();
-            }
-        }
-
-        window.addEventListener("storage", refreshFromStorage);
-
-        window.addEventListener(CASH_SHIFTS_CHANGED, refresh);
-        window.addEventListener(STAFF_SESSION_CHANGED, refresh);
-
-
-
-        return () => {
-            window.removeEventListener("storage", refreshFromStorage);
-
-            window.removeEventListener(CASH_SHIFTS_CHANGED, refresh);
-            window.removeEventListener(STAFF_SESSION_CHANGED, refresh);
-
-        };
-    }, []);
-
     function onSaved(message: string) {
         refresh();
         toast.success(message);
@@ -130,38 +108,9 @@ export default function ShiftsPage() {
     }
 
     const targetCounterBranch = scopedBranch() || selectedShift?.branchId || "CN01";
-    const [disabledCountersByBranch, setDisabledCountersByBranch] = useState<Record<string, string[]>>(() => {
-        try {
-            const raw = localStorage.getItem("milktyway.disabledCounters.v1");
-            return raw ? JSON.parse(raw) : {};
-        } catch {
-            return {};
-        }
-    });
-    const disabledCounters = disabledCountersByBranch[targetCounterBranch] ?? [];
-    const setDisabledCounters = (updater: (prev: string[]) => string[]) => {
-        setDisabledCountersByBranch(prevMap => {
-            const nextList = updater(prevMap[targetCounterBranch] ?? []);
-            const updated = { ...prevMap, [targetCounterBranch]: nextList };
-            try { localStorage.setItem("milktyway.disabledCounters.v1", JSON.stringify(updated)); } catch { /* ignore */ }
-            return updated;
-        });
-    };
-    const mayManageCounters = staff?.loginRole === "manager" && !!staff.branchId && canAtBranch("shift.openBranch", staff.branchId);
-    let cashFromSales: number | null = null;
-    let effectiveExpectedCash: number | null = null;
-    if (selectedShift) {
-        if (selectedShift.status === "open") {
-            try {
-                const summary = getShiftCashSummary(selectedShift);
-                cashFromSales = summary.cashSales;
-                effectiveExpectedCash = summary.expectedCash;
-            } catch { /* The detail panel displays the sales data error. */ }
-        } else {
-            cashFromSales = selectedShift.audit?.handover?.cashSales ?? null;
-            effectiveExpectedCash = selectedShift.expectedCash;
-        }
-    }
+    const terminals: Terminal[] = shiftSnapshot.data?.terminals.get(targetCounterBranch) ?? [];
+    const cashFromSales: number | null = null;
+    const effectiveExpectedCash: number | null = null;
     const columns: readonly DataTableColumn<CashShift>[] = [
         {
             id: "id",
@@ -281,7 +230,7 @@ export default function ShiftsPage() {
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Quầy POS hoạt động</div>
                             <div className="text-[22px] font-extrabold text-[var(--text)] mt-1">
-                                {3 - disabledCounters.length} / 3 quầy
+                                {terminals.filter(({ isActive }) => isActive).length} / {terminals.length} quầy
                             </div>
                             <div className="text-[11px] text-[var(--muted)] mt-0.5">Tại {scopedBranch() || selectedShift?.branchId || "CN01"}</div>
                         </div>
@@ -295,12 +244,8 @@ export default function ShiftsPage() {
                             </div>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            {[
-                                { id: "Q1", name: "Quầy 01 (Chính)", desc: "Quầy thu ngân & nhận đơn tại chỗ" },
-                                { id: "Q2", name: "Quầy 02 (Phụ)", desc: "Quầy tăng cường giờ cao điểm" },
-                                { id: "Q3", name: "Quầy 03 (Take-away)", desc: "Quầy ưu tiên khách mang đi" },
-                            ].map((counter) => {
-                                const isDisabled = disabledCounters.includes(counter.id);
+                            {terminals.map((terminal) => ({ id: terminal.code, name: terminal.code, desc: targetCounterBranch, isActive: terminal.isActive })).map((counter) => {
+                                const isDisabled = !counter.isActive;
                                 const activeShift = shifts.find(s => s.branchId === targetCounterBranch && s.counterId === counter.id && s.status !== "closed");
                                 return (
                                     <div key={counter.id} className="p-3.5 rounded-lg border border-[var(--border)] flex items-center justify-between gap-3">
@@ -315,28 +260,8 @@ export default function ShiftsPage() {
                                         </div>
                                         <button
                                             type="button"
-                                            disabled={!mayManageCounters}
-                                            className={`btn btn-sm ${isDisabled ? "btn-primary" : "btn-secondary"}`}
-                                            onClick={() => {
-                                                const branchId = currentStaff()?.branchId;
-
-                                                if (
-                                                    !branchId ||
-                                                    currentStaff()?.loginRole !== "manager" ||
-                                                    !canAtBranch("shift.openBranch", branchId)
-                                                ) {
-                                                    toast.warning("Bạn không có quyền thay đổi trạng thái quầy.");
-                                                    return;
-                                                }
-                                                if (!isDisabled && activeShift) {
-                                                    toast.warning(`Không thể tạm ngưng ${counter.name} khi đang có ca mở (${activeShift.id}).`);
-                                                    return;
-                                                }
-                                                setDisabledCounters(prev =>
-                                                    prev.includes(counter.id) ? prev.filter(id => id !== counter.id) : [...prev, counter.id]
-                                                );
-                                                toast.success(`Đã ${isDisabled ? "kích hoạt lại" : "tạm ngưng"} ${counter.name}.`);
-                                            }}
+                                            className={"btn btn-sm " + (isDisabled ? "btn-primary" : "btn-secondary")}
+                                            onClick={() => toast.warning("Backend chưa có API thay đổi trạng thái quầy.")}
                                         >
                                             {isDisabled ? "Kích hoạt" : "Tạm ngưng"}
                                         </button>
@@ -349,7 +274,7 @@ export default function ShiftsPage() {
             )}
 
             {staff?.loginRole === "owner" && <div className="card mb-6">Việc mở ca, kiểm đếm và ký chốt ca chỉ thực hiện tại chi nhánh. Chủ chuỗi xem biên bản và hậu kiểm tại <Link to="/stores/shift-reconciliation" className="text-[var(--primary)]">Đối soát ca</Link>.</div>}
-            {!shiftSnapshot.error && <OpenCashShiftForm key={`open:${staff?.staffId}`} onSaved={onSaved} disabledCounters={disabledCounters} />}
+            {!shiftSnapshot.error && <OpenCashShiftForm key={`open:${staff?.staffId}`} onSaved={onSaved} terminals={terminals} />}
 
             <section className="card mb-6">
                 <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
@@ -425,7 +350,7 @@ export default function ShiftsPage() {
             {!shiftSnapshot.error && selectedShift && (
                 <CashShiftHandover
                     key={`${staff?.staffId ?? "guest"}:${selectedShift.id}:${revision}`}
-                    shift={selectedShift}
+                    shift={summary.data?.id === selectedShift.id ? { ...selectedShift, openingCash: summary.data.openingCashVnd, countedCash: summary.data.closingCashVnd, handoverNote: summary.data.note ?? "" } : selectedShift}
                     onSaved={onSaved}
                 />
             )}

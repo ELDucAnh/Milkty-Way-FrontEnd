@@ -1,32 +1,16 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 
 export default function ResetPasswordPage() {
   const toast = useToast();
-  const navigate = useNavigate();
 
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (newPw !== confirmPw) {
-      toast.error("Mật khẩu xác nhận không khớp.");
-      return;
-    }
-    if (newPw.length < 8) {
-      toast.error("Mật khẩu phải chứa ít nhất 8 ký tự.");
-      return;
-    }
-
-    toast.success("Đã cập nhật mật khẩu mới thành công! Vui lòng đăng nhập lại.", {
-      title: "Thành Công",
-    });
-
-    setTimeout(() => {
-      navigate("/login");
-    }, 1200);
+    toast.warning("Backend chưa hỗ trợ đặt lại mật khẩu nhân viên.");
   }
 
   return (

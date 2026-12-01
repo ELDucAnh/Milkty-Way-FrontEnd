@@ -1,0 +1,46 @@
+import { getBackendStaff, staffRequest, type BackendStaff } from "../../utils/backend-auth";
+
+export const canOperate = (permission: string) => getBackendStaff()?.permissions.includes(permission) ?? false;
+
+export async function readOperation<T>(path: string) {
+  return (await staffRequest<T>(path)).data;
+}
+
+export async function writeOperation<T = unknown>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown) {
+  return (await staffRequest<T>(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })).data;
+}
+
+export const operationPageSize = 15;
+
+export function operationPage<T>(path: string, page: number, filters: Record<string, string> = {}, pageSize = operationPageSize) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+  return staffRequest<T[]>(`${path}?${params}`);
+}
+
+export async function allOperationRows<T>(load: (page: number, pageSize: number) => ReturnType<typeof operationPage<T>>) {
+  const pageSize = 100;
+  const first = await load(1, pageSize);
+  const remaining = Math.max(0, Math.ceil((first.meta?.total ?? first.data.length) / pageSize) - 1);
+  const suffix = await Promise.all(Array.from({ length: remaining }, (_, index) => load(index + 2, pageSize)));
+  return first.data.concat(...suffix.map(({ data }) => data));
+}
+
+export type Terminal = { id: string; branchId: string; code: string; isActive: boolean };
+export const listTerminals = (branchId: string) => allOperationRows<Terminal>(
+  (page, size) => operationPage("/pos-terminals", page, { branchId }, size),
+);
+
+export function inBranchScope(branchId: string) {
+  return getBackendStaff()?.scopes.some((scope) => scope.kind === "CHAIN" ||
+    (scope.kind === "BRANCH" && scope.branchIds.includes(branchId))) ?? false;
+}
+
+export const staffRoleLabels = {
+  ADMIN: "Quản trị viên",
+  BRANCH_MANAGER: "Quản lý chi nhánh",
+  POS_STAFF: "Nhân viên POS",
+  INVENTORY_STAFF: "Nhân viên kho",
+} satisfies Record<BackendStaff["role"], string>;
+
+export type StaffRow = Omit<BackendStaff, "kind" | "permissions">;

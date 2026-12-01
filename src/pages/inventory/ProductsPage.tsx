@@ -38,7 +38,8 @@ import {
   getBranchProducibleSummary,
   matchIngredientInProduct,
 } from "../shared/recipe-helpers";
-import { useDemoState } from "../shared/useDemoState";
+import { applyOriginalProductLock, approveAndActivateOriginalProduct, useOriginalCatalog } from "./useOriginalCatalog";
+import { inventoryError } from "./inventory-api";
 
 type ProductSortKey =
   | "name-asc"
@@ -57,6 +58,8 @@ const SORT_OPTIONS: readonly SortOption<ProductSortKey>[] = [
   { key: "oldest", label: "Cũ nhất trước", fieldLabel: "product.createdAt" },
 ];
 
+const productPrice = (value?: number) => value !== undefined && Number.isFinite(value) ? formatCurrency(value) : "—";
+
 const STATUS_LABEL: Record<ProductStatus, string> = {
   active: "Đang bán",
   "branch-locked": "Tạm khóa CN",
@@ -74,7 +77,6 @@ const STATUS_TONE: Record<ProductStatus, PillTone> = {
 export default function ProductsPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const [data, setData] = useDemoState();
   const branchScope = scopedBranch();
 
   const [ui, setUi] = usePageUiState<{
@@ -102,9 +104,19 @@ export default function ProductsPage() {
   });
 
   const activeBranch = branchScope ?? ui.branch;
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [picked, setSelected] = useState<Product | null>(null);
+  const [ingredientLookup, setIngredientLookup] = useState(false);
+  const recipeScope = ingredientLookup || ui.search.trim() || ui.ingredientId !== "ALL" ? "ALL" : picked?.id;
+  const { data, records, reload, reloadLocks, locksComplete, productRecipesReady, productRecipesError, reloadProductRecipes } =
+    useOriginalCatalog("products", undefined, recipeScope);
+  const selected = data.products.find((product) => product.id === picked?.id) ?? picked;
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  // shortcut: the list API omits createdAt, so use date filters only when it returns dates for the whole list.
+  const hasCreationDates = records?.data.products.every((product) => !!product.createdAt) ?? false;
+  const status = ui.status === "recent30" && !hasCreationDates ? "all" : ui.status;
+  const sortBy = !hasCreationDates && (ui.sortBy === "newest" || ui.sortBy === "oldest") ? "name-asc" : ui.sortBy;
+  const locksKnownAtScope = locksComplete || (activeBranch !== "ALL" && !!records?.locks.has(activeBranch));
 
   const canManageProducts = !isCashier() && !isWarehouse() && can("product.manage");
   const canLockAtBranch =
@@ -141,7 +153,7 @@ export default function ProductsPage() {
         id: `prod-${p.id}`,
         group: "Sản phẩm trong menu",
         label: `${p.code} · ${p.name}`,
-        subLabel: formatCurrency(p.variants[0]?.price ?? 0),
+        subLabel: productPrice(p.variants[0]?.price),
         onSelect: () => {
           setUi((prev) => ({ ...prev, search: p.name }));
         },
@@ -153,7 +165,7 @@ export default function ProductsPage() {
   const rowsWithMeta = useMemo(() => {
     const query = ui.search.trim();
     const normQ = normalizeVi(query);
-    const hasExplicitIng = ui.ingredientId !== "ALL";
+    const hasExplicitIng = ui.ingredientId !== "ALL" && productRecipesReady && !!getIngredient(data, ui.ingredientId);
 
     const list = data.products
       .map((product) => {
@@ -164,7 +176,7 @@ export default function ProductsPage() {
           keyword: !hasExplicitIng && normQ ? query : undefined,
         });
         const producible =
-          activeBranch !== "ALL"
+          activeBranch !== "ALL" && data.lots.length > 0
             ? getBranchProducibleSummary(data, product, activeBranch)
             : null;
         return { product, isLockedAtActive, ingMatch, producible };
@@ -185,22 +197,22 @@ export default function ProductsPage() {
           if (!textHit && !ingMatch.matched) return false;
         }
         if (ui.category !== "all" && product.category !== ui.category) return false;
-        if (ui.status !== "all") {
-          if (ui.status === "recent30") {
+        if (status !== "all") {
+          if (status === "recent30") {
             if ((product.createdAt ?? "") < recentThreshold) return false;
           } else {
             const scopedStatus = productStatusAtStore(
               product,
               activeBranch === "ALL" ? null : activeBranch,
             );
-            if (scopedStatus !== ui.status) return false;
+            if (scopedStatus !== status) return false;
           }
         }
         return true;
       });
 
     list.sort((a, b) => {
-      switch (ui.sortBy) {
+      switch (sortBy) {
         case "name-asc":
           return a.product.name.localeCompare(b.product.name, "vi");
         case "name-desc":
@@ -217,7 +229,7 @@ export default function ProductsPage() {
     });
 
     return list;
-  }, [data, activeBranch, ui, recentThreshold]);
+  }, [data, activeBranch, ui, recentThreshold, status, sortBy, productRecipesReady]);
 
   // Branch-scoped KPI counts
   const kpiCounts = useMemo(() => {
@@ -247,86 +259,41 @@ export default function ProductsPage() {
     return rowsWithMeta.filter((r) => r.ingMatch.matched);
   }, [rowsWithMeta, selectedIng, ui.search]);
 
-  function toggleBranchLockFor(product: Product, storeId: string) {
-    if (!canLockAtBranch && !canAdminLock) return;
-    const isLocked = product.lockedStoreIds.includes(storeId);
-    const nextLocked = isLocked
-      ? product.lockedStoreIds.filter((id) => id !== storeId)
-      : [...product.lockedStoreIds, storeId];
-    const nextStatus: ProductStatus =
-      product.status === "inactive" || product.status === "pending-recipe"
-        ? product.status
-        : nextLocked.length > 0
-          ? "branch-locked"
-          : "active";
-
-    const updated: Product = { ...product, lockedStoreIds: nextLocked, status: nextStatus };
-    setData((current) => ({
-      ...current,
-      products: current.products.map((item) => (item.id === product.id ? updated : item)),
-    }));
-    if (selected?.id === product.id) setSelected(updated);
-    toast.success(
-      isLocked
-        ? `Đã mở bán lại "${product.name}" tại ${storeId}`
-        : `Đã tạm khóa "${product.name}" tại ${storeId}`,
-    );
+  async function toggleBranchLockFor(product: Product, storeId: string) {
+    if (!records || (!canLockAtBranch && !canAdminLock)) return;
+    try {
+      const locked = !product.lockedStoreIds.includes(storeId);
+      await applyOriginalProductLock(records, product.id, storeId, locked);
+      toast.success(locked ? "Đã tạm khóa món." : "Đã mở bán lại.");
+    } catch (error) { toast.error(inventoryError(error)); }
+    finally { reloadLocks(); }
   }
 
-  function applyBulkBranchLock(lock: boolean) {
-    if ((!canLockAtBranch && !canAdminLock) || activeBranch === "ALL" || checkedIds.length === 0) return;
-    setData((current) => ({
-      ...current,
-      products: current.products.map((p) => {
-        if (!checkedIds.includes(p.id)) return p;
-        if (p.status === "inactive" || p.status === "pending-recipe") return p;
-        const nextLocked = lock
-          ? p.lockedStoreIds.includes(activeBranch)
-            ? p.lockedStoreIds
-            : [...p.lockedStoreIds, activeBranch]
-          : p.lockedStoreIds.filter((id) => id !== activeBranch);
-        const nextStatus: ProductStatus =
-          nextLocked.length > 0 ? "branch-locked" : "active";
-        return { ...p, lockedStoreIds: nextLocked, status: nextStatus };
-      }),
-    }));
-    toast.success(
-      `${lock ? "Đã khóa" : "Đã mở bán"} ${checkedIds.length} món tại ${activeBranch}.`,
-    );
+  async function applyBulkBranchLock(lock: boolean) {
+    if (!records || (!canLockAtBranch && !canAdminLock) || activeBranch === "ALL") return;
+    if (!records.locks.has(activeBranch)) {
+      toast.warning("Chưa tải được trạng thái khóa bán của chi nhánh.");
+      return;
+    }
+    const eligible = data.products.filter((product) => checkedIds.includes(product.id) &&
+      (product.status === "active" || product.status === "branch-locked"));
+    const results = await Promise.allSettled(eligible.map((product) =>
+      applyOriginalProductLock(records, product.id, activeBranch, lock),
+    ));
+    const failures = results.filter((result) => result.status === "rejected").length;
+    if (failures) toast.error(`Có ${failures} món chưa cập nhật được.`);
+    else if (eligible.length) toast.success("Đã cập nhật khóa bán.");
+    reloadLocks();
     setCheckedIds([]);
   }
 
-  function approveProductRecipes(product: Product) {
+  async function approveProductRecipes(product: Product) {
     if (!canManageProducts) return;
-    const nextCogs: Record<string, number | null> = { ...product.cogsBySize };
-    for (const variant of product.variants) {
-      if (nextCogs[variant.size] == null) {
-        nextCogs[variant.size] = variant.size === "L" ? 15600 : 11300;
-      }
-    }
-    const updatedProduct: Product = {
-      ...product,
-      status: product.lockedStoreIds.length ? "branch-locked" : "active",
-      cogsBySize: nextCogs,
-      note: "Đã phê duyệt công thức chuẩn, mở bán toàn chuỗi.",
-    };
-    setData((current) => ({
-      ...current,
-      recipes: current.recipes.map((recipe) =>
-        recipe.productId === product.id
-          ? {
-            ...recipe,
-            status: "approved" as const,
-            approver: recipe.approver.trim() || "Quản lý sản phẩm",
-          }
-          : recipe,
-      ),
-      products: current.products.map((item) =>
-        item.id === product.id ? updatedProduct : item,
-      ),
-    }));
-    setSelected(updatedProduct);
-    toast.success(`Đã duyệt công thức & mở bán "${product.name}".`);
+    try {
+      await approveAndActivateOriginalProduct(product.id);
+      toast.success("Đã duyệt công thức và mở bán.");
+    } catch (error) { toast.error(inventoryError(error)); }
+    finally { reload(); }
   }
 
   const chips = [
@@ -348,14 +315,14 @@ export default function ProductsPage() {
         },
       ]
       : []),
-    ...(ui.status !== "all"
+    ...(status !== "all"
       ? [
         {
           id: "st",
           label:
-            ui.status === "recent30"
+            status === "recent30"
               ? "Mới trong 30 ngày"
-              : `Trạng thái: ${STATUS_LABEL[ui.status as ProductStatus] ?? ui.status}`,
+              : `Trạng thái: ${STATUS_LABEL[status as ProductStatus] ?? status}`,
           onRemove: () => setUi((p) => ({ ...p, status: "all" })),
         },
       ]
@@ -439,7 +406,7 @@ export default function ProductsPage() {
           {
             key: "active",
             label: activeBranch === "ALL" ? "Món mở bán chuỗi" : `Đang bán (${activeBranch})`,
-            value: String(kpiCounts.active),
+            value: locksKnownAtScope ? String(kpiCounts.active) : "—",
             subLabel: `${rowsWithMeta.length} món đang hiển thị`,
             icon: "cup",
             tone: "success",
@@ -451,7 +418,7 @@ export default function ProductsPage() {
           {
             key: "locked",
             label: activeBranch === "ALL" ? "Có CN tạm khóa" : `Tạm khóa (${activeBranch})`,
-            value: String(kpiCounts.locked),
+            value: locksKnownAtScope ? String(kpiCounts.locked) : "—",
             subLabel: ui.showLocked ? "Đang hiện món khóa" : "Nhấn để hiện món khóa",
             icon: "warning",
             tone: "warning",
@@ -482,16 +449,16 @@ export default function ProductsPage() {
           {
             key: "recent",
             label: "Mới 30 ngày qua",
-            value: String(kpiCounts.recent30),
-            subLabel: `${data.ingredients.length} nguyên liệu F0/F1`,
+            value: hasCreationDates ? String(kpiCounts.recent30) : "—",
+            subLabel: hasCreationDates ? `${data.ingredients.length} nguyên liệu F0/F1` : "BE chưa cung cấp ngày tạo",
             icon: "box",
             tone: "primary",
-            active: ui.status === "recent30",
-            onClick: () =>
+            active: status === "recent30",
+            onClick: hasCreationDates ? () =>
               setUi((p) => ({
                 ...p,
                 status: p.status === "recent30" ? "all" : "recent30",
-              })),
+              })) : undefined,
           },
         ]}
       />
@@ -542,6 +509,10 @@ export default function ProductsPage() {
             <select
               aria-label="Kiểm tra món chứa nguyên liệu"
               value={ui.ingredientId}
+              onFocus={() => {
+                setIngredientLookup(true);
+                if (productRecipesError) reloadProductRecipes();
+              }}
               onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
               className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)] max-w-[185px]"
             >
@@ -555,11 +526,12 @@ export default function ProductsPage() {
 
             <select
               aria-label="Lọc trạng thái"
-              value={ui.status}
+              value={status}
               onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
               className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
             >
               <option value="all">Mọi trạng thái</option>
+              {hasCreationDates && <option value="recent30">Mới 30 ngày qua</option>}
               {Object.entries(STATUS_LABEL).map(([k, lbl]) => (
                 <option key={k} value={k}>
                   {lbl}
@@ -584,8 +556,8 @@ export default function ProductsPage() {
         }
         sortMenu={
           <SortMenu
-            options={SORT_OPTIONS}
-            value={ui.sortBy}
+            options={hasCreationDates ? SORT_OPTIONS : SORT_OPTIONS.filter(({ key }) => key !== "newest" && key !== "oldest")}
+            value={sortBy}
             onChange={(next) => setUi((p) => ({ ...p, sortBy: next }))}
           />
         }
@@ -710,9 +682,9 @@ export default function ProductsPage() {
                       fieldHint="product.createdAt"
                       ascKey="oldest"
                       descKey="newest"
-                      currentSort={ui.sortBy}
+                      currentSort={sortBy}
                       onSort={(k) =>
-                        setUi((p) => ({ ...p, sortBy: k as ProductSortKey }))
+                        hasCreationDates && setUi((p) => ({ ...p, sortBy: k as ProductSortKey }))
                       }
                     />
                   )}
@@ -800,20 +772,20 @@ export default function ProductsPage() {
                       <td
                         className={`px-3 ${rowPadding} text-right font-medium tabular-nums whitespace-nowrap`}
                       >
-                        {product.variants.length === 1
-                          ? formatCurrency(product.variants[0].price)
-                          : `${formatCurrency(product.variants[0].price)} – ${formatCurrency(product.variants[product.variants.length - 1].price)}`}
+                        {product.variants.length <= 1
+                          ? productPrice(product.variants[0]?.price)
+                          : `${productPrice(product.variants[0].price)} – ${productPrice(product.variants[product.variants.length - 1].price)}`}
                       </td>
                       <td className={`px-3 ${rowPadding}`}>
-                        {activeBranch === "ALL" ? (
+                        {activeBranch === "ALL" ? (locksComplete ? (
                           <MiniProgress
                             value={openBranchCount}
                             max={data.stores.length}
                             tone={openBranchCount < data.stores.length ? "warning" : "success"}
                             label={`${openBranchCount}/${data.stores.length} CN`}
                           />
-                        ) : producible?.cups == null ? (
-                          <span className="text-xs text-[var(--muted)]">Chưa có công thức</span>
+                        ) : <span className="text-xs text-[var(--muted)]">—</span>) : producible?.cups == null ? (
+                          <span className="text-xs text-[var(--muted)]">Chưa có dữ liệu tồn</span>
                         ) : (
                           <div className="flex items-center gap-1.5">
                             <MiniProgress
@@ -891,7 +863,7 @@ export default function ProductsPage() {
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
-                                  navigate(`/inventory/products/${product.id}`);
+                                  navigate(`/inventory/products/new?edit=${encodeURIComponent(product.id)}`);
                                 }}
                                 className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
                               >
@@ -903,6 +875,7 @@ export default function ProductsPage() {
                               (product.status === "active" || product.status === "branch-locked") && (
                                 <button
                                   type="button"
+                                  disabled={!records?.locks.has(activeBranch)}
                                   onClick={() => {
                                     setOpenMenuId(null);
                                     toggleBranchLockFor(product, activeBranch);
@@ -950,6 +923,7 @@ export default function ProductsPage() {
           />
           <button
             type="button"
+            disabled={!records?.locks.has(activeBranch)}
             onClick={() => applyBulkBranchLock(false)}
             className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-300 hover:bg-emerald-500/30"
           >
@@ -1016,6 +990,7 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
+                    disabled={!records?.locks.has(activeBranch)}
                     onClick={() => toggleBranchLockFor(selected, activeBranch)}
                   >
                     {selected.lockedStoreIds.includes(activeBranch)
@@ -1061,7 +1036,7 @@ export default function ProductsPage() {
                 <div className="text-[11px] text-[var(--muted)]">Giá bán chuẩn</div>
                 <div className="font-semibold tabular-nums">
                   {selected.variants
-                    .map((v) => `${v.size}: ${formatCurrency(v.price)}`)
+                    .map((v) => `${v.size}: ${productPrice(v.price)}`)
                     .join(" · ")}
                 </div>
               </div>
@@ -1070,7 +1045,7 @@ export default function ProductsPage() {
                 <div className="font-medium">
                   {selected.lockedStoreIds.length > 0
                     ? selected.lockedStoreIds.join(", ")
-                    : "Đang mở bán tại toàn bộ 12 chi nhánh"}
+                    : locksComplete ? "Không ghi nhận khóa bán trong phạm vi đã tải" : "Chưa tải được trạng thái khóa bán"}
                 </div>
               </div>
             </div>
@@ -1081,11 +1056,11 @@ export default function ProductsPage() {
                   Khả năng pha chế tại {activeBranch}
                 </div>
                 {(() => {
-                  const s = getBranchProducibleSummary(data, selected, activeBranch);
-                  if (s.cups == null) {
+                  const s = data.lots.length ? getBranchProducibleSummary(data, selected, activeBranch) : null;
+                  if (s?.cups == null) {
                     return (
                       <p className="text-xs text-[var(--muted)]">
-                        Món chưa có công thức định mức nguyên liệu.
+                        Chưa có dữ liệu tồn để tính khả năng pha chế.
                       </p>
                     );
                   }

@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 
 export default function RegisterPage() {
   const toast = useToast();
-  const navigate = useNavigate();
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -17,23 +16,7 @@ export default function RegisterPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < 8) {
-      toast.warning("Mật khẩu khởi tạo phải có tối thiểu 8 ký tự!");
-      return;
-    }
-    if (!agreeTerms) {
-      toast.warning("Vui lòng đồng ý với các điều khoản bảo mật!");
-      return;
-    }
-
-    toast.success(
-      "Đăng ký tài khoản thành công! Vui lòng liên hệ Quản lý chi nhánh duyệt quyền truy cập.",
-      { title: "Thành Công" }
-    );
-
-    setTimeout(() => {
-      navigate("/login");
-    }, 1200);
+    toast.warning("Backend chưa hỗ trợ đăng ký tài khoản nhân viên.");
   }
 
   return (

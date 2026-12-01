@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { canVisit, checkLogin, homePath, logout, currentStaff, STAFF_SESSION_KEY, STAFF_SESSION_CHANGED } from "../utils/auth";
+import { canVisit, checkLogin, currentStaff, STAFF_SESSION_CHANGED } from "../utils/auth";
+import { getSessionStatus, logoutStaff, restoreSession } from "../utils/backend-auth";
 import { useNavigate, useLocation, Navigate, Route, Routes } from "react-router-dom";
 import MainLayout from "../layouts/MainLayout";
 import AuthLayout from "../layouts/AuthLayout";
@@ -10,6 +11,7 @@ import DashboardPage from "../pages/sales/DashboardPage";
 import PosTerminalPage from "../pages/sales/PosTerminalPage";
 import SalesListPage from "../pages/sales/SalesListPage";
 import SalesReturnsPage from "../pages/sales/SalesReturnsPage";
+import CashOperationsPage from "../pages/sales/CashOperationsPage";
 import ShiftsPage from "../pages/sales/ShiftsPage";
 import PreparationQueuePage from "../pages/sales/PreparationQueuePage";
 import CustomersPage from "../pages/sales/CustomersPage";
@@ -18,6 +20,7 @@ import BranchPromotionsPage from "../pages/sales/BranchPromotionsPage";
 
 // Inventory
 import ProductsPage from "../pages/inventory/ProductsPage";
+import PriceListsPage from "../pages/inventory/PriceListsPage";
 import IngredientsPage from "../pages/inventory/IngredientsPage";
 import AddProductPage from "../pages/inventory/AddProductPage";
 import ProductDetailsPage from "../pages/inventory/ProductDetailsPage";
@@ -27,6 +30,7 @@ import UnitsPage from "../pages/inventory/UnitsPage";
 import StockAdjustmentPage from "../pages/inventory/StockAdjustmentPage";
 
 // Production
+import CatalogRecipesPage from "../pages/production/CatalogRecipesPage";
 import RecipesPage from "../pages/production/RecipesPage";
 import BatchesPage from "../pages/production/BatchesPage";
 
@@ -50,6 +54,7 @@ import ExpensesPage from "../pages/expenses/ExpensesPage";
 import SuppliersPage from "../pages/suppliers/SuppliersPage";
 
 // Users & Roles (Người 3)
+import StaffOperationsPage from "../pages/users/StaffOperationsPage";
 import UsersPage from "../pages/users/UsersPage";
 import RolesPage from "../pages/users/RolesPage";
 
@@ -70,10 +75,11 @@ import SupplierReportPage from "../pages/reports/SupplierReportPage";
 
 // Auth & Profile (Người 3)
 import LoginPage from "../pages/auth/LoginPage";
+import ProfilePage from "../pages/auth/ProfilePage";
 import RegisterPage from "../pages/auth/RegisterPage";
 import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "../pages/auth/ResetPasswordPage";
-import ProfilePage from "../pages/auth/ProfilePage";
+import { homePath } from "../utils/auth";
 
 const PUBLIC_AUTH_PATHS = new Set([
   "/login", "/pages/login", "/register", "/pages/register",
@@ -85,33 +91,42 @@ function LogoutRoute() {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    try { logout(); navigate("/login", { replace: true }); }
-    catch { setError("Không xóa được phiên. Vui lòng kiểm tra quyền lưu trữ và thử lại."); }
+    let active = true;
+    setError("");
+    void logoutStaff().then(() => {
+      if (active) navigate("/login", { replace: true });
+    }).catch(() => {
+      if (active) setError("Chưa đăng xuất được khỏi máy chủ. Vui lòng thử lại.");
+    });
+    return () => { active = false; };
   }, [navigate, attempt]);
-  return error ? <section className="card" role="alert"><p>{error}</p><button className="btn btn-primary" onClick={() => setAttempt(n => n + 1)}>Thử lại</button></section> : null;
+  return error ? <section className="card" role="alert"><p>{error}</p><button className="btn btn-primary" onClick={() => setAttempt(n => n + 1)}>Thử lại</button></section> : <p role="status">Đang đăng xuất…</p>;
 }
 
 export default function AppRoutes() {
   const [, refresh] = useState(0);
   useEffect(() => {
     const update = () => refresh(n => n + 1);
-    const storage = (event: StorageEvent) => {
-      if (event.key === STAFF_SESSION_KEY || event.key === null) update();
-    };
     window.addEventListener(STAFF_SESSION_CHANGED, update);
-    window.addEventListener("storage", storage);
-    return () => { window.removeEventListener(STAFF_SESSION_CHANGED, update); window.removeEventListener("storage", storage); };
+    void restoreSession();
+    return () => { window.removeEventListener(STAFF_SESSION_CHANGED, update); };
   }, []);
   const role = checkLogin();
   const { pathname } = useLocation();
   const normalizedPath = pathname.replace(/\/+$/, "").toLowerCase() || "/";
   const isPublicRoute = normalizedPath === "/logout" || PUBLIC_AUTH_PATHS.has(normalizedPath);
-  if (role && !isPublicRoute && !canVisit(normalizedPath, role)) return <Navigate to={homePath(role)} replace />;
+  const sessionStatus = getSessionStatus();
+  if (sessionStatus === "loading") return <p className="p-6" role="status">Đang kiểm tra phiên đăng nhập…</p>;
+  if (sessionStatus === "error") {
+    return <section className="p-6" role="alert"><p>Không kiểm tra được phiên. Vui lòng kiểm tra kết nối đến máy chủ.</p><button className="btn btn-primary mt-2" onClick={() => void restoreSession()}>Thử lại</button></section>;
+  }
+  if (role && !isPublicRoute && !canVisit(normalizedPath, role)) return <Navigate to="/profile" replace />;
+  const landing = role && canVisit(homePath(role), role) ? homePath(role) : "/profile";
   return (
     <Routes>
       {/* Auth Layout - Không header, không sidebar */}
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<LoginPage />} />
+        <Route path="/login" element={role ? <Navigate to={landing} replace /> : <LoginPage />} />
         <Route path="/pages/login" element={<Navigate to="/login" replace />} />
         <Route path="/logout" element={<LogoutRoute />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -124,7 +139,7 @@ export default function AppRoutes() {
 
       {/* Main Layout - Header & Sidebar tĩnh cố định, inner fade-in */}
       <Route element={role ? <MainLayout key={currentStaff()?.staffId ?? "guest"} /> : <Navigate to="/login" replace />}>
-        <Route index element={<Navigate to={homePath(role)} replace />} />
+        <Route index element={<Navigate to={landing} replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
 
         {/* Bán Hàng & POS */}
@@ -132,6 +147,7 @@ export default function AppRoutes() {
         <Route path="/sales/pos" element={<PosTerminalPage />} />
         <Route path="/sales/returns" element={<SalesReturnsPage />} />
         <Route path="/sales/shifts" element={<ShiftsPage />} />
+        <Route path="/sales/shifts/operations" element={<CashOperationsPage />} />
         <Route path="/sales/preparation" element={<PreparationQueuePage />} />
         <Route path="/sales/promotions" element={<Navigate to="/marketing/promotions" replace />} />
         <Route path="/customers" element={<CustomersPage />} />
@@ -148,6 +164,7 @@ export default function AppRoutes() {
         <Route path="/inventory/add-product" element={<Navigate to="/inventory/products/new" replace />} />
         <Route path="/inventory/branches" element={<BranchesPage />} />
         <Route path="/inventory/categories" element={<CategoriesPage />} />
+        <Route path="/inventory/price-lists" element={<PriceListsPage />} />
         <Route path="/inventory/ingredients" element={<IngredientsPage />} />
         <Route path="/inventory/stock-adjustment" element={<StockAdjustmentPage />} />
         <Route path="/inventory/units" element={<UnitsPage />} />
@@ -155,6 +172,7 @@ export default function AppRoutes() {
         {/* Sản Xuất & Công Thức */}
         <Route path="/production" element={<Navigate to="/production/recipes" replace />} />
         <Route path="/production/recipes" element={<RecipesPage />} />
+        <Route path="/production/recipes/operations" element={<CatalogRecipesPage />} />
         <Route path="/production/batches" element={<BatchesPage />} />
         <Route path="/production/planning" element={<DistributionPlanningPage />} />
 
@@ -192,6 +210,7 @@ export default function AppRoutes() {
         <Route path="/users" element={<UsersPage />} />
         <Route path="/users/users" element={<UsersPage />} />
         <Route path="/users/roles" element={<RolesPage />} />
+        <Route path="/users/operations" element={<StaffOperationsPage />} />
 
         {/* Báo Cáo & Phân Tích */}
         <Route path="/reports" element={<Navigate to="/reports/sales-report" replace />} />

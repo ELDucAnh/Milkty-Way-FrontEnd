@@ -1,4 +1,5 @@
-import { loginByEmail, homePath } from "../../utils/auth";
+import { canVisit, homePath } from "../../utils/auth";
+import { loginErrorMessage, loginStaff } from "../../utils/backend-auth";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -8,28 +9,30 @@ export default function LoginPage() {
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("long.nh@milktyway.vn");
-  const [password, setPassword] = useState("123456");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [pending, setPending] = useState(false);
 
   function handleQuickSelect(targetEmail: string) {
     setEmail(targetEmail);
-    setPassword("123456");
+    setPassword("");
   }
 
-  function handleLogin(e: React.FormEvent) {
+  async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    const matchedRole = loginByEmail(email, password, rememberMe);
-    if (!matchedRole) {
-      toast.warning("Tài khoản email hoặc mật khẩu chưa đúng.");
-      return;
+    if (pending) return;
+    setPending(true);
+    try {
+      await loginStaff(email, password, rememberMe);
+      toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", { title: "Xác Thực Thành Công" });
+      const path = homePath();
+      navigate(canVisit(path) ? path : "/profile", { replace: true });
+    } catch (error) {
+      toast.warning(loginErrorMessage(error));
+    } finally {
+      setPending(false);
     }
-
-    toast.success("Đăng nhập thành công! Đang chuyển hướng vào hệ thống...", {
-      title: "Xác Thực Thành Công",
-    });
-
-    navigate(homePath(matchedRole), { replace: true });
   }
 
   return (
@@ -128,7 +131,7 @@ export default function LoginPage() {
             </label>
           </div>
 
-          <button type="submit" className="btn btn-primary btn-lg w-full justify-center mt-2">
+          <button type="submit" disabled={pending} className="btn btn-primary btn-lg w-full justify-center mt-2">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
               <polyline points="10 17 15 12 10 7" />
@@ -168,7 +171,7 @@ export default function LoginPage() {
             </button>
           ))}
           <div className="text-emerald-600 font-semibold mt-1">
-            Mật khẩu thử nghiệm: <strong>123456</strong>
+            Mật khẩu thử nghiệm: <strong>Dùng mật khẩu backend local</strong>
           </div>
         </div>
       </div>

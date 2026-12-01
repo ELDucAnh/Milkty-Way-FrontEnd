@@ -1,4 +1,5 @@
 import { counterLabel, sameCounter } from "../../utils/counters";
+import { writeOperation, type Terminal } from "../shared/operations-api";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -16,10 +17,6 @@ import type {
 } from "../shared/cash-shift-rules";
 import {
   confirmLegacyShiftOpener,
-  getShiftCashSummary,
-  loadShiftInventoryManifest,
-  openApprovedCashShift,
-  requestCashShiftClose,
   verifyCashShiftClose,
   withdrawCashShiftClose,
 } from "../shared/cash-shift-workflow";
@@ -129,35 +126,27 @@ function CredentialsFields({
   );
 }
 
-export function OpenCashShiftForm({ onSaved, disabledCounters = [] }: ActionProps & { disabledCounters?: string[] }) {
-  const [actorStaffId] = useState(() => currentStaff()?.staffId ?? "");
+export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { terminals: Terminal[] }) {
   const [branchId] = useState(() => currentStaff()?.branchId ?? "");
-  const [counterId, setCounterId] = useState(() => currentStaff()?.counterId ?? "Q1");
+  const [selectedCode, setCounterId] = useState(() => currentStaff()?.counterId ?? "");
+  const allowed = terminals.filter((terminal) => terminal.isActive && (currentStaff()?.loginRole !== "cashier" || sameCounter(terminal.code, currentStaff()?.counterId)));
+  const terminal = allowed.find((record) => sameCounter(record.code, selectedCode)) ?? allowed[0];
+  const [saving, setSaving] = useState(false);
   const [openingCash, setOpeningCash] = useState("");
   const [error, setError] = useState("");
 
   if (!branchId || !canAtBranch("shift.openBranch", branchId)) return null;
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
+    if (saving || !terminal) return;
+    setSaving(true);
     try {
-      if (disabledCounters.includes(counterId)) throw new Error("Quầy đang tạm ngưng hoạt động.");
-      openApprovedCashShift({
-        actorStaffId,
-        branchId,
-        openingCash: money(openingCash, "tiền đầu ca"),
-        counterId,
-      });
-
-      setOpeningCash("");
-      setError("");
-      onSaved("Đã mở ca tại quầy được phân công.");
-    } catch (error) {
-      setError(message(error));
-    }
+      await writeOperation("/cash-shifts/open", "POST", { terminalId: terminal.id, openingCashVnd: money(openingCash, "tiền đầu ca") });
+      setOpeningCash(""); setError(""); onSaved("Đã mở ca tại quầy.");
+    } catch (error) { setError(message(error)); }
+    finally { setSaving(false); }
   }
-
   return (
     <section className="card mb-6">
       <h2 className="card-title mb-4">Thông tin mở ca</h2>
@@ -171,7 +160,7 @@ export function OpenCashShiftForm({ onSaved, disabledCounters = [] }: ActionProp
 
           <label className="form-label">
             Quầy
-            <select className="form-input form-select" value={counterId} disabled={currentStaff()?.loginRole === "cashier"} onChange={event => setCounterId(event.target.value)}>{["Q1", "Q2", "Q3"].map(id => <option key={id} value={id}>{counterLabel(id)}</option>)}</select>
+            <select id="cash-shift-terminal" className="form-input form-select" value={terminal?.code ?? ""} disabled={currentStaff()?.loginRole === "cashier"} onChange={event => setCounterId(event.target.value)}>{allowed.length ? allowed.map(({ id, code }) => <option key={id} value={code}>{counterLabel(code)}</option>) : <option value="">Chưa có quầy</option>}</select>
           </label>
 
           <label className="form-label">
@@ -203,7 +192,7 @@ export function OpenCashShiftForm({ onSaved, disabledCounters = [] }: ActionProp
 
         {error && <p role="alert" className="text-red-600 mt-3">{error}</p>}
 
-        <button type="submit" className="btn btn-primary mt-4">
+        <button type="submit" className="btn btn-primary mt-4" disabled={saving || !terminal}>
           Mở ca
         </button>
       </form>
@@ -235,26 +224,7 @@ export function CashShiftHandover({
   });
   const [error, setError] = useState("");
 
-  const [inventoryState] = useState(() => {
-    try {
-      return {
-        lines: loadShiftInventoryManifest(shift.branchId).map(line => ({
-          ...line,
-          theoreticalText: String(line.theoretical),
-          countedText: "",
-          recountedText: "",
-          reason: "",
-        })),
-        error: "",
-      };
-    } catch (error) {
-      return {
-        lines: [] as EditableInventory[],
-        error: message(error),
-      };
-    }
-  });
-
+  const inventoryState = { lines: [] as EditableInventory[], error: "" };
   const [lines, setLines] = useState<EditableInventory[]>(
     inventoryState.lines,
   );
@@ -276,22 +246,10 @@ export function CashShiftHandover({
     ),
   );
 
-  let expectedCash: number | null = null;
-  let cashError = "";
-
-  try {
-    expectedCash = shift.status === "open" ? getShiftCashSummary(shift).expectedCash : shift.expectedCash;
-  } catch (error) {
-    cashError = message(error);
-  }
-
-  const canRequest = mayOperate &&
-    shift.status === "open" &&
-    Boolean(shift.openedByStaffId) &&
-    !inventoryState.error &&
-    !cashError &&
-    lines.length > 0;
-
+  const expectedCash = shift.expectedCash;
+  const cashError = "";
+  const [closing, setClosing] = useState(false);
+  const canRequest = mayOperate && shift.status === "open" && !closing;
   const handover = shift.audit?.handover;
 
   function run(action: () => void, success: string) {
@@ -315,24 +273,16 @@ export function CashShiftHandover({
     ));
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    run(() => {
-      requestCashShiftClose({
-        actorStaffId,
-        snapshot: shift,
-        countedCash: money(countedCash, "tiền thực đếm"),
-        recipientId,
-        note,
-        handoverReason,
-        inventoryReference,
-        inventory: lines.filter(line => line.group === "A" || line.countedText.trim()).map(inventoryInput),
-        handoverManager: credentials,
-      });
-    }, "Bên 1 đã ký. Ca đang chờ Bên 2 xác thực.");
+    if (!canRequest) return;
+    setClosing(true);
+    try {
+      await writeOperation("/cash-shifts/" + shift.id + "/close", "POST", { closingCashVnd: money(countedCash, "tiền thực đếm"), note: note.trim() || null });
+      setError(""); onSaved("Đã đóng ca và ghi nhận tiền thực đếm.");
+    } catch (error) { setError(message(error)); }
+    finally { setClosing(false); }
   }
-
   return (
     <section className="card">
       <h2 className="card-title mb-3">
@@ -415,7 +365,7 @@ export function CashShiftHandover({
         <form onSubmit={submit}>
           {shift.openedByStaffId && shift.openedByStaffId !== actorStaffId && (
             <p role="status" className="text-amber-700 mb-3">
-              Người đóng ca khác người mở ca. Bắt buộc chọn lý do thay người, ghi biên bản/thời điểm bàn giao và được quản lý cùng chi nhánh xác thực.
+              Backend ghi nhận người đóng ca từ phiên đăng nhập.
             </p>
           )}
 
@@ -437,7 +387,7 @@ export function CashShiftHandover({
               <label className="form-label">
                 Bên 2 xác thực (quản lý / ca trưởng)
                 <select
-                  required
+                  disabled
                   className="form-input form-select"
                   value={recipientId}
                   onChange={event => setRecipientId(event.target.value)}
@@ -454,7 +404,7 @@ export function CashShiftHandover({
               <label className="form-label">
                 Lý do thay người mở ca
                 <select
-                  required={shift.openedByStaffId !== actorStaffId}
+                  disabled
                   className="form-input form-select"
                   value={handoverReason}
                   onChange={event => setHandoverReason(event.target.value)}
@@ -477,13 +427,13 @@ export function CashShiftHandover({
                 <input
                   className="form-input"
                   value={inventoryReference}
+                  disabled
                   onChange={event => setInventoryReference(event.target.value)}
                   placeholder="Mã biên bản nếu có"
                 />
               </label>
             </div>
 
-            {shift.openedByStaffId !== actorStaffId && <CredentialsFields value={credentials} onChange={setCredentials} />}
             <h3 className="font-semibold mt-5 mb-2">Kiểm kê nguyên liệu</h3>
 
             <p className="text-sm text-[var(--muted)] mb-3">
@@ -631,13 +581,13 @@ export function CashShiftHandover({
 
           {!inventoryState.error && lines.length === 0 && (
             <p role="alert" className="text-amber-700 mt-3">
-              Chưa có danh mục lô tại CN. Cần bổ sung dữ liệu từ phân hệ kho;
-              không thể ký hoàn tất kiểm kê rỗng.
+              Backend ghi nhận số tiền đếm cuối ca và ghi chú. Quy trình kiểm kê và ký bàn giao đang chờ API.
             </p>
           )}
         </form>
       )}
 
+      {shift.status === "closed" && shift.countedCash !== null && <div className="text-sm"><p>Tiền thực đếm: {formatCurrency(shift.countedCash)}</p>{shift.handoverNote && <p>Nội dung bàn giao: {shift.handoverNote}</p>}</div>}
       {handover && (
         <div className="mt-5 space-y-2 text-sm">
           <h3 className="font-semibold">Biên bản đã ký</h3>

@@ -1,16 +1,16 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
-import Modal from "../../components/common/Modal";
 import { useToast } from "../../contexts/ToastContext";
 import { getTodayISO, makeId } from "../shared/formatters";
 import { homePath } from "../../utils/auth";
-import { useDemoState } from "../shared/useDemoState";
-import { usableLotQuantity } from "../shared/business-demo";
+import { useOriginalCatalog } from "./useOriginalCatalog";
+import { createProduct, getProduct, inventoryError, listOptionGroups, updateProduct, uploadProductImage, type OptionConfig } from "./inventory-api";
+import { useInventoryQuery } from "./inventory-ui";
+import ProductForm from "./ProductForm";
 import type {
   ProductCategory,
-  ProductVariant,
   RecipeIngredient,
 } from "../shared/business-demo";
 
@@ -24,8 +24,8 @@ interface DraftLine {
   optionRule: string;
 }
 const makeRecipeLine = (
-  ingredientId = "ing-tea-base",
-  quantity = "100",
+  ingredientId = "",
+  quantity = "",
   note = "",
   useType: DraftLine["useType"] = "required",
 ): DraftLine => ({
@@ -37,61 +37,28 @@ const makeRecipeLine = (
   optionRule: "",
 });
 const INITIAL_LINES: Record<DrinkSize, DraftLine[]> = {
-  M: [
-    makeRecipeLine("ing-tea-base", "100", "Nền trà"),
-    makeRecipeLine("ing-milk", "30"),
-    makeRecipeLine("ing-syrup", "25", "Điều chỉnh theo mức đường"),
-    makeRecipeLine("ing-cup", "1", "Bao bì"),
-  ],
-  L: [
-    makeRecipeLine("ing-tea-base", "140", "Nền trà"),
-    makeRecipeLine("ing-milk", "40"),
-    makeRecipeLine("ing-syrup", "35", "Điều chỉnh theo mức đường"),
-    makeRecipeLine("ing-cup", "1", "Bao bì"),
-  ],
+  M: Array.from({ length: 4 }, () => makeRecipeLine()),
+  L: Array.from({ length: 4 }, () => makeRecipeLine()),
 };
 
 type ToppingMode = "optional" | "default-removable" | "default-required";
 
 interface ToppingConfig {
-  ingredientId: string;
+  optionValueId: string;
   price: string;
-  quantity: string;
   mode: ToppingMode;
-}
-
-function getToppingSettings(mode: ToppingMode) {
-  switch (mode) {
-    case "optional":
-      return {
-        default: false,
-        optional: true,
-        useType: "optional-topping" as const,
-        optionRule: "Tùy chọn; chỉ giữ/trừ khi thêm",
-      };
-
-    case "default-removable":
-      return {
-        default: true,
-        optional: true,
-        useType: "default-topping" as const,
-        optionRule: "Mặc định; bỏ thì không giữ/trừ",
-      };
-
-    case "default-required":
-      return {
-        default: true,
-        optional: false,
-        useType: "default-topping" as const,
-        optionRule: "Mặc định, không được bỏ",
-      };
-  }
 }
 
 export default function AddProductPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const editId = params.get("edit");
+  const [saving, setSaving] = useState(false);
+  const [editProduct, setEditProduct] = useState<Awaited<ReturnType<typeof getProduct>>>();
+
   const { showToast } = useToast();
-  const [data, setData] = useDemoState();
+  const { data, records, reload } = useOriginalCatalog("create");
+  const optionGroups = useInventoryQuery(listOptionGroups);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [category, setCategory] = useState<ProductCategory | "">("");
@@ -106,16 +73,9 @@ export default function AddProductPage() {
   const [effectiveDate, setEffectiveDate] = useState(getTodayISO());
   const [changeReason, setChangeReason] = useState("Tạo công thức ban đầu");
   const [description, setDescription] = useState("");
-  const [imageName, setImageName] = useState("");
-  const [toppingConfigs, setToppingConfigs] = useState<ToppingConfig[]>([
-    {
-      ingredientId: "ing-pearl",
-      price: "8000",
-      quantity: "30",
-      mode: "optional",
-    },
-  ]);
-  const [showSaved, setShowSaved] = useState(false);
+  const [image, setImage] = useState<File>();
+  const imageName = image?.name ?? "";
+  const [toppingConfigs, setToppingConfigs] = useState<ToppingConfig[]>([]);
 
   const usableSizes = useMemo(
     () =>
@@ -124,37 +84,63 @@ export default function AddProductPage() {
       ) as DrinkSize[],
     [supportsM, supportsL],
   );
-  const toppingIngredients = data.ingredients.filter(
-    (item) => item.group === "prepared" || item.group === "topping",
+  const toppingGroups = (optionGroups.data ?? []).filter((group) => group.kind === "TOPPING");
+  const savedToppings = editProduct?.optionGroups
+    .filter((config) => toppingGroups.some((group) => group.id === config.optionGroupId))
+    .flatMap((config) => config.values.map((value): ToppingConfig => ({
+      optionValueId: value.optionValueId,
+      price: value.currentPriceVnd === null ? "" : String(value.currentPriceVnd),
+      mode: !value.isDefault ? "optional" : config.isRequired && config.values.length === 1 ? "default-required" : "default-removable",
+    }))) ?? [];
+  const selectedToppings = editId ? savedToppings : toppingConfigs;
+  const toppingOptions = toppingGroups.flatMap((group) =>
+    group.values.filter((value) => (group.isActive && value.isActive) ||
+      savedToppings.some(({ optionValueId }) => optionValueId === value.id)),
   );
-  function toggleTopping(ingredientId: string, checked: boolean) {
+  useEffect(() => {
+    setEditProduct(undefined);
+    if (!editId) return;
+    let mounted = true;
+    void getProduct(editId).then((record) => {
+      if (!mounted) return;
+      setEditProduct(record); setName(record.name); setCode(record.code);
+      setCategory(record.categoryId); setDescription(record.description);
+      const m = record.variants.find((row) => row.sizeCode === "M");
+      const l = record.variants.find((row) => row.sizeCode === "L");
+      setSupportsM(!!m); setSupportsL(!!l);
+      setPriceM(String(m?.pendingPriceVnd ?? m?.currentPriceVnd ?? ""));
+      setPriceL(String(l?.pendingPriceVnd ?? l?.currentPriceVnd ?? ""));
+    }).catch((error: unknown) => { if (mounted) showToast({ type: "error", title: "Tải sản phẩm", message: inventoryError(error) }); });
+    return () => { mounted = false; };
+  }, [editId]);
+
+  function toggleTopping(optionValueId: string, checked: boolean) {
     setToppingConfigs((current) => {
       if (checked) {
-        if (current.some((item) => item.ingredientId === ingredientId)) {
+        if (current.some((item) => item.optionValueId === optionValueId)) {
           return current;
         }
 
         return [
           ...current,
           {
-            ingredientId,
-            price: "0",
-            quantity: "",
+            optionValueId,
+            price: "",
             mode: "optional",
           },
         ];
       }
 
-      return current.filter((item) => item.ingredientId !== ingredientId);
+      return current.filter((item) => item.optionValueId !== optionValueId);
     });
   }
   function updateTopping(
-    ingredientId: string,
-    patch: Partial<Omit<ToppingConfig, "ingredientId">>,
+    optionValueId: string,
+    patch: Partial<Omit<ToppingConfig, "optionValueId">>,
   ) {
     setToppingConfigs((current) =>
       current.map((item) =>
-        item.ingredientId === ingredientId ? { ...item, ...patch } : item,
+        item.optionValueId === optionValueId ? { ...item, ...patch } : item,
       ),
     );
   }
@@ -176,240 +162,62 @@ export default function AddProductPage() {
       [size]: current[size].filter((line) => line.id !== id),
     }));
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const variants: ProductVariant[] = [
-      ...(supportsM ? [{ size: "M" as const, price: Number(priceM) }] : []),
-      ...(supportsL ? [{ size: "L" as const, price: Number(priceL) }] : []),
+    if (saving || !records || (editId && editProduct?.id !== editId)) return;
+    const variants = [
+      ...(supportsM ? [{ sizeCode: "M" as const, priceVnd: Number(priceM) }] : []),
+      ...(supportsL ? [{ sizeCode: "L" as const, priceVnd: Number(priceL) }] : []),
     ];
-    if (
-      !name.trim() ||
-      !code.trim() ||
-      !category ||
-      variants.length === 0 ||
-      variants.some(
-        (variant) => !Number.isFinite(variant.price) || variant.price <= 0,
-      )
-    ) {
-      showToast({
-        type: "error",
-        title: "Thông tin món chưa hợp lệ",
-        message:
-          "Cần có mã, tên, nhóm món, ít nhất một size và giá bán lớn hơn 0.",
-      });
+    if (!name.trim() || !code.trim() || !category || (!editProduct && variants.length === 0)) {
+      showToast({ type: "error", title: "Thông tin món chưa hợp lệ", message: "Cần có mã, tên, nhóm món và chọn size khi tạo món." });
       return;
     }
-    if (
-      data.products.some(
-        (product) =>
-          product.code.toLocaleLowerCase("vi-VN") ===
-          code.trim().toLocaleLowerCase("vi-VN"),
-      )
-    ) {
-      showToast({
-        type: "error",
-        title: "Mã món đã tồn tại",
-        message: "Hãy dùng một mã món khác trong menu toàn chuỗi.",
-      });
-      return;
-    }
-    if (
-      usableSizes.some(
-        (size) =>
-          lines[size].length === 0 ||
-          lines[size].some(
-            (line) =>
-              !line.ingredientId ||
-              !Number.isFinite(Number(line.quantity)) ||
-              Number(line.quantity) <= 0,
-          ),
-      )
-    ) {
-      showToast({
-        type: "error",
-        title: "Công thức chưa hợp lệ",
-        message:
-          "Mỗi size cần ít nhất một dòng nguyên liệu có định lượng lớn hơn 0.",
-      });
-      return;
-    }
-    const invalidTopping = toppingConfigs.find((config) => {
-      const ingredient = data.ingredients.find(
-        (item) => item.id === config.ingredientId,
-      );
-
-      const price = Number(config.price);
-      const quantity = Number(config.quantity);
-
-      return (
-        !ingredient ||
-        !Number.isFinite(price) ||
-        price < 0 ||
-        !Number.isFinite(quantity) ||
-        quantity <= 0
-      );
+    const initialRecipes = variants.flatMap(({ sizeCode }) => {
+      const items = lines[sizeCode].filter(({ ingredientId }) => ingredientId).map(({ ingredientId, quantity, note }) =>
+        ({ inventoryItemId: ingredientId, quantity, note: note.trim() }));
+      return items.length ? [{ sizeCode, changeReason: changeReason.trim(), items }] : [];
     });
-
-    if (invalidTopping) {
-      const ingredient = data.ingredients.find(
-        (item) => item.id === invalidTopping.ingredientId,
-      );
-
-      showToast({
-        type: "error",
-        title: "Thông tin topping chưa hợp lệ",
-        message: `Vui lòng kiểm tra giá và định lượng của ${ingredient?.name ?? "topping"}.`,
-      });
-
+    if (!editProduct && initialRecipes.some(({ items }) => items.some(({ quantity }) => !quantity || Number(quantity) <= 0))) {
+      showToast({ type: "error", title: "Công thức", message: "Mỗi nguyên liệu đã chọn cần có định lượng dương." });
       return;
     }
-    const productId = makeId("product");
-    const normalizedCode = code.trim().toUpperCase();
-    const recipeIngredientsForSize = (size: DrinkSize): RecipeIngredient[] => {
-      // Chuyển các nguyên liệu nền thành dòng công thức.
-      const recipeLines: RecipeIngredient[] = lines[size].map((line) => {
-        const config = toppingConfigs.find(
-          (item) => item.ingredientId === line.ingredientId,
-        );
-
-        const ingredient = data.ingredients.find(
-          (item) => item.id === line.ingredientId,
-        );
-
-        if (!config) {
-          return {
-            id: line.id,
-            ingredientId: line.ingredientId,
-            quantity: Number(line.quantity),
-            unit: ingredient?.baseUnit ?? "",
-            useType: line.useType,
-            note: line.note.trim(),
-            optionRule: line.optionRule.trim(),
-          };
-        }
-
-        const settings = getToppingSettings(config.mode);
-
-        return {
-          id: line.id,
-          ingredientId: line.ingredientId,
-          quantity: Number(config.quantity),
-          unit: ingredient?.baseUnit ?? "",
-          useType: settings.useType,
-          note: "Topping theo lựa chọn món",
-          optionRule: settings.optionRule,
-        };
-      });
-
-      // Kiểm tra những topping chưa xuất hiện trong công thức nền.
-      const existingIds = new Set(recipeLines.map((line) => line.ingredientId));
-
-      const additionalToppings: RecipeIngredient[] = toppingConfigs
-        .filter((config) => !existingIds.has(config.ingredientId))
-        .map((config) => {
-          const ingredient = data.ingredients.find(
-            (item) => item.id === config.ingredientId,
-          );
-
-          const settings = getToppingSettings(config.mode);
-
-          return {
-            id: makeId("topping"),
-            ingredientId: config.ingredientId,
-            quantity: Number(config.quantity),
-            unit: ingredient?.baseUnit ?? "",
-            useType: settings.useType,
-            note: "Topping theo lựa chọn món",
-            optionRule: settings.optionRule,
-          };
-        });
-
-      return [...recipeLines, ...additionalToppings];
-    };
-    const productToppings = toppingConfigs.map((config) => {
-      const ingredient = data.ingredients.find(
-        (item) => item.id === config.ingredientId,
-      );
-
-      const settings = getToppingSettings(config.mode);
-
-      return {
-        ingredientId: config.ingredientId,
-        price: Number(config.price),
-        default: settings.default,
-        optional: settings.optional,
-        quantity: Number(config.quantity),
-        unit: ingredient?.baseUnit ?? "",
+    const configuredGroups = toppingGroups.flatMap((group): OptionConfig[] => {
+      const values = toppingConfigs.filter(({ optionValueId }) => group.values.some(({ id }) => id === optionValueId))
+        .map(({ optionValueId, mode }) => ({ optionValueId, isDefault: mode === "default-removable" }));
+      return values.length ? [{ optionGroupId: group.id, isRequired: false, minSelect: 0,
+        maxSelect: group.selectionMode === "SINGLE" ? 1 : null, maxQuantityPerValue: 1, values }] : [];
+    });
+    const optionOverrides = toppingConfigs.flatMap(({ optionValueId, price }) =>
+      price.trim() ? [{ optionValueId, priceVnd: Number(price) }] : []);
+    if (!editProduct && (configuredGroups.some(({ maxSelect, values }) => maxSelect === 1 && values.filter(({ isDefault }) => isDefault).length > 1) ||
+      optionOverrides.some(({ priceVnd }) => !Number.isSafeInteger(priceVnd) || priceVnd < 0 || priceVnd > 10000000))) {
+      showToast({ type: "error", title: "Topping", message: "Kiểm tra giá topping và chỉ chọn một mặc định cho nhóm chọn một." });
+      return;
+    }
+    setSaving(true);
+    try {
+      const fields = {
+        name: name.trim(), categoryId: category, description: description.trim(),
+        tags: editProduct?.tags ?? [], isFeatured: editProduct?.isFeatured ?? false,
+        featuredRank: editProduct?.featuredRank ?? null, sortOrder: editProduct?.sortOrder ?? 0,
       };
-    });
-    const product = {
-      id: productId,
-      code: normalizedCode,
-      name: name.trim(),
-      category,
-      variants,
-      cogsBySize: Object.fromEntries(
-        usableSizes.map((size) => {
-          const cost = recipeIngredientsForSize(size)
-            .filter((line) => line.useType !== "optional-topping")
-            .reduce((sum, line) => {
-              const lots = data.lots.filter(
-                (lot) =>
-                  lot.ingredientId === line.ingredientId &&
-                  usableLotQuantity(lot) > 0,
-              );
-              const quantity = lots.reduce(
-                (total, lot) => total + usableLotQuantity(lot),
-                0,
-              );
-              const costPerUnit =
-                quantity > 0
-                  ? lots.reduce(
-                    (total, lot) =>
-                      total + usableLotQuantity(lot) * lot.unitCost,
-                    0,
-                  ) / quantity
-                  : 0;
-              return sum + line.quantity * costPerUnit;
-            }, 0);
-          return [size, cost > 0 ? Math.round(cost) : null];
-        }),
-      ),
-      toppings: productToppings,
-      lockedStoreIds: [],
-      status: "pending-recipe" as const,
-      note: description.trim(),
-      imageName,
-      createdAt: getTodayISO(),
-    };
-    const recipes = usableSizes.map((size) => ({
-      id: makeId("recipe"),
-      code: `RC-${normalizedCode}-${size}`,
-      kind: "drink" as const,
-      productId,
-      outputIngredientId: null,
-      size,
-      yieldQuantity: 1,
-      yieldUnit: "ly",
-      version: "1.0",
-      effectiveDate,
-      approver: approver.trim(),
-      changeReason: changeReason.trim(),
-      status: "draft" as const,
-      ingredients: recipeIngredientsForSize(size),
-    }));
-    setData((current) => ({
-      ...current,
-      products: [product, ...current.products],
-      recipes: [...recipes, ...current.recipes],
-    }));
-    setShowSaved(true);
-    showToast({
-      type: "success",
-      title: "Đã lưu món và công thức nháp",
-      message: `${product.code} đã có ${recipes.length} phiên bản nháp; chưa được mở bán khi chưa duyệt.`,
-    });
-    navigate(`/inventory/products/${product.id}`);
+      const result = editProduct ? await updateProduct(editProduct.id, fields, editProduct.lockVersion)
+        : await createProduct({
+            ...fields, code: code.trim(), type: "DRINK",
+            variants: variants.map(({ sizeCode }) => ({ sizeCode })),
+            optionGroups: configuredGroups,
+            initialPrices: { effectiveFrom: new Date().toISOString(), variants, optionOverrides },
+            initialRecipes,
+          });
+      if (image) {
+        try { await uploadProductImage(result.id, image); }
+        catch (error) { showToast({ type: "error", title: "Món đã lưu, ảnh chưa tải lên", message: inventoryError(error) }); }
+      }
+      showToast({ type: "success", title: "Sản phẩm", message: "Đã lưu sản phẩm vào backend." });
+      navigate(`/inventory/products/${result.id}`);
+    } catch (error) { showToast({ type: "error", title: "Chưa lưu được sản phẩm", message: inventoryError(error) }); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -430,7 +238,7 @@ export default function AddProductPage() {
           </p>
         </div>
         <span className="text-xs text-[var(--muted)]">
-          Lưu ở dữ liệu demo của trình duyệt
+          Lưu vào backend
         </span>
       </div>
 
@@ -442,6 +250,9 @@ export default function AddProductPage() {
         </p>
       </section>
 
+      {params.get("mode") === "catalog" && !editId && records &&
+        <ProductForm categories={records.categories} onClose={() => navigate("/inventory/products/new", { replace: true })}
+          onSaved={(product) => navigate(`/inventory/products/${product.id}`)} onReload={reload} />}
       <form onSubmit={submit} className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-2 flex flex-col gap-6">
           <section className="card">
@@ -467,6 +278,7 @@ export default function AddProductPage() {
                 </label>
                 <input
                   id="product-code"
+                  readOnly={!!editId}
                   className="form-input"
                   value={code}
                   onChange={(event) =>
@@ -490,7 +302,7 @@ export default function AddProductPage() {
                 >
                   <option value="">Chọn nhóm món</option>
                   {data.categories
-                    .filter((item) => item.active)
+                    .filter((item) => item.active || item.id === editProduct?.categoryId)
                     .map((item) => (
                       <option key={item.id} value={item.key}>
                         {item.name}
@@ -504,6 +316,7 @@ export default function AddProductPage() {
                   <input
                     type="checkbox"
                     checked={supportsM}
+                    disabled={!!editId}
                     onChange={(event) => {
                       const checked = event.target.checked;
                       setSupportsM(checked);
@@ -520,6 +333,7 @@ export default function AddProductPage() {
                   <input
                     type="checkbox"
                     checked={supportsL}
+                    disabled={!!editId}
                     onChange={(event) => {
                       const checked = event.target.checked;
                       setSupportsL(checked);
@@ -540,6 +354,7 @@ export default function AddProductPage() {
                   </label>
                   <input
                     id="price-m"
+                    readOnly={!!editId}
                     type="number"
                     min="1"
                     step="1"
@@ -557,6 +372,7 @@ export default function AddProductPage() {
                   </label>
                   <input
                     id="price-l"
+                    readOnly={!!editId}
                     type="number"
                     min="1"
                     step="1"
@@ -572,19 +388,21 @@ export default function AddProductPage() {
                 <label className="form-label">Topping tùy chọn</label>
 
                 <p className="text-xs text-[var(--muted)] mb-3">
-                  Có thể chọn nhiều topping cho cùng một món.
+                  {optionGroups.error || (editId
+                    ? "Tùy chọn đã lưu. Sửa trong cấu hình tùy chọn món và bảng giá."
+                    : "Có thể chọn nhiều topping cho cùng một món.")}
                 </p>
 
                 {/* Danh sách checkbox */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {toppingIngredients.map((ingredient) => {
-                    const isSelected = toppingConfigs.some(
-                      (item) => item.ingredientId === ingredient.id,
+                  {toppingOptions.map((option) => {
+                    const isSelected = selectedToppings.some(
+                      (item) => item.optionValueId === option.id,
                     );
 
                     return (
                       <label
-                        key={ingredient.id}
+                        key={option.id}
                         className={`flex items-center gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${isSelected
                           ? "border-[var(--primary)] bg-[var(--background)]"
                           : "border-[var(--border)]"
@@ -593,14 +411,15 @@ export default function AddProductPage() {
                         <input
                           type="checkbox"
                           checked={isSelected}
+                          disabled={saving || !!editId}
                           onChange={(event) =>
-                            toggleTopping(ingredient.id, event.target.checked)
+                            toggleTopping(option.id, event.target.checked)
                           }
                           className="h-4 w-4 accent-[var(--primary)]"
                         />
 
                         <span className="text-sm font-medium">
-                          {ingredient.name}
+                          {option.name}
                         </span>
                       </label>
                     );
@@ -609,40 +428,43 @@ export default function AddProductPage() {
               </div>
 
               {/* Cấu hình riêng cho từng topping đã chọn */}
-              {toppingConfigs.map((config) => {
-                const ingredient = data.ingredients.find(
-                  (item) => item.id === config.ingredientId,
+              {selectedToppings.map((config) => {
+                const option = toppingOptions.find(
+                  (item) => item.id === config.optionValueId,
                 );
 
-                if (!ingredient) return null;
+                if (!option) return null;
 
                 return (
                   <section
-                    key={config.ingredientId}
+                    key={config.optionValueId}
                     className="md:col-span-2 rounded-xl border border-[var(--border)] p-4"
                   >
                     <h3 className="font-semibold mb-4">
-                      Cấu hình: {ingredient.name}
+                      Cấu hình: {option.name}
                     </h3>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
                         <label
                           className="form-label"
-                          htmlFor={`topping-price-${ingredient.id}`}
+                          htmlFor={`topping-price-${option.id}`}
                         >
                           Giá topping (đ)
                         </label>
 
                         <input
-                          id={`topping-price-${ingredient.id}`}
+                          id={`topping-price-${option.id}`}
                           type="number"
                           min="0"
+                          max="10000000"
                           step="1"
+                          readOnly={!!editId}
+                          placeholder="Theo bảng giá"
                           className="form-input"
                           value={config.price}
                           onChange={(event) =>
-                            updateTopping(ingredient.id, {
+                            updateTopping(option.id, {
                               price: event.target.value,
                             })
                           }
@@ -652,45 +474,42 @@ export default function AddProductPage() {
                       <div>
                         <label
                           className="form-label"
-                          htmlFor={`topping-quantity-${ingredient.id}`}
+                          htmlFor={`topping-quantity-${option.id}`}
                         >
-                          Định lượng topping *
+                          Định lượng topping
                         </label>
 
                         <input
-                          id={`topping-quantity-${ingredient.id}`}
+                          id={`topping-quantity-${option.id}`}
                           type="number"
                           min="0.001"
                           step="0.001"
                           className="form-input"
-                          value={config.quantity}
-                          onChange={(event) =>
-                            updateTopping(ingredient.id, {
-                              quantity: event.target.value,
-                            })
-                          }
-                          required
+                          value=""
+                          placeholder="Theo công thức topping"
+                          readOnly
                         />
 
                         <p className="text-xs text-[var(--muted)] mt-1">
-                          Đơn vị: {ingredient.baseUnit}
+                          Định lượng lưu trong công thức topping riêng.
                         </p>
                       </div>
 
                       <div>
                         <label
                           className="form-label"
-                          htmlFor={`topping-rule-${ingredient.id}`}
+                          htmlFor={`topping-rule-${option.id}`}
                         >
                           Quy tắc topping
                         </label>
 
                         <select
-                          id={`topping-rule-${ingredient.id}`}
+                          id={`topping-rule-${option.id}`}
                           className="form-input form-select"
                           value={config.mode}
+                          disabled={saving || !!editId}
                           onChange={(event) =>
-                            updateTopping(ingredient.id, {
+                            updateTopping(option.id, {
                               mode: event.target.value as ToppingMode,
                             })
                           }
@@ -701,7 +520,7 @@ export default function AddProductPage() {
                             Mặc định, khách có thể bỏ
                           </option>
 
-                          <option value="default-required">
+                          <option value="default-required" disabled>
                             Mặc định bắt buộc
                           </option>
                         </select>
@@ -784,6 +603,7 @@ export default function AddProductPage() {
                         <td className="px-2 py-2">
                           <select
                             aria-label="Nguyên liệu"
+                            disabled={!!editId}
                             className="form-input form-select min-w-[180px]"
                             value={line.ingredientId}
                             onChange={(event) =>
@@ -792,6 +612,7 @@ export default function AddProductPage() {
                               })
                             }
                           >
+                            <option value="">Chọn nguyên liệu</option>
                             {data.ingredients.map((item) => (
                               <option key={item.id} value={item.id}>
                                 {item.name}
@@ -802,6 +623,7 @@ export default function AddProductPage() {
                         <td className="px-2 py-2">
                           <input
                             aria-label="Định lượng"
+                            disabled={!!editId || !line.ingredientId}
                             type="number"
                             min="0.001"
                             step="0.001"
@@ -825,6 +647,7 @@ export default function AddProductPage() {
                         <td className="px-2 py-2">
                           <select
                             aria-label="Loại sử dụng"
+                            disabled
                             className="form-input form-select min-w-[170px]"
                             value={line.useType}
                             onChange={(event) =>
@@ -860,7 +683,7 @@ export default function AddProductPage() {
                           <button
                             type="button"
                             className="btn btn-secondary"
-                            disabled={lines[selectedSize].length <= 1}
+                            disabled={!!editId || lines[selectedSize].length <= 1}
                             onClick={() => removeLine(selectedSize, line.id)}
                           >
                             Bớt
@@ -876,6 +699,7 @@ export default function AddProductPage() {
               <button
                 type="button"
                 className="btn btn-secondary mt-4"
+                disabled={!!editId}
                 onClick={() => addLine(selectedSize)}
               >
                 + Thêm nguyên liệu
@@ -892,6 +716,7 @@ export default function AddProductPage() {
                 </label>
                 <input
                   id="effective-date"
+                  readOnly
                   type="date"
                   className="form-input"
                   value={effectiveDate}
@@ -905,6 +730,7 @@ export default function AddProductPage() {
                 </label>
                 <input
                   id="recipe-approver"
+                  readOnly
                   className="form-input"
                   value={approver}
                   onChange={(event) => setApprover(event.target.value)}
@@ -917,6 +743,7 @@ export default function AddProductPage() {
                 </label>
                 <input
                   id="change-reason"
+                  readOnly={!!editId}
                   className="form-input"
                   value={changeReason}
                   onChange={(event) => setChangeReason(event.target.value)}
@@ -937,7 +764,7 @@ export default function AddProductPage() {
               accept="image/png,image/jpeg"
               className="form-input"
               onChange={(event) =>
-                setImageName(event.target.files?.[0]?.name ?? "")
+                setImage(event.target.files?.[0])
               }
             />
             {imageName && (
@@ -965,24 +792,18 @@ export default function AddProductPage() {
                 </p>
               )}
               <p className="text-xs text-[var(--muted)]">
-                COGS được xác định từ định lượng và giá vốn lô; bản demo không
-                tự suy ra giá vốn khi chưa có mapping đầy đủ.
+                COGS cần định lượng và giá vốn từng lô. Backend chưa trả số liệu này.
               </p>
             </div>
           </section>
           <section className="card">
             <h2 className="font-bold mb-3">Hoàn tất</h2>
-            {showSaved && (
-              <div className="mb-3">
-                <Badge variant="success">Đã lưu demo</Badge>
-              </div>
-            )}
             <p className="text-sm text-[var(--muted)] mb-4">
-              Món và các công thức theo size được lưu nháp trong trình duyệt;
-              chưa được mở bán trước khi duyệt.
+              Món mới và công thức đã chọn nguyên liệu được lưu nháp vào backend.
+              Món chỉ mở bán khi đủ điều kiện.
             </p>
-            <button type="submit" className="btn btn-primary w-full">
-              Lưu bản nháp
+            <button type="submit" className="btn btn-primary w-full" disabled={saving || !records || (!!editId && editProduct?.id !== editId)}>
+              {editId ? "Lưu chỉnh sửa" : "Lưu bản nháp"}
             </button>
             <button
               type="button"
