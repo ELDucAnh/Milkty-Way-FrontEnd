@@ -1,4 +1,35 @@
 import { ApiError, staffRequest } from "../../utils/backend-auth";
+import { allOperationRows, operationPage } from "../shared/operations-api";
+
+export const inventoryDimensions = { MASS: "mass", VOLUME: "volume", COUNT: "count" } as const;
+
+export type InventoryUnit = {
+  id: string;
+  code: string;
+  name: string;
+  dimension: keyof typeof inventoryDimensions;
+};
+
+export type InventoryGroup = "TEA" | "DAIRY" | "SYRUP" | "TOPPING" | "PACKAGING" | "PREPARED";
+
+type InventoryItemFields = {
+  code: string;
+  name: string;
+  baseUnitId: string;
+  minimum: string;
+  storage: string;
+  shelfLifeDays: number | null;
+};
+
+export type InventoryItem = InventoryItemFields & {
+  id: string;
+  group: InventoryGroup | null;
+  kind: "RAW" | "PREPARED" | "PACKAGING";
+  baseUnit: string;
+  dimension: InventoryUnit["dimension"];
+  isActive: boolean;
+  lockVersion: number;
+};
 
 export type DeliveryZone = {
   name: string;
@@ -68,13 +99,30 @@ export type Variant = {
   currentPriceVnd: number | null;
 };
 
-export type OptionGroup = {
-  id: string;
+type OptionFields = {
+  code: string;
   name: string;
+  sortOrder: number;
+};
+
+type OptionGroupFields = OptionFields & {
   kind: "SUGAR_LEVEL" | "ICE_LEVEL" | "TOPPING" | "OTHER";
   selectionMode: "SINGLE" | "MULTIPLE";
+};
+
+type OptionValueFields = OptionFields & { recipeFactor?: string | null };
+type OptionUpdate = Partial<Pick<OptionFields, "name" | "sortOrder"> & { isActive: boolean }>;
+
+export type OptionValue = OptionFields & {
+  id: string;
   isActive: boolean;
-  values: Array<{ id: string; name: string; isActive: boolean }>;
+  recipeFactor: string | null;
+};
+
+export type OptionGroup = OptionGroupFields & {
+  id: string;
+  isActive: boolean;
+  values: OptionValue[];
 };
 
 export type OptionConfig = {
@@ -108,6 +156,7 @@ export type ProductDetail = Omit<ProductSummary, "priceFromVnd" | "variants"> & 
   variants: Array<Variant & { sortOrder: number; pendingPriceVnd: number | null; approvedRecipe: RecipeRef | null }>;
   optionGroups: Array<Omit<OptionConfig, "values"> & {
     name: string;
+    kind: OptionGroup["kind"] | null;
     values: Array<OptionConfig["values"][number] & { name: string; isActive: boolean; currentPriceVnd: number | null }>;
   }>;
   comboItems: Array<{ variantId: string; sku: string; productName: string; quantity: number }>;
@@ -148,6 +197,18 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
   return (await staffRequest<T>(path, { method, body: JSON.stringify(body) })).data;
 }
 
+const inventoryItemsPath = "/inventory/items";
+export const listInventoryUnits = async () => (await staffRequest<InventoryUnit[]>("/inventory/units")).data;
+export const listInventoryItems = (includeInactive = false) => allOperationRows<InventoryItem>((page, size) =>
+  operationPage(inventoryItemsPath, page, { includeInactive: String(includeInactive) }, size));
+export const listManagedInventoryItems = () => listInventoryItems(true);
+export const getInventoryItem = async (id: string) =>
+  (await staffRequest<InventoryItem>(`${inventoryItemsPath}/${encodeURIComponent(id)}`)).data;
+export const createInventoryItem = (fields: InventoryItemFields & { group: InventoryGroup }) =>
+  send<InventoryItem>(inventoryItemsPath, "POST", fields);
+export const updateInventoryItem = (item: InventoryItem, minimum: string) =>
+  send<InventoryItem>(`${inventoryItemsPath}/${encodeURIComponent(item.id)}`, "PATCH", { lockVersion: item.lockVersion, minimum });
+
 export async function listBranches(includeInactive = false): Promise<Branch[]> {
   const first = await staffRequest<Branch[]>(`${branchPath}?includeInactive=${includeInactive}&pageSize=100`);
   if (!first.meta || first.data.length >= first.meta.total) return first.data;
@@ -180,10 +241,16 @@ export function listProducts(filters: ProductFilters, page = 1, pageSize = 15) {
 export const getProduct = async (id: string) =>
   (await staffRequest<ProductDetail>(`${productsPath}/${encodeURIComponent(id)}`)).data;
 export const createProduct = (fields: NewProduct) => send<ProductDetail>(productsPath, "POST", fields);
+export const deleteProduct = async (id: string) => {
+  await staffRequest<void>(`${productsPath}/${encodeURIComponent(id)}`, { method: "DELETE" });
+};
 export const uploadProductImage = async (id: string, image: File) =>
   (await staffRequest<ProductDetail>(`${productsPath}/${encodeURIComponent(id)}/image`, {
     method: "PUT", headers: { "Content-Type": image.type }, body: image,
   })).data;
+export const deleteProductImage = async (id: string) => {
+  await staffRequest<void>(`${productsPath}/${encodeURIComponent(id)}/image`, { method: "DELETE" });
+};
 export const getProductReadiness = async (id: string) =>
   (await staffRequest<ProductDetail["readiness"]>(`${productsPath}/${encodeURIComponent(id)}/readiness`)).data;
 export const updateProduct = (id: string, fields: ProductFields, lockVersion: number) =>
@@ -197,7 +264,16 @@ export const addVariant = (productId: string, sizeCode: SizeCode) =>
   send<ProductDetail>(`${productsPath}/${productId}/variants`, "POST", { sizeCode });
 export const updateVariant = (id: string, fields: { displayName: string; sortOrder: number; isActive: boolean }) =>
   send<ProductDetail>(`/catalog/variants/${id}`, "PATCH", fields);
-export const listOptionGroups = async () => (await staffRequest<OptionGroup[]>("/catalog/option-groups")).data;
+const optionGroupsPath = "/catalog/option-groups";
+export const listOptionGroups = async () => (await staffRequest<OptionGroup[]>(optionGroupsPath)).data;
+export const createOptionGroup = (fields: OptionGroupFields) =>
+  send<OptionGroup>(optionGroupsPath, "POST", fields);
+export const updateOptionGroup = (id: string, fields: OptionUpdate) =>
+  send<OptionGroup>(`${optionGroupsPath}/${encodeURIComponent(id)}`, "PATCH", fields);
+export const createOptionValue = (groupId: string, fields: OptionValueFields) =>
+  send<OptionGroup>(`${optionGroupsPath}/${encodeURIComponent(groupId)}/values`, "POST", fields);
+export const updateOptionValue = (id: string, fields: OptionUpdate & { recipeFactor?: string | null }) =>
+  send<OptionGroup>(`/catalog/option-values/${encodeURIComponent(id)}`, "PATCH", fields);
 export const updateProductOptions = (product: ProductDetail, optionGroups: OptionConfig[]) =>
   send<ProductDetail>(`${productsPath}/${product.id}/options`, "PUT", { lockVersion: product.lockVersion, optionGroups });
 export const updateComboItems = (product: ProductDetail, items: Array<{ componentVariantId: string; quantity: number }>) =>
@@ -248,8 +324,12 @@ export function inventoryError(error: unknown): string {
   if (error.code === "CA_SELF_APPROVAL_FORBIDDEN") return error.message;
   if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
   if (error.status === 404) return "Không tìm thấy dữ liệu này.";
+  if (error.code === "CA_OPTION_IN_USE" && Array.isArray(error.details?.products)) {
+    const codes = error.details.products.filter((code): code is string => typeof code === "string");
+    if (codes.length) return `${error.message} Mã món liên quan: ${codes.join(", ")}.`;
+  }
   if (error.code && errorLabels[error.code]) return errorLabels[error.code];
-  if (error.code?.startsWith("CA_") && error.status < 500) return error.message;
+  if (error.status < 500 && (error.code?.startsWith("CA_") || error.code?.startsWith("IN_"))) return error.message;
   if (error.status === 409) return "Dữ liệu trùng hoặc trạng thái đã thay đổi. Vui lòng kiểm tra lại.";
   if (error.status === 413) return "Nội dung vượt giới hạn của máy chủ. Vui lòng giảm số dòng gửi cùng lúc.";
   return "Máy chủ chưa xử lý được yêu cầu. Vui lòng thử lại.";

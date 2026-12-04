@@ -3,8 +3,9 @@ import { useToast } from "../../components/common/useToast";
 import { ApiError, getBackendBranchId } from "../../utils/backend-auth";
 import { INITIAL_DEMO_STATE, type DemoState, type Ingredient, type Product, type RecipeVersion, type StoreBranch } from "../shared/business-demo";
 import { allOperationRows, canOperate, inBranchScope, listTerminals, operationPage, writeOperation, type StaffRow } from "../shared/operations-api";
+import { uuidPattern } from "../shared/operations-ui";
 import { getRecipe, listCatalogProducts, recipePath, scaleLabels, type Recipe } from "./catalog-workflow-api";
-import { createProductLock, getProduct, getProductReadiness, listBranches, listCategories, listManagedBranches, listOptionGroups, listProductLocks, releaseProductLock, setProductStatus, type Branch, type ProductDetail, type ProductLock, type ProductSummary } from "./inventory-api";
+import { createProductLock, getProduct, getProductReadiness, listBranches, listCategories, listManagedBranches, listProductLocks, listProducts, releaseProductLock, setProductStatus, type Branch, type ProductDetail, type ProductLock, type ProductSummary } from "./inventory-api";
 import { useInventoryQuery } from "./inventory-ui";
 import { loadPosMenu } from "../sales/pos-catalog-api";
 
@@ -45,7 +46,7 @@ function originalProduct(row: ProductSummary | ProductDetail, lockedStoreIds: st
   };
 }
 
-async function loadOriginalRecipes(products: ProductSummary[], productId?: string, status = "") {
+async function loadOriginalRecipes(products: Pick<ProductSummary, "id" | "variants">[], productId?: string, status = "") {
   const summaries = await allOperationRows<Recipe>((page, size) => operationPage(recipePath, page,
     { productId: productId ?? "", status }, size));
   const visible = summaries.filter(({ status, targetType }) => (status === "DRAFT" || status === "PENDING_APPROVAL" || status === "APPROVED") && targetType !== "OPTION_VALUE");
@@ -84,31 +85,42 @@ async function loadOriginalRecipes(products: ProductSummary[], productId?: strin
   return { recipes, ingredients: [...ingredients.values()], recipeDetails: details, recipeHistory };
 }
 
+const productUuid = new RegExp(`^${uuidPattern}$`);
+
+async function loadProductDetail(identifier: string) {
+  try {
+    if (productUuid.test(identifier)) return await getProduct(identifier);
+    if (identifier.length > 100) return null;
+    const matches = await allOperationRows((page, size) => listProducts({ q: identifier }, page, size));
+    const match = matches.find(({ code }) => code.toLowerCase() === identifier.toLowerCase());
+    return match ? await getProduct(match.id) : null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export function useOriginalCatalog(mode: "branches" | "categories" | "products" | "detail" | "create" | "recipes", productId?: string, productRecipeScope?: string) {
   const toast = useToast();
   const load = useCallback(async () => {
     const manageBranches = canOperate("branches.manage");
-    const [branches, categories, products, staff] = await Promise.all([
-      mode === "categories" ? Promise.resolve([]) : manageBranches ? listManagedBranches() : listBranches(),
+    const [branches, categories, products, staff, detail] = await Promise.all([
+      mode === "categories" || mode === "create" ? Promise.resolve([]) : manageBranches ? listManagedBranches() : listBranches(),
       mode === "branches" ? Promise.resolve([]) : listCategories(),
-      mode === "branches" || mode === "create" ? Promise.resolve([]) : listCatalogProducts(),
+      mode === "branches" || mode === "create" || mode === "detail" ? Promise.resolve([]) : listCatalogProducts(),
       mode === "branches" && canOperate("users.read")
         ? allOperationRows<StaffRow>((page, size) => operationPage("/users", page, {}, size))
         : Promise.resolve([]),
+      mode === "detail" && productId ? loadProductDetail(productId) : Promise.resolve(null),
     ]);
     const scope = branches.filter((branch) => inBranchScope(branch.id));
     const counts = new Map(await Promise.all(mode === "branches" ? scope.map(async (branch) =>
       [branch.id, (await listTerminals(branch.id)).length] as const,
     ) : []));
-    const availability = mode === "detail" ? await loadAvailability(branches) : emptyAvailability;
-    const selectedId = products.find((entry) => entry.id === productId || entry.code.toLowerCase() === productId?.toLowerCase())?.id;
-    const [detail, optionGroups] = mode === "detail" && selectedId
-      ? await Promise.all([getProduct(selectedId), listOptionGroups()])
-      : [null, []] as const;
-    const { recipes, ingredients, recipeDetails, recipeHistory } =
-      mode === "recipes" || mode === "create" || (mode === "detail" && selectedId)
-        ? await loadOriginalRecipes(products, selectedId)
-        : emptyRecipes;
+    const [availability, { recipes, ingredients, recipeDetails, recipeHistory }] = await Promise.all([
+      detail ? loadAvailability(branches) : emptyAvailability,
+      detail ? loadOriginalRecipes([detail], detail.id) : mode === "recipes" ? loadOriginalRecipes(products) : emptyRecipes,
+    ]);
     const stores: StoreBranch[] = branches.map((row) => ({
       id: row.code, code: row.code, name: row.name, area: "", address: row.address,
       manager: staff.find((entry) => entry.role === "BRANCH_MANAGER" && entry.assignments.some((assignment) => assignment.branchId === row.id))?.fullName ?? "",
@@ -118,9 +130,9 @@ export function useOriginalCatalog(mode: "branches" | "categories" | "products" 
     const data: DemoState = {
       ...emptyData, stores, recipes, ingredients,
       categories: categories.map((row) => ({ id: row.id, code: row.code, key: row.id, name: row.name, description: row.description ?? "", active: row.isActive })),
-      products: products.map((row) => originalProduct(detail?.id === row.id ? detail : row, productLocks(row.id, availability))),
+      products: (detail ? [detail] : products).map((row) => originalProduct(row, productLocks(row.id, availability))),
     };
-    return { data, branches, categories, products, detail, locks: availability.locks, recipeDetails, recipeHistory, optionGroups };
+    return { data, branches, categories, products, detail, locks: availability.locks, recipeDetails, recipeHistory };
   }, [mode, productId]);
   const query = useInventoryQuery(load);
   const productBranches = mode === "products" ? query.data?.branches : undefined;

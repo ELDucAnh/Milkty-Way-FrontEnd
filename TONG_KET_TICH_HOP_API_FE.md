@@ -1,28 +1,42 @@
 # Tổng kết tích hợp API FE nội bộ MilktyWay
 
-Giao diện chuẩn lấy từ commit FE `2c251c9` của `C:\OOAD`. Các màn nghiệp vụ chính dùng lại bố cục, bảng và biểu mẫu trước tích hợp. Sidebar, cây menu và CSS giữ theo bản chuẩn. Dữ liệu hiển thị lấy từ BE trên các màn đã nối. Khi API thiếu trường, FE hiển thị `—`, giữ trường ở chế độ chỉ đọc hoặc báo chức năng chưa có API.
+Giao diện chuẩn lấy từ commit FE `2c251c9` của `C:\OOAD`. Các màn nghiệp vụ chính dùng lại bố cục, bảng và biểu mẫu trước tích hợp. Sidebar, cây menu và CSS giữ theo bản chuẩn. FE bổ sung đường dẫn **Quản lý tùy chọn** ở danh sách món và hai thao tác xóa ở chi tiết món. Dữ liệu hiển thị lấy từ BE trên các màn đã nối. Khi API thiếu trường, FE hiển thị `—`, giữ trường ở chế độ chỉ đọc hoặc báo chức năng chưa có API.
 
-Đối chiếu toàn bộ router của `MilktyWay-BE` tại commit `a206acc`, trùng với `main` trên GitHub tại thời điểm rà soát. Các đường dẫn API nghiệp vụ dưới đây bỏ tiền tố `/api/v1`. Phạm vi tài liệu này là FE nội bộ `C:\OOAD`. Các luồng tự phục vụ dành cho website khách hàng được theo dõi riêng. [Đối chiếu API Customer FE](./DOI_CHIEU_API_CUSTOMER_FE.md)
+Lần rà soát ngày 04/12/2026 đối chiếu FE nội bộ `C:\OOAD` với `main` của `MilktyWay-BE` tại commit `bbc2be3`. So với bản `a206acc` đã dùng trước đây, ba router Auth, Chi nhánh và Catalog giữ nguyên danh sách endpoint. Router Kho thêm năm endpoint. Các đường dẫn API nghiệp vụ dưới đây bỏ tiền tố `/api/v1`. Các luồng tự phục vụ dành cho website khách hàng được theo dõi riêng. [Router trên main](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/app.ts#L63-L72) · [Đối chiếu API Customer FE](./DOI_CHIEU_API_CUSTOMER_FE.md)
 
 ## Đối chiếu toàn bộ route BE
 
-| Phân hệ BE | Tổng theo phương thức HTTP và đường dẫn | Đã nối vào FE | BE có nhưng FE hiện tại chưa có thao tác phù hợp |
+| Phân hệ BE | Tổng theo phương thức HTTP và đường dẫn | Có luồng gọi từ FE | Chưa nối vào FE |
 | --- | ---: | ---: | --- |
 | Xác thực và nhân viên | 8 | 8 | — |
 | Chi nhánh, quầy và ca bán | 10 | 10 | — |
-| Catalog, menu, giá và công thức | 50 | 44 | 4 API quản lý nhóm/giá trị tùy chọn toàn cục, xóa món, xóa ảnh |
-| **Tổng trong phạm vi FE nội bộ** | **68** | **62** | **6** |
+| Catalog, menu, giá và công thức | 50 | 50 | — |
+| Danh mục nguyên liệu và đơn vị | 5 | 5 | — |
+| **Tổng trong phạm vi FE nội bộ** | **73** | **73** | **0** |
 
-BE có tổng cộng 73 API nghiệp vụ. Năm API OTP, đăng ký hội viên và đọc/sửa hồ sơ chính chủ thuộc website khách hàng riêng. Các API phiên dùng chung được tính trong phần xác thực của FE nội bộ.
+BE có tổng cộng 78 API nghiệp vụ. Năm API OTP, đăng ký hội viên và đọc/sửa hồ sơ chính chủ thuộc website khách hàng riêng. Các API phiên dùng chung được tính trong phần xác thực của FE nội bộ. Cột **Có luồng gọi từ FE** tính các thao tác có điểm gọi trong mã FE, kể cả những thao tác mở bằng đường dẫn trực tiếp.
 
-Năm route phục vụ hạ tầng gồm `GET /health/live`, `GET /health/ready`, `GET /openapi.json`, `GET /docs` và `GET /docs/scalar.js`. Kiểm kê dựa trên `auth.routes.ts`, `branch.routes.ts` và `catalog.routes.ts` trong mã nguồn. Bản OpenAPI trên BE local chưa liệt kê phần catalog.
+Năm route phục vụ hạ tầng gồm `GET /health/live`, `GET /health/ready`, `GET /openapi.json`, `GET /docs` và `GET /docs/scalar.js`. Kiểm kê dựa trên bốn router nghiệp vụ đã được gắn trong ứng dụng. OpenAPI có phần Kho, còn Catalog được kiểm kê từ mã router.
 
-### 6 API đã có nhưng FE nội bộ chưa có thao tác tương ứng
+### 6 API vừa bổ sung thao tác FE
 
-| API | Lý do |
+| API | Thao tác trên FE |
 | --- | --- |
-| `POST /catalog/option-groups`, `PATCH /catalog/option-groups/:optionGroupId`, `POST /catalog/option-groups/:optionGroupId/values`, `PATCH /catalog/option-values/:optionValueId` | Form sẵn có gắn nhóm/giá trị vào từng món. Chưa có điều khiển quản lý danh mục tùy chọn toàn cục. |
-| `DELETE /catalog/products/:productId`, `DELETE /catalog/products/:productId/image` | Màn sản phẩm hiện có lưu ảnh, mở/ngừng bán và khóa món. Chưa có nút xóa món hoặc xóa ảnh đã lưu. |
+| `POST /catalog/option-groups`, `PATCH /catalog/option-groups/:optionGroupId`, `POST /catalog/option-groups/:optionGroupId/values`, `PATCH /catalog/option-values/:optionValueId` | Vào **Danh sách món → Quản lý tùy chọn** (`/inventory/option-groups`), thêm hoặc sửa nhóm và giá trị. Dùng quyền `catalog.manage`. [Cách dùng và các trường của API](./GIAI_THICH_API_TUY_CHON_CATALOG.md) |
+| `DELETE /catalog/products/:productId` | Trong **Chi tiết món**, quản trị viên chọn **Xóa món** và xác nhận. Nút chỉ hiện với bản nháp. BE kiểm tra món còn tham chiếu trước khi xóa. Xóa thành công quay về danh sách. |
+| `DELETE /catalog/products/:productId/image` | Trong **Chi tiết món**, quản trị viên chọn **Xóa ảnh món** khi món có ảnh đã lưu. Sau xác nhận và xóa thành công, FE tải lại chi tiết. |
+
+### 5 API Kho đã nối
+
+| API | Thao tác trên FE |
+| --- | --- |
+| `GET /inventory/units` | Đọc đơn vị cơ sở cho màn `/inventory/units` và ô chọn đơn vị trên form thêm nguyên liệu. |
+| `GET /inventory/items` | Đọc danh mục cho màn `/inventory/ingredients` theo phân trang BE. Ô tìm kiếm và bộ lọc nhóm dùng danh mục đã tải. Form tạo món và form công thức ở `/production/recipes/operations` lấy UUID thật cho nguyên liệu và bán thành phẩm. |
+| `GET /inventory/items/:id` | Bấm tên nguyên liệu để xem chi tiết hiện tại. FE lấy `lockVersion` từ phản hồi trước khi lưu thay đổi. |
+| `POST /inventory/items` | Nút **Thêm nguyên liệu** gửi mã, tên, nhóm, UUID đơn vị chuẩn, ngưỡng tồn an toàn, bảo quản và hạn dùng. |
+| `PATCH /inventory/items/:id` | Nút **Cập nhật ngưỡng an toàn** gửi `lockVersion` và `minimum`. Nếu BE trả xung đột phiên bản, nút **Tải dữ liệu mới** đọc lại chi tiết để người dùng nhập lại trên phiên bản mới. |
+
+Quyền đọc các API Kho là `inventory.read`. Chỉ `ADMIN` được thấy và dùng hai thao tác ghi. Bố cục bảng, bộ lọc và biểu mẫu được giữ. Ô đơn vị chuẩn chọn từ danh mục BE. Các chỉ số và ô dữ liệu lô/tồn hiển thị `—` khi BE chưa có API. Quy đổi vẫn lưu trong trình duyệt. BE còn hỗ trợ đổi tên, bảo quản và hạn dùng qua cùng API PATCH. Màn hiện có thao tác sửa ngưỡng an toàn. [Router Kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/http/inventory.routes.ts#L29-L35) · [Schema Kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/http/inventory.schema.ts) · [Quyền trong service](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/application/inventory.service.ts#L15-L25)
 
 ## Các API đã nối
 
@@ -54,6 +68,18 @@ Các chức năng dưới đây dùng API đã có và mở bằng đường d�
 | `/sales/shifts/operations` | Tạo quầy qua `POST /pos-terminals` và các thao tác quầy/ca với quyền BE. |
 | `/users/operations` | Đổi vai trò hoặc khóa/mở tài khoản bằng `PATCH /users/:id/access`. Phân công qua `POST /staff-assignments`. |
 
+## Request sai quyền và request dư đã xử lý
+
+| Luồng | Thay đổi và kết quả trên máy |
+| --- | --- |
+| Thu ngân mở trực tiếp chi tiết món với `?config=locks` | FE kiểm tra `catalog.branchAvailability` trước khi mở cấu hình. Luồng giảm từ 11 xuống 7 request trong lần đo, chỉ còn một request đọc chi nhánh và không gọi `menu-locks`. Quản trị viên vẫn khóa và gỡ khóa được. |
+| Chi tiết món → Chỉnh sửa tùy chọn | Trang chi tiết đọc loại nhóm từ phản hồi của món. Trình sửa gọi `GET /catalog/option-groups` một lần khi mở. |
+| Công thức → Tạo công thức hoặc Tính định lượng | Hai hộp thoại dùng danh sách món đã tải ở trang chính. Form tạo gọi một request danh mục nguyên liệu. Nhóm tùy chọn chỉ tải khi chọn đối tượng là giá trị tùy chọn. Hộp thoại định lượng chỉ tải chi tiết món khi người dùng chọn món. |
+| Mở form Tạo món khi đăng nhập quản trị | Giảm từ 30 xuống **3 request** với dữ liệu thử. Form đọc danh mục nguyên liệu, nhóm món và tùy chọn. |
+| Mở chi tiết món khi đăng nhập quản trị | Giảm từ 20 xuống **18 request** khi mở bằng UUID. Mở bằng mã món chỉ tìm theo mã trước khi đọc chi tiết. Màn vẫn tải trạng thái khóa từng chi nhánh để giữ thông tin khóa toàn chuỗi theo bố cục hiện có. Mở cấu hình khóa và chọn chi nhánh dùng lại dữ liệu đã tải. |
+
+POS dùng chung cơ chế tải dữ liệu có chống gọi lặp. Mỗi lượt mở gửi một request menu ở cả Vite dev và bản build. Phiên trình duyệt mới có thể nhận `401` từ `GET /auth/csrf?kind=STAFF` khi chưa có cookie rồi đăng nhập bình thường. Khi tải lại với phiên hợp lệ, FE gọi CSRF, làm mới phiên và đọc hồ sơ.
+
 ## API và dữ liệu còn thiếu
 
 | Phạm vi | Thiếu phía BE hoặc cần thêm dữ liệu |
@@ -61,7 +87,7 @@ Các chức năng dưới đây dùng API đã có và mở bằng đường d�
 | Nhân sự và hồ sơ | Cần API tạo tài khoản, sửa hồ sơ, quên/cấp lại và đổi mật khẩu nhân viên. Hiện tài khoản được tạo bằng script provisioning của BE. Còn thiếu API đọc/lưu ma trận quyền tùy chỉnh, lịch sử phân công, lịch làm theo nhân viên và thời điểm đăng nhập cuối. Thiếu danh sách kho theo quyền gồm UUID, mã, tên, chi nhánh và trạng thái. Form phân công hiện nhận UUID kho. |
 | Chi nhánh | Trường phân vùng nội bộ của chi nhánh và lịch nhận nguyên liệu từng ca. Vùng giao hàng là dữ liệu riêng. |
 | Ngày tạo món | `GET /catalog/products` trả `updatedAt` và thiếu `createdAt`. Thẻ **Mới 30 ngày qua** hiển thị `—`, bộ lọc và sắp xếp theo ngày tạo tạm ngưng. FE giữ ngày chỉnh sửa và ngày tạo riêng. `GET /catalog/products/:id` vẫn có ngày tạo cho từng món. |
-| Catalog, công thức và kho | Cần danh mục nguyên liệu, bán thành phẩm và đơn vị có tìm kiếm/phân trang. Ví dụ đề xuất là `GET /inventory/items` và `GET /inventory/units`. Form hiện dùng mã lấy từ công thức hoặc nhập UUID thật. Còn thiếu tồn theo lô/quầy, giá vốn, thay nguyên liệu hàng loạt kèm cập nhật mẻ và lưu thứ tự ưu tiên công thức. |
+| Catalog, công thức và kho | Đã đọc danh mục nguyên liệu, bán thành phẩm và đơn vị qua API Kho. Còn thiếu quy đổi đơn vị trên máy chủ, tồn theo lô/quầy, giá vốn, thay nguyên liệu hàng loạt kèm cập nhật mẻ và lưu thứ tự ưu tiên công thức. |
 | Quy tắc và định lượng topping | API tạo món gắn topping theo nhóm, đặt mặc định và gửi giá khởi tạo. Định lượng lưu ở công thức của giá trị tùy chọn. API hỗ trợ điều kiện bắt buộc theo nhóm. Form thêm món giữ ô định lượng để tham chiếu và tạm khóa lựa chọn bắt buộc cho từng topping. |
 | Bảng giá và duyệt công thức | Giá hiện dùng toàn chuỗi, theo size và tùy chọn chung/riêng theo món. Cần hợp đồng cho giá theo chi nhánh/kênh, quy tắc ưu tiên và thời gian hiệu lực. API thay toàn bộ dòng giá có giới hạn JSON 16 KiB dù schema nhận tối đa 2.000 dòng. Bảng lớn cần cập nhật theo dòng hoặc theo lô có kiểm soát phiên bản. BE kiểm tra chính sách tách người tạo và người duyệt, còn thiếu dữ liệu về các thao tác hợp lệ để FE biết trước khi người dùng bấm duyệt/áp dụng. |
 | POS, thanh toán và hóa đơn | Cần tạo/đọc/hủy đơn POS, lưu/khôi phục đơn giữ, xác nhận hoặc hoàn thanh toán, hóa đơn, phiếu trả/đổi, hàng đợi pha chế, báo hết nguyên liệu, tra hội viên tại quầy và tính khuyến mãi/VAT lúc checkout. Danh sách đơn và hóa đơn hiện dùng dữ liệu mô phỏng. |
@@ -73,7 +99,7 @@ API khóa menu hỗ trợ cả size và giá trị tùy chọn. Các điều khi
 
 ### POS, thanh toán và hóa đơn
 
-Đã gọi thử trên BE local và nhận `404 ROUTE_NOT_FOUND` cho `POST /orders/pos`, `GET /orders`, `GET /orders/:id`, `GET/POST /orders/:id/payments`, `GET /invoices`, `GET /invoices/:id` và `GET /orders/:id/invoice`. POS hiện dừng ở báo giá. [Router BE tại commit đã rà soát](https://github.com/AnnieEvar/MilktyWay-BE/blob/a206accee8882f0e07180800d13ec96b490a3339/src/app.ts#L66-L69)
+Lượt kiểm thử trước nhận `404 ROUTE_NOT_FOUND` cho `POST /orders/pos`, `GET /orders`, `GET /orders/:id`, `GET/POST /orders/:id/payments`, `GET /invoices`, `GET /invoices/:id` và `GET /orders/:id/invoice`. Kiểm kê `main` tại `bbc2be3` vẫn chỉ thấy router Auth, Chi nhánh, Catalog và Kho. POS hiện dừng ở báo giá. [Router BE hiện hành](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/app.ts#L63-L72)
 
 Mốc đầu đề xuất là thu ngân đúng quầy và có ca mở tạo đơn, thu tiền mặt rồi mở được hóa đơn nội bộ từ BE. Các đường dẫn và trường dưới đây vẫn cần chốt trước khi triển khai.
 
@@ -87,25 +113,26 @@ Khi gửi lại cùng mã chống trùng và cùng nội dung, BE nên trả gia
 
 ## Chạy lại FE và BE local
 
-Kiểm tra BE bằng `curl.exe http://localhost:3000/health/ready`. Nếu trả `ready`, dùng tiến trình đang chạy. Nếu BE tắt và bộ local vẫn còn, chạy trong PowerShell.
+Lượt kiểm thử dùng BE cổng 3017 và FE cổng 1817 vì cổng 3000 đang được ứng dụng khác sử dụng. Khi thư mục thử nghiệm còn trên máy, mở PowerShell và khởi động bản BE đã áp dụng migration Kho.
 
 ```powershell
-Set-Location C:\OOAD\.temp\MilktyWay-BE
-& 'C:\OOAD\.temp\node24\node_modules\node\bin\node.exe' --import tsx .data/start-auth-local.ts
+Set-Location C:\OOAD\.temp\MilktyWay-BE-final-audit
+& '..\node24\node_modules\node\bin\node.exe' 'node_modules\tsx\dist\cli.mjs' '..\auth-testing\start-latest-audit-local.mts'
 ```
 
 Chạy FE trong cửa sổ PowerShell khác.
 
 ```powershell
 Set-Location C:\OOAD
-npm.cmd run dev -- --host localhost --strictPort
+$env:VITE_API_BASE_URL = 'http://localhost:3017/api/v1'
+npm.cmd run dev -- --host localhost --port 1817 --strictPort
 ```
 
-Mở `http://localhost:1800/login`. FE mặc định gọi `http://localhost:3000/api/v1`. Nếu cổng 1800 đã có Vite của dự án này, dùng trang đang chạy. Khi đổi URL, đối chiếu `VITE_API_BASE_URL` bên FE và `CORS_ORIGINS` bên BE.
+Mở `http://localhost:1817/login`. `curl.exe -i http://localhost:3017/health/ready` phải trả JSON báo sẵn sàng. Khi đổi cổng, đối chiếu `VITE_API_BASE_URL` bên FE và `CORS_ORIGINS` bên BE.
 
-Thiết lập local dùng PostgreSQL riêng tại `127.0.0.1:55432`. Mật khẩu thử nằm ở biến `LOCAL_STAFF_PASSWORD` trong `C:\OOAD\.temp\MilktyWay-BE\.data\local-auth.env`. Tài khoản mẫu gồm `long.nh@milktyway.vn` (quản trị), `ha.tt@milktyway.vn` (quản lý CN05), `anh.lqt@milktyway.vn` (thu ngân CN01/Q1) và `khoa.vm@milktyway.vn` (kho tổng).
+Thiết lập này dùng PostgreSQL thử nghiệm tại `127.0.0.1:55438`. Mật khẩu thử nằm ở biến `LOCAL_STAFF_PASSWORD` trong `C:\OOAD\.temp\auth-testing\final-audit-db\local-auth.env`. Tài khoản mẫu gồm `long.nh@milktyway.vn` (quản trị), `ha.tt@milktyway.vn` (quản lý CN05), `anh.lqt@milktyway.vn` (thu ngân CN01/Q1) và `khoa.vm@milktyway.vn` (kho tổng).
 
-Nếu thư mục tạm đã bị dọn, dựng BE với Node.js 24 và PostgreSQL dev theo `.env.example`. Chạy `npm ci`, `npm run db:deploy`, `npm run db:generate`, `npm run db:seed` rồi `npm run provision:staff` cho các tài khoản thử trước khi chạy `npm run dev`. Bổ sung phân công chi nhánh, quầy hoặc kho cho từng vai trò nếu cần tái tạo đúng dữ liệu thử. [Mã nguồn và hướng dẫn BE](https://github.com/AnnieEvar/MilktyWay-BE/tree/a206accee8882f0e07180800d13ec96b490a3339)
+Nếu thư mục tạm đã bị dọn, dựng BE từ commit `bbc2be3` hoặc bản mới hơn có router Kho với Node.js 24 và PostgreSQL dev theo `.env.example`. Chạy `npm ci`, `npm run db:deploy`, `npm run db:generate`, `npm run db:seed` rồi `npm run provision:staff` cho các tài khoản thử trước khi chạy `npm run dev`. Bổ sung phân công chi nhánh, quầy hoặc kho cho từng vai trò nếu cần tái tạo đúng dữ liệu thử. [Mã nguồn và hướng dẫn BE](https://github.com/AnnieEvar/MilktyWay-BE/tree/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1)
 
 ## Kiểm tra
 
@@ -115,3 +142,9 @@ Nếu thư mục tạm đã bị dọn, dựng BE với Node.js 24 và PostgreSQ
 - Dữ liệu đọc, báo giá POS và mã lỗi đường dẫn đơn/thanh toán/hóa đơn lấy từ BE local. Các phép thử sửa chi nhánh, lưu vùng giao hàng, sửa danh mục, tạo/sửa sản phẩm và mở ca kiểm tra request bằng phản hồi chặn tại FE. Các phép thử này không ghi dữ liệu nghiệp vụ vào BE.
 - Kiểm tra lại danh sách món bằng Chromium local. Lượt mở mặc định giảm từ 42 URL API khác nhau xuống 15 request, không gọi công thức lúc mở. Thử một request công thức trả `503`, bảng món vẫn giữ dữ liệu và chọn lại ô nguyên liệu tải lại thành công.
 - Kiểm tra bộ lọc 30 ngày đã lưu từ trước. Khi không có `createdAt`, danh sách vẫn hiện và thẻ báo chưa có ngày tạo. Kiểm tra form cũ lấy topping thật và gửi UUID, giá, mặc định đúng schema BE bằng cách chặn request tạo món trong trình duyệt. Đã xóa component POS không còn được gọi.
+- Kiểm tra sáu API mới qua Chromium với BE và PostgreSQL thử nghiệm trên máy. Thêm/sửa nhóm và giá trị thành công, giá trị sửa xuất hiện trong form tạo món, mã trùng trả lỗi `409` và form giữ dữ liệu đang nhập. Tài khoản POS bị chặn ở màn quản lý và không có nút xóa món hoặc ảnh.
+- Hai thao tác xóa trả `204` sau xác nhận. Xóa ảnh đã bỏ liên kết ảnh trên món; kiểm tra dùng URL ảnh giả lưu trong dữ liệu thử. Xóa bản nháp đưa FE về danh sách và API đọc món trả `404`. Đã kiểm tra hủy xác nhận giữ nguyên dữ liệu.
+- Trước khi nối Kho, bản build được đo qua 42 bước đăng nhập và mở các màn trên Chromium với BE `bbc2be3`. Lượt đó ghi 212 request nghiệp vụ, dùng làm mốc so sánh các luồng đã tối ưu.
+- Kiểm thử POS trên bản build bằng size L và một topping có phụ thu. Thêm món rồi tăng số lượng tạo hai báo giá, mỗi thao tác một request, tạm tính khớp BE. Món bị khóa ở chi nhánh hiện tại không chọn được. Bấm thanh toán chỉ hiện thông báo, kiểm tra mạng không thấy request tạo đơn hay thanh toán.
+- Chạy lại sáu thao tác nhóm tùy chọn và xóa trên BE `bbc2be3` thành công. Build và bảy bộ kiểm thử hiện có đều đạt. Xóa tệp trên Cloudflare R2 vẫn chưa được kiểm thử.
+- Sau khi nối Kho, Chromium gọi đủ năm API qua Vite dev và bản build preview với PostgreSQL thử nghiệm. Đơn vị lấy đúng UUID từ BE. Thêm nguyên liệu, mở chi tiết, sửa ngưỡng rồi mở lại đều đúng. Khi thử lưu với phiên bản cũ, BE trả `409` và FE cho tải lại phiên bản mới. Quản lý chi nhánh và nhân viên kho đọc được danh mục. Thu ngân mở URL cấu hình khóa vẫn xem được chi tiết món và chỉ đọc chi nhánh một lần. Quản trị viên đã khóa và gỡ khóa thành công trên dữ liệu thử.

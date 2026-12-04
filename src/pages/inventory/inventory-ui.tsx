@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import { inventoryError, productStatuses, type ProductStatus } from "./inventory-api";
 
-export function useInventoryQuery<T>(load: () => Promise<T>) {
+export function useInventoryQuery<T>(load: () => Promise<T>, formatError = inventoryError) {
   const [revision, setRevision] = useState(0);
   const inFlight = useRef<{ load: typeof load; revision: number; promise: Promise<T> } | undefined>(undefined);
   const [result, setResult] = useState<{
@@ -20,11 +20,11 @@ export function useInventoryQuery<T>(load: () => Promise<T>) {
     void inFlight.current.promise.then(
       (data) => { if (active) setResult({ load, revision, data, error: "" }); },
       (error: unknown) => {
-        if (active) setResult({ load, revision, data: null, error: inventoryError(error) });
+        if (active) setResult({ load, revision, data: null, error: formatError(error) });
       },
     );
     return () => { active = false; };
-  }, [load, revision]);
+  }, [load, revision, formatError]);
   const current = result?.load === load && result.revision === revision ? result : undefined;
   return {
     data: current?.data ?? null,

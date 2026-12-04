@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -6,8 +6,8 @@ import { useToast } from "../../contexts/ToastContext";
 import { getTodayISO, makeId } from "../shared/formatters";
 import { homePath } from "../../utils/auth";
 import { useOriginalCatalog } from "./useOriginalCatalog";
-import { createProduct, getProduct, inventoryError, listOptionGroups, updateProduct, uploadProductImage, type OptionConfig } from "./inventory-api";
-import { useInventoryQuery } from "./inventory-ui";
+import { createProduct, getProduct, inventoryError, listInventoryItems, listOptionGroups, updateProduct, uploadProductImage, type OptionConfig } from "./inventory-api";
+import { InventoryError, useInventoryQuery } from "./inventory-ui";
 import ProductForm from "./ProductForm";
 import type {
   ProductCategory,
@@ -59,6 +59,8 @@ export default function AddProductPage() {
   const { showToast } = useToast();
   const { data, records, reload } = useOriginalCatalog("create");
   const optionGroups = useInventoryQuery(listOptionGroups);
+  const loadIngredients = useCallback(() => editId ? Promise.resolve([]) : listInventoryItems(), [editId]);
+  const ingredients = useInventoryQuery(loadIngredients);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [category, setCategory] = useState<ProductCategory | "">("");
@@ -557,6 +559,7 @@ export default function AddProductPage() {
               </div>
               <Badge variant="warning">Bản nháp</Badge>
             </div>
+            <InventoryError message={ingredients.error} retry={ingredients.reload} />
             <div className="flex gap-2 mb-4">
               {(["M", "L"] as const)
                 .filter((size) => (size === "M" ? supportsM : supportsL))
@@ -603,7 +606,7 @@ export default function AddProductPage() {
                         <td className="px-2 py-2">
                           <select
                             aria-label="Nguyên liệu"
-                            disabled={!!editId}
+                            disabled={!!editId || ingredients.loading || !!ingredients.error}
                             className="form-input form-select min-w-[180px]"
                             value={line.ingredientId}
                             onChange={(event) =>
@@ -613,7 +616,7 @@ export default function AddProductPage() {
                             }
                           >
                             <option value="">Chọn nguyên liệu</option>
-                            {data.ingredients.map((item) => (
+                            {ingredients.data?.map((item) => (
                               <option key={item.id} value={item.id}>
                                 {item.name}
                               </option>
@@ -639,7 +642,7 @@ export default function AddProductPage() {
                         </td>
                         <td className="px-2 py-2">
                           {
-                            data.ingredients.find(
+                            ingredients.data?.find(
                               (item) => item.id === line.ingredientId,
                             )?.baseUnit
                           }

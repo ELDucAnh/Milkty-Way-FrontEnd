@@ -9,7 +9,7 @@ import { counterLabel } from "../../utils/counters";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { allOperationRows, operationPage } from "../shared/operations-api";
 import PosProductOptions from "./PosProductOptions";
-import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, quotePosCart, type CartLine, type CartQuote, type MenuProduct, type PosMenu } from "./pos-catalog-api";
+import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, quotePosCart, type CartLine, type CartQuote, type MenuProduct } from "./pos-catalog-api";
 import { formatCurrency } from "./sales-support";
 import "./pos-template.css";
 
@@ -44,8 +44,8 @@ function AssignedPosTerminal({ branchId, branchCode, counterId }: {
   branchCode: string;
   counterId: string;
 }) {
-  const [menu, setMenu] = useState<PosMenu | null>(null);
-  const [menuError, setMenuError] = useState("");
+  const loadMenu = useCallback(() => loadPosMenu(branchId), [branchId]);
+  const { data: menu, error: menuError } = useInventoryQuery(loadMenu, posApiError);
   const toast = useToast();
   const [openingProduct, setOpeningProduct] = useState(false);
   const [category, setCategory] = useState("");
@@ -61,15 +61,6 @@ function AssignedPosTerminal({ branchId, branchCode, counterId }: {
     operationPage("/cash-shifts", page, { branchId, status: "OPEN" }, size)), [branchId]);
   const shifts = useInventoryQuery(loadShift);
   const activeShift = shifts.data?.find((shift) => shift.terminalCode === counterId);
-
-  useEffect(() => {
-    let current = true;
-    void loadPosMenu(branchId).then(
-      (data) => { if (current) setMenu(data); },
-      (error: unknown) => { if (current) setMenuError(posApiError(error)); },
-    );
-    return () => { current = false; };
-  }, [branchId]);
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {

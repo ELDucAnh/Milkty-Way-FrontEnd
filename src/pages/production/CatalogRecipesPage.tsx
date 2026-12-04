@@ -8,10 +8,12 @@ import {
   getRecipe, listCatalogProducts, listRecipes, recipePath, recipeTargetLabels, scaleLabels, workflowStatuses,
   type Recipe, type RecipeIngredient, type RecipeTarget, type Requirements, type Scale,
 } from "../inventory/catalog-workflow-api";
-import { getProduct, listOptionGroups } from "../inventory/inventory-api";
+import { getProduct, listInventoryItems, listOptionGroups, type ProductSummary } from "../inventory/inventory-api";
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { canOperate, writeOperation } from "../shared/operations-api";
 import { fieldText, OperationsPager, submitForm, uuidPattern } from "../shared/operations-ui";
+
+type ProductsQuery = ReturnType<typeof useInventoryQuery<ProductSummary[]>>;
 
 export default function CatalogRecipesPage() {
   const [page, setPage] = useState(1);
@@ -98,10 +100,10 @@ export default function CatalogRecipesPage() {
         {recipe.steps.map((step) => <li key={step.stepNo}>{step.instruction}</li>)}
       </ol></div> : null}
     </section>}
-    {(panel === "new" || (recipe && (panel === "edit" || panel === "clone"))) && <RecipeEditor mode={panel} recipe={recipe ?? undefined}
+    {(panel === "new" || (recipe && (panel === "edit" || panel === "clone"))) && <RecipeEditor mode={panel} recipe={recipe ?? undefined} products={products}
       onClose={() => setPanel(undefined)} onReload={() => { setPanel(undefined); updated(false); }}
       onSaved={(created) => { setPanel(undefined); setId(created.id); updated(false); toast.success("Đã lưu công thức."); }} />}
-    {panel === "requirements" && <RequirementsDialog onClose={() => setPanel(undefined)} />}
+    {panel === "requirements" && <RequirementsDialog products={products} onClose={() => setPanel(undefined)} />}
   </div>;
 }
 
@@ -109,23 +111,25 @@ type IngredientRow = RecipeIngredient & { key: string };
 const blankIngredient = (): IngredientRow => ({ key: crypto.randomUUID(), inventoryItemId: "", quantity: "", scaleBy: "NONE", note: "" });
 const decimalPattern = "[0-9]{1,9}(\\.[0-9]{1,3})?";
 
-function RecipeEditor({ mode, recipe, onClose, onReload, onSaved }: {
-  mode: "new" | "edit" | "clone"; recipe?: Recipe; onClose: () => void; onReload: () => void; onSaved: (recipe: Recipe) => void;
+function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
+  mode: "new" | "edit" | "clone"; recipe?: Recipe; products: ProductsQuery;
+  onClose: () => void; onReload: () => void; onSaved: (recipe: Recipe) => void;
 }) {
   const edit = mode === "edit";
   const clone = mode === "clone";
   const [type, setType] = useState<RecipeTarget>("VARIANT");
   const [stale, setStale] = useState(false);
-  const loadProducts = useCallback(() => mode === "new" ? listCatalogProducts() : Promise.resolve([]), [mode]);
-  const loadOptions = useCallback(() => mode === "new" ? listOptionGroups() : Promise.resolve([]), [mode]);
-  const products = useInventoryQuery(loadProducts);
+  const loadOptions = useCallback(() => mode === "new" && type === "OPTION_VALUE" ? listOptionGroups() : Promise.resolve([]), [mode, type]);
+  const loadIngredients = useCallback(() => clone || !canOperate("inventory.read") ? Promise.resolve([]) : listInventoryItems(), [clone]);
   const options = useInventoryQuery(loadOptions);
+  const ingredients = useInventoryQuery(loadIngredients);
   const [items, setItems] = useState<IngredientRow[]>(() => edit && recipe?.items?.length ? recipe.items.map((item) => ({
     key: item.id, inventoryItemId: item.inventoryItemId, quantity: item.quantity, note: item.note, scaleBy: item.scaleBy,
   })) : [blankIngredient()]);
   const { saving, error, run } = useInventorySave();
   const title = edit ? "Sửa công thức" : clone ? "Tạo phiên bản mới" : "Tạo công thức";
   const references = new Map(recipe?.items?.map((item) => [item.inventoryItemId, `${item.itemName} · ${item.unitCode}`]));
+  for (const item of ingredients.data ?? []) references.set(item.id, `${item.name} · ${item.baseUnit}`);
   function setItem(key: string, fields: Partial<IngredientRow>) { setItems((current) => current.map((item) => item.key === key ? { ...item, ...fields } : item)); }
   return <Modal isOpen title={title} size="xl" onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => {
@@ -157,7 +161,10 @@ function RecipeEditor({ mode, recipe, onClose, onReload, onSaved }: {
           <label className="form-label">Loại đối tượng<select aria-label="Loại đối tượng" className="form-input form-select" value={type} onChange={(event) => setType(event.target.value as RecipeTarget)}>
             {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          {type === "INVENTORY_ITEM" ? <label className="form-label">UUID bán thành phẩm<input className="form-input" name="target" pattern={uuidPattern} required /></label> :
+          {type === "INVENTORY_ITEM" ? <label className="form-label">UUID bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
+            <datalist id="recipe-prepared-items">{ingredients.data?.filter((item) => item.kind === "PREPARED").map((item) => (
+              <option key={item.id} value={item.id} label={item.name} />
+            ))}</datalist></label> :
             <label className="form-label">Đối tượng công thức<select key={type} aria-label="Đối tượng công thức" name="target" className="form-input form-select" required defaultValue="">
               <option value="">Chọn đối tượng</option>
               {type === "VARIANT" ? products.data?.flatMap((product) => product.variants.map((variant) =>
@@ -169,7 +176,8 @@ function RecipeEditor({ mode, recipe, onClose, onReload, onSaved }: {
         <label className="form-label">Lý do thay đổi<input className="form-input" name="reason" maxLength={500} defaultValue={edit ? recipe?.changeReason : ""} required /></label>
         {!clone && <>
           <label className="form-label max-w-xs">Sản lượng<input className="form-input" name="yield" inputMode="decimal" pattern={decimalPattern} required defaultValue={edit ? recipe?.yieldQuantity : "1"} /></label>
-          <p className="text-sm text-[var(--muted)]">Dùng UUID nguyên liệu từ backend. Công thức đang xem có thể cung cấp UUID và đơn vị đã dùng.</p>
+          <p className="text-sm text-[var(--muted)]">Chọn nguyên liệu từ gợi ý hoặc nhập UUID nguyên liệu từ backend.</p>
+          <InventoryError message={ingredients.error} retry={ingredients.reload} />
           <datalist id="recipe-known-ingredients">{[...references].map(([id, name]) => <option key={id} value={id} label={name} />)}</datalist>
           {items.map((item, index) => <div className="grid gap-2 rounded border border-[var(--border)] p-3 sm:grid-cols-2" key={item.key}>
             <label className="form-label">UUID nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
@@ -196,8 +204,7 @@ function RecipeEditor({ mode, recipe, onClose, onReload, onSaved }: {
   </Modal>;
 }
 
-function RequirementsDialog({ onClose }: { onClose: () => void }) {
-  const products = useInventoryQuery(listCatalogProducts);
+function RequirementsDialog({ products, onClose }: { products: ProductsQuery; onClose: () => void }) {
   const [id, setId] = useState("");
   const [result, setResult] = useState<Requirements>();
   const load = useCallback(() => id ? getProduct(id) : Promise.resolve(null), [id]);

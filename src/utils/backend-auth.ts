@@ -38,7 +38,7 @@ type Branch = { id: string; code: string };
 type Terminal = { id: string; code: string };
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, message?: string) {
+  constructor(readonly status: number, readonly code?: string, message?: string, readonly details?: Record<string, unknown>) {
     super(message || `MilktyWay API returned ${status}`);
   }
 }
@@ -57,7 +57,7 @@ async function requestResult<T>(path: string, options: RequestInit = {}): Promis
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, body?.error?.code, body?.error?.message);
+    throw new ApiError(response.status, body?.error?.code, body?.error?.message, body?.error?.details);
   }
   return response.status === 204 ? { data: undefined as T } : await response.json();
 }

@@ -24,6 +24,7 @@ import PriceListsPage from "../pages/inventory/PriceListsPage";
 import IngredientsPage from "../pages/inventory/IngredientsPage";
 import AddProductPage from "../pages/inventory/AddProductPage";
 import ProductDetailsPage from "../pages/inventory/ProductDetailsPage";
+import OptionGroupsPage from "../pages/inventory/OptionGroupsPage";
 import CategoriesPage from "../pages/inventory/CategoriesPage";
 import BranchesPage from "../pages/inventory/BranchesPage";
 import UnitsPage from "../pages/inventory/UnitsPage";
@@ -161,6 +162,7 @@ export default function AppRoutes() {
         <Route path="/inventory/products" element={<ProductsPage />} />
         <Route path="/inventory/products/new" element={<AddProductPage />} />
         <Route path="/inventory/products/:id" element={<ProductDetailsPage />} />
+        <Route path="/inventory/option-groups" element={<OptionGroupsPage />} />
         <Route path="/inventory/add-product" element={<Navigate to="/inventory/products/new" replace />} />
         <Route path="/inventory/branches" element={<BranchesPage />} />
         <Route path="/inventory/categories" element={<CategoriesPage />} />

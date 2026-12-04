@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
     can,
     canVisit,
@@ -8,6 +9,7 @@ import { productStatusAtStore } from "../shared/product-branch-status";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
+import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
 import { formatCurrency, formatDate } from "../shared/formatters";
 import { getIngredient, getStore } from "../shared/business-demo";
@@ -15,9 +17,45 @@ import { workflowStatuses } from "./catalog-workflow-api";
 import { useOriginalCatalog } from "./useOriginalCatalog";
 import { ComboEditor, OptionsEditor, ProductStatusEditor, VariantEditor } from "./ProductConfiguration";
 import ProductBranchAvailability from "./ProductBranchAvailability";
+import { deleteProduct, deleteProductImage, type ProductDetail, type ProductLock } from "./inventory-api";
+import { InventoryError, useInventorySave } from "./inventory-ui";
+import { canOperate } from "../shared/operations-api";
 
 const STATUS_LABEL = { active: "Đang bán", "branch-locked": "Khóa tại cửa hàng", inactive: "Ngừng bán", "pending-recipe": "Chờ duyệt công thức" } as const;
 const STATUS_VARIANT = { active: "success", "branch-locked": "warning", inactive: "danger", "pending-recipe": "warning" } as const;
+
+function DeleteProductDialog({ product, image, onClose, onDeleted }: {
+    product: ProductDetail;
+    image: boolean;
+    onClose: () => void;
+    onDeleted: () => void;
+}) {
+    const { saving, error, run } = useInventorySave();
+    const action = image ? "Xóa ảnh món" : "Xóa món";
+    const close = () => { if (!saving) onClose(); };
+    return (
+        <Modal open title={action} onClose={close} size="sm" closeOnBackdrop={false}>
+            <form className="space-y-4" onSubmit={(event) => {
+                event.preventDefault();
+                void run(async () => {
+                    await (image ? deleteProductImage(product.id) : deleteProduct(product.id));
+                    onDeleted();
+                });
+            }}>
+                <p className="text-sm">
+                    {image
+                        ? <>Bạn muốn xóa ảnh đã lưu của <strong>{product.name}</strong>?</>
+                        : <>Bạn muốn xóa bản nháp <strong>{product.name}</strong> ({product.code})? Thao tác này không thể hoàn tác.</>}
+                </p>
+                <InventoryError message={error} />
+                <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" className="btn btn-secondary" disabled={saving} onClick={close}>Hủy</button>
+                    <button type="submit" className="btn btn-danger" disabled={saving}>{saving ? "Đang xóa…" : "Xác nhận xóa"}</button>
+                </div>
+            </form>
+        </Modal>
+    );
+}
 
 export default function ProductDetailsPage() {
     const navigate = useNavigate();
@@ -25,13 +63,23 @@ export default function ProductDetailsPage() {
     const { id } = useParams<{ id: string }>();
     const [params, setParams] = useSearchParams();
     const { data, records, loading, reload } = useOriginalCatalog("detail", id);
-    const product = data.products.find((item) => item.id === id || item.code.toLocaleLowerCase("vi-VN") === id?.toLocaleLowerCase("vi-VN"));
+    const original = data.products[0];
     const config = params.get("config");
     const detail = records?.detail;
+    const canManage = can("product.manage");
+    const canManageLocks = canOperate("catalog.branchAvailability");
+    const [lockEdits, setLockEdits] = useState<{ productId: string; locks: Map<string, ProductLock | null> }>();
+    const editedLocks = lockEdits && lockEdits.productId === detail?.id ? lockEdits.locks : undefined;
+    const lockedStoreIds = original && editedLocks ? original.lockedStoreIds.filter((code) => !editedLocks.has(code))
+        .concat([...editedLocks].flatMap(([code, lock]) => lock ? [code] : [])) : original?.lockedStoreIds ?? [];
+    const product = original ? {
+        ...original,
+        lockedStoreIds,
+        status: detail?.status === "ACTIVE" ? (lockedStoreIds.length ? "branch-locked" as const : "active" as const) : original.status,
+    } : original;
     const closeConfig = () => setParams({}, { replace: true });
     const configSaved = () => { closeConfig(); reload(); toast.success("Đã lưu cấu hình món."); };
-    const toppingIds = new Set(records?.optionGroups.filter(({ kind }) => kind === "TOPPING").map(({ id }) => id));
-    const toppings = detail?.optionGroups.filter(({ optionGroupId }) => toppingIds.has(optionGroupId)).flatMap(({ values }) => values) ?? [];
+    const toppings = detail?.optionGroups.filter(({ kind }) => kind === "TOPPING").flatMap(({ values }) => values) ?? [];
 
     const branchId = scopedBranch();
 
@@ -63,13 +111,32 @@ export default function ProductDetailsPage() {
 
     return (
         <div>
-            {detail && can("product.manage") && config === "options" && <OptionsEditor product={detail} onClose={closeConfig} onSaved={configSaved} onReload={reload} />}
-            {detail && can("product.manage") && config === "status" && <ProductStatusEditor product={detail} onClose={closeConfig} onSaved={configSaved} onReload={reload} />}
-            {detail && can("product.manage") && config === "variant" && <VariantEditor product={detail} variantId={params.get("variantId") ?? undefined}
+            {detail && canManage && config === "options" && <OptionsEditor product={detail} onClose={closeConfig} onSaved={configSaved} onReload={reload} />}
+            {detail && canManage && config === "status" && <ProductStatusEditor product={detail} onClose={closeConfig} onSaved={configSaved} onReload={reload} />}
+            {detail && canManage && config === "variant" && <VariantEditor product={detail} variantId={params.get("variantId") ?? undefined}
                 onClose={closeConfig} onSaved={configSaved} onReload={reload} />}
-            {detail?.type === "COMBO" && can("product.manage") && config === "combo" && <ComboEditor product={detail}
+            {detail?.type === "COMBO" && canManage && config === "combo" && <ComboEditor product={detail}
                 onClose={closeConfig} onSaved={configSaved} onReload={reload} />}
-            {detail && config === "locks" && <ProductBranchAvailability productId={detail.id} isActive={detail.status === "ACTIVE"} />}
+            {records && detail && config === "locks" && canManageLocks && <ProductBranchAvailability key={detail.id}
+                productId={detail.id} isActive={detail.status === "ACTIVE"} branches={records.branches}
+                branchLocks={records.locks} editedLocks={editedLocks} onChanged={(code, lock) => setLockEdits((previous) => {
+                    const locks = new Map(previous?.productId === detail.id ? previous.locks : []);
+                    locks.set(code, lock);
+                    return { productId: detail.id, locks };
+                })} />}
+            {detail?.imageUrl && canManage && config === "delete-image" && (
+                <DeleteProductDialog key="image" product={detail} image onClose={closeConfig} onDeleted={() => {
+                    closeConfig();
+                    reload();
+                    toast.success("Đã xóa ảnh món.");
+                }} />
+            )}
+            {detail?.status === "DRAFT" && canManage && config === "delete-product" && (
+                <DeleteProductDialog key="product" product={detail} image={false} onClose={closeConfig} onDeleted={() => {
+                    navigate("/inventory/products", { replace: true });
+                    toast.success("Đã xóa món.");
+                }} />
+            )}
             <div className="page-header"><div>
                 <nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu đồ uống</Link><span className="sep">/</span><span className="current">Chi tiết món</span></nav>
                 <h1 className="page-title">{product ? "Chi tiết món & công thức" : "Không tìm thấy sản phẩm"}</h1>
@@ -82,8 +149,10 @@ export default function ProductDetailsPage() {
                 <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
                     <section className="card xl:col-span-2"><div className="flex flex-wrap justify-between gap-4"><div><p className="text-xs text-[var(--muted)]">MÃ MÓN · {product.code}</p><h2 className="text-xl font-bold mt-1">{product.name}</h2><p className="text-sm text-[var(--muted)] mt-2">Nhóm {data.categories.find((item) => item.key === product.category)?.name ?? product.category} · Menu lõi toàn chuỗi</p></div><Badge variant={statusVariant}>{statusLabel}</Badge></div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">{product.variants.map((variant) => <div key={variant.size} className="rounded-xl border border-[var(--border)] p-4"><p className="text-sm text-[var(--muted)]">Giá size {variant.size}</p><p className="text-lg font-bold mt-1">{Number.isFinite(variant.price) ? formatCurrency(variant.price) : "—"}</p><p className="text-xs text-[var(--muted)]">COGS: {product.cogsBySize[variant.size] == null ? "Chưa xác định" : formatCurrency(product.cogsBySize[variant.size]!)}</p></div>)}</div>
-                        {can("product.manage") && (
-                            <div className="flex justify-end mt-5">
+                        {canManage && (
+                            <div className="flex flex-wrap justify-end gap-2 mt-5">
+                                {detail?.imageUrl && <button type="button" className="btn btn-secondary" onClick={() => setParams({ config: "delete-image" })}>Xóa ảnh món</button>}
+                                {detail?.status === "DRAFT" && <button type="button" className="btn btn-danger" onClick={() => setParams({ config: "delete-product" })}>Xóa món</button>}
                                 <button
                                     className="btn btn-secondary"
                                     onClick={() => {

@@ -412,7 +412,7 @@ const detailPages = [/^\/invoices\/[^/]+$/];
 
 const backendPagePermissions: Array<[RegExp, string]> = [
   [/^\/users(?:\/|$)/, "users.read"],
-  [/^\/inventory\/products\/new$|^\/inventory\/add-product$/, "catalog.manage"],
+  [/^\/inventory\/(?:products\/new|add-product|option-groups)$/, "catalog.manage"],
   [/^\/inventory\/branches$/, "branches.manage"],
   [/^\/inventory(?:\/products(?:\/[^/]+)?|\/categories|\/price-lists)?$|^\/production\/recipes(?:\/operations)?$/, "catalog.read"],
   [/^\/sales\/pos$/, "orders.pos"],

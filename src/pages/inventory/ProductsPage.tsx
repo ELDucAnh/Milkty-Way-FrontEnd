@@ -371,6 +371,9 @@ export default function ProductsPage() {
 
         <div className="page-header-actions">
           {canManageProducts && (
+            <Link className="btn btn-secondary" to="/inventory/option-groups">Quản lý tùy chọn</Link>
+          )}
+          {canManageProducts && (
             <button
               type="button"
               className="btn btn-primary"

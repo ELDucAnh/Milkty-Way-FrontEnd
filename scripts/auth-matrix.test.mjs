@@ -83,6 +83,7 @@ const ROUTES = {
   "/inventory/products": "OMCW",
   "/inventory/products/new": "O",
   "/inventory/products/:id": "O",
+  "/inventory/option-groups": "O",
   "/inventory/add-product": "O",
   "/inventory/branches": "O",
   "/inventory/categories": "O",
