@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import {
     can,
     canVisit,
@@ -84,7 +85,7 @@ export default function ProductDetailsPage() {
     return (
         <div>
             <div className="page-header"><div>
-                <nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu đồ uống</Link><span className="sep">/</span><span className="current">Chi tiết món</span></nav>
+                <ManagementBreadcrumb />
                 <h1 className="page-title">{product ? "Chi tiết món & công thức" : "Không tìm thấy sản phẩm"}</h1>
                 <p className="page-subtitle">{product ? "Giá chuẩn, giá vốn định mức, topping và lịch sử phiên bản công thức." : "Mã sản phẩm trên đường dẫn không tồn tại trong dữ liệu demo."}</p>
             </div><span className="text-xs text-[var(--muted)]">Dữ liệu demo</span></div>

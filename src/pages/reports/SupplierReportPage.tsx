@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { Link } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
@@ -70,13 +71,7 @@ export default function SupplierReportPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/reports">Báo cáo</Link>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo nhà cung cấp</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Bảng Đánh Giá Hiệu Suất Nhà Cung Cấp (Scorecard)</h1>
           <p className="page-subtitle">
             Đánh giá chất lượng cung ứng, tỷ lệ giao hàng đúng hẹn và tuân thủ tiêu chuẩn.

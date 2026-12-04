@@ -1,10 +1,11 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { can, homePath, scopedBranch } from "../../utils/auth";
+import { can, checkLogin, homePath, scopedBranch } from "../../utils/auth";
 
 interface UserEmployee {
   id: string;
@@ -178,7 +179,7 @@ export default function UsersPage() {
   const [formPhone, setFormPhone] = useState("");
   const [formRole, setFormRole] = useState("Thu Ngân Quầy POS");
   const [formBranch, setFormBranch] = useState(defaultBranchForScope);
-  const canAddEmployee = can("user.manageBranch");
+  const canAddEmployee = checkLogin() === "owner" && can("user.manageBranch");
   const assignableRoles = branchScope
     ? ["Thu Ngân Quầy POS", "Nhân Viên Kho Chi Nhánh"]
     : ["Quản Lý Chi Nhánh", "Thu Ngân Quầy POS", "Nhân Viên Kho Chi Nhánh", "Chủ Doanh Nghiệp (Admin)"];
@@ -276,13 +277,7 @@ export default function UsersPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/users">Người dùng</Link>
-            <span className="sep">/</span>
-            <span className="current">Tất cả người dùng</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Nhân Viên &amp; Điều Phối Ca Chi Nhánh</h1>
           <p className="page-subtitle">
             Quản lý danh sách nhân sự, phân công chi nhánh và theo dõi trạng thái ca làm việc.

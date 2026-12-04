@@ -1,3 +1,6 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import IngredientSearch from "../../components/common/IngredientSearch";
+import CenteredPanel from "../../components/common/CenteredPanel";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -8,7 +11,7 @@ import {
   KpiStrip,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+
   StatusPill,
   usePageUiState,
   type PillTone,
@@ -34,8 +37,8 @@ import {
 } from "../shared/formatters";
 import { useDemoState } from "../shared/useDemoState";
 
-type PlanningTab = "matrix" | "hierarchy" | "history" | "shifts";
-type HorizonDays = 7 | 14 | 30;
+type PlanningTab = "matrix" | "history"; // MW-027
+// MW-029: one selected date; old saved horizon is ignored.
 
 const ACTION_LABEL: Record<DistributionHistoryItem["actionType"], string> = {
   periodic: "Định kỳ cố định",
@@ -75,19 +78,18 @@ export default function DistributionPlanningPage() {
     branch: string;
     tab: PlanningTab;
     ingredientId: string;
-    horizon: HorizonDays;
-    dayOffset: number;
+    selectedDate: string;
     historyActionFilter: "all" | DistributionHistoryItem["actionType"];
   }>("mw_ui_planning_v1", {
     branch: branchScope ?? "ALL",
     tab: "matrix",
     ingredientId: "ing-tea-base",
-    horizon: 7,
-    dayOffset: 0,
+    selectedDate: today,
     historyActionFilter: "all",
   });
 
   const activeBranch = branchScope ?? ui.branch;
+  const planningTab = ui.tab === "history" ? "history" : "matrix";
 
   // Popover selected cell
   const [selectedCell, setSelectedCell] = useState<{
@@ -149,8 +151,7 @@ export default function DistributionPlanningPage() {
   const activeIngredient = getIngredient(data, activeIngredientId);
 
   const visibleDays = useMemo(() => {
-    return Array.from({ length: ui.horizon }, (_, idx) => {
-      const iso = relativeDateISO(ui.dayOffset + idx, today);
+    return [ui.selectedDate || today].map((iso) => {
       const dt = new Date(`${iso}T00:00:00Z`);
       const weekday = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][dt.getUTCDay()];
       return {
@@ -160,7 +161,7 @@ export default function DistributionPlanningPage() {
         isToday: iso === today,
       };
     });
-  }, [ui.horizon, ui.dayOffset, today]);
+  }, [ui.selectedDate, today]);
 
   // Helper: Resolve fixed plan + active temp overrides for a store, ingredient, date
   function getCellData(storeId: string, ingredientId: string, dateISO: string) {
@@ -229,7 +230,7 @@ export default function DistributionPlanningPage() {
     let extraToday = 0;
     let activeOverrideCount = 0;
     for (const store of matrixStores) {
-      const cell = getCellData(store.id, activeIngredientId, today);
+      const cell = getCellData(store.id, activeIngredientId, ui.selectedDate || today);
       fixedToday += cell.fixedQty;
       extraToday += cell.extraQty;
       activeOverrideCount += cell.activeOverrides.length;
@@ -241,7 +242,7 @@ export default function DistributionPlanningPage() {
       activeOverrideCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrixStores, activeIngredientId, today, data.masterFixedPlans, data.temporaryOverrides]);
+  }, [matrixStores, activeIngredientId, today, ui.selectedDate, data.masterFixedPlans, data.temporaryOverrides]);
 
   // Open Temp Override Drawer with smart defaults
   function openTempOverrideDrawer(prefill?: {
@@ -636,28 +637,14 @@ export default function DistributionPlanningPage() {
   }, [selectedCell, data]);
 
   // Hierarchy data (2 flows: F0 -> F1 -> Dish and F0 -> Dish)
-  const f1Ingredients = useMemo(
-    () =>
-      data.ingredients.filter((ing) => ing.tier === "F1"),
-    [data.ingredients],
-  );
-  const f0DirectIngredients = useMemo(
-    () =>
-      data.ingredients.filter((ing) => ing.flowType === "F0_DIRECT_TO_DISH"),
-    [data.ingredients],
-  );
+  
+  
 
   return (
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Kho tổng &amp; Điều phối</span>
-            <span className="sep">/</span>
-            <span className="current">Kế hoạch chuẩn bị</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Kế hoạch chuẩn bị Kho Tổng &amp; Phân phối</h1>
           <p className="page-subtitle">
             Tách biệt định mức chuẩn cố định, điều chỉnh tạm thời theo khoảng ngày và cây phân cấp F0 → F1 → Món.
@@ -725,7 +712,7 @@ export default function DistributionPlanningPage() {
           },
           {
             key: "temp",
-            label: "Tăng tạm thời hôm nay",
+            label: "Tăng tạm thời ngày chọn",
             value: `+${formatNumber(todayStats.extraToday)} ${activeIngredient?.baseUnit ?? ""}`,
             subLabel: `${todayStats.activeOverrideCount} phiếu đang hiệu lực`,
             icon: "clock",
@@ -748,36 +735,128 @@ export default function DistributionPlanningPage() {
             subLabel: "Nhấn để xem nhật ký",
             icon: "clipboard",
             tone: "purple",
-            active: ui.tab === "history",
-            onClick: () => setUi((p) => ({ ...p, tab: "history" })),
+            
+            
           },
         ]}
       />
 
+      {/* MW-031: separate shift plans section */}
+      <section className="card p-0 overflow-hidden mb-4" aria-label="Kế hoạch theo ca">
+          <div className="p-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+            <div><h2 className="text-sm font-semibold text-[var(--heading-color)]">Kế hoạch theo ca</h2><p className="text-xs text-[var(--muted)]">Quản lý đề xuất cấp hàng theo từng ca giao nhận tại chi nhánh</p></div>
+            {canEditPlans && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setShiftPlanDrawerOpen(true)}
+              >
+                + Tạo kế hoạch ca
+              </button>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="data-table text-xs">
+              <thead>
+                <tr>
+                  <th>Mã KH</th>
+                  <th>Chi nhánh &amp; Ca</th>
+                  <th>Số ly dự kiến</th>
+                  <th>Chi tiết nguyên liệu</th>
+                  <th>Trạng thái</th>
+                  <th className="text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.plans
+                  .filter(
+                    (p) => activeBranch === "ALL" || p.storeId === activeBranch,
+                  )
+                  .map((plan) => (
+                    <tr key={plan.id}>
+                      <td className="font-mono font-semibold">{plan.code}</td>
+                      <td>
+                        <div className="font-semibold">{plan.storeId}</div>
+                        <div className="text-[11px] text-[var(--muted)]">
+                          {formatDate(plan.date)} · {plan.shift}
+                        </div>
+                      </td>
+                      <td className="tabular-nums font-medium">
+                        {formatNumber(plan.expectedCups)} ly
+                      </td>
+                      <td>
+                        {plan.lines.map((l) => {
+                          const ing = getIngredient(data, l.ingredientId);
+                          return (
+                            <div key={l.id}>
+                              {ing?.name ?? l.ingredientId}:{" "}
+                              <strong className="tabular-nums">
+                                {formatNumber(l.quantity)} {l.unit}
+                              </strong>
+                            </div>
+                          );
+                        })}
+                        <div className="text-[11px] text-[var(--muted)]">
+                          {plan.note}
+                        </div>
+                      </td>
+                      <td>
+                        <StatusPill
+                          label={PLAN_STATUS_LABEL[plan.status]}
+                          tone={PLAN_STATUS_TONE[plan.status]}
+                        />
+                      </td>
+                      <td className="text-right">
+                        {plan.status === "draft" && canEditPlans && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleSendPlanForApproval(plan)}
+                          >
+                            Gửi duyệt
+                          </button>
+                        )}
+                        {plan.status === "pending" && isChainOwner && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleApproveShiftPlan(plan)}
+                          >
+                            Duyệt cấp
+                          </button>
+                        )}
+                        {plan.status === "approved" && (
+                          <span className="text-[11px] text-emerald-600 font-medium">
+                            Đã chốt cấp phát
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       {/* Top Navigation SegmentedControl */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <SegmentedControl<PlanningTab>
-          value={ui.tab}
+          value={planningTab}
           onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
           options={[
             { value: "matrix", label: "Ma trận Cố định & Tạm thời" },
-            { value: "hierarchy", label: "Phân cấp NL (F0→F1→Món)" },
+            
             {
               value: "history",
               label: "Lịch sử phân phối",
               badge: filteredHistory.length,
             },
-            {
-              value: "shifts",
-              label: "Kế hoạch theo ca",
-              badge: data.plans.length,
-            },
+            
           ]}
         />
       </div>
 
       {/* TAB 1: CALENDAR-GRID MATRIX */}
-      {ui.tab === "matrix" && (
+      {planningTab === "matrix" && (
         <div className="space-y-3">
           {/* Matrix Controls Bar */}
           <div className="card p-3 flex flex-wrap items-center justify-between gap-3">
@@ -785,64 +864,19 @@ export default function DistributionPlanningPage() {
               <span className="text-xs font-medium text-[var(--muted)]">
                 Nguyên liệu:
               </span>
-              <SegmentedControl<string>
+              <IngredientSearch
                 value={activeIngredientId}
                 onChange={(next) =>
-                  setUi((p) => ({ ...p, ingredientId: next }))
+                  { setSelectedCell(null); setUi((p) => ({ ...p, ingredientId: next })); }
                 }
                 options={plannedIngredients.map((ing) => ({
                   value: ing.id,
-                  label: `${ing.name} (${ing.tier ?? "F0"})`,
+                  label: `${ing.code} · ${ing.name}`,
                 }))}
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl<"7" | "14" | "30">
-                value={String(ui.horizon) as "7" | "14" | "30"}
-                onChange={(next) =>
-                  setUi((p) => ({ ...p, horizon: Number(next) as HorizonDays }))
-                }
-                options={[
-                  { value: "7", label: "7 ngày" },
-                  { value: "14", label: "14 ngày" },
-                  { value: "30", label: "30 ngày" },
-                ]}
-              />
-              <div className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] overflow-hidden text-xs">
-                <button
-                  type="button"
-                  aria-label="Lùi khoảng ngày"
-                  className="px-2 py-1 hover:bg-[var(--surface)] inline-flex items-center"
-                  onClick={() =>
-                    setUi((p) => ({ ...p, dayOffset: p.dayOffset - p.horizon }))
-                  }
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                    <polyline points="15 18 9 12 15 6" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="px-2.5 py-1 border-x border-[var(--border)] font-medium hover:bg-[var(--surface)]"
-                  onClick={() => setUi((p) => ({ ...p, dayOffset: 0 }))}
-                >
-                  Hôm nay
-                </button>
-                <button
-                  type="button"
-                  aria-label="Tiến khoảng ngày"
-                  className="px-2 py-1 hover:bg-[var(--surface)] inline-flex items-center"
-                  onClick={() =>
-                    setUi((p) => ({ ...p, dayOffset: p.dayOffset + p.horizon }))
-                  }
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                    <polyline points="9 18 15 12 9 6" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+            <label className="flex items-center gap-2 text-xs text-[var(--muted)]">Ngày kế hoạch <input type="date" aria-label="Ngày kế hoạch" className="form-input w-auto" value={ui.selectedDate || today} onChange={e => { if (!e.target.value) return; setSelectedCell(null); setUi(p => ({...p, selectedDate: e.target.value})); }} /></label>
           </div>
 
           {/* Selected Cell Interactive Action Bar / Popover */}
@@ -1062,175 +1096,7 @@ export default function DistributionPlanningPage() {
       )}
 
       {/* TAB 2: TWO-STREAM INGREDIENT HIERARCHY (F0 -> F1 -> Món & F0 -> Món) */}
-      {ui.tab === "hierarchy" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Stream 1: F0 -> F1 -> Món */}
-          <section className="card p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--heading-color)]">
-                  Luồng 1 · Nguyên liệu thô F0 → Bán thành phẩm F1 → Món
-                </h2>
-                <p className="text-xs text-[var(--muted)]">
-                  Ví dụ chuẩn: Trà + Sữa (F0) → Cốt trà sữa (F1) → Hồng trà sữa / Lục trà kem cheese (Món)
-                </p>
-              </div>
-              <StatusPill label={`${f1Ingredients.length} bán TP F1`} tone="info" />
-            </div>
-
-            <div className="space-y-3">
-              {f1Ingredients.map((f1) => {
-                const prepRec = data.recipes.find(
-                  (r) => r.kind === "prep" && r.outputIngredientId === f1.id,
-                );
-                const linkedDrinks = data.recipes.filter(
-                  (r) =>
-                    r.kind === "drink" &&
-                    r.status === "approved" &&
-                    r.ingredients.some((l) => l.ingredientId === f1.id),
-                );
-                return (
-                  <div
-                    key={f1.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-2"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center text-xs">
-                      {/* F0 */}
-                      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
-                        <div className="text-[10px] font-bold uppercase text-[var(--muted)]">
-                          F0 · Kho Tổng
-                        </div>
-                        {(f1.parentF0Items ?? []).length === 0 ? (
-                          <div className="text-[var(--muted)] mt-0.5">Theo công thức mẻ</div>
-                        ) : (
-                          (f1.parentF0Items ?? []).map((p) => {
-                            const f0Ing = getIngredient(data, p.ingredientId);
-                            return (
-                              <div key={p.ingredientId} className="mt-0.5 font-medium text-[var(--text)]">
-                                {f0Ing?.name ?? p.ingredientId}{" "}
-                                <span className="text-[var(--muted)] tabular-nums">
-                                  ({formatNumber(p.quantityPerBatch)} {p.unit})
-                                </span>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-
-                      {/* F1 */}
-                      <div className="rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-950/30 p-2">
-                        <div className="text-[10px] font-bold uppercase text-sky-700 dark:text-sky-300">
-                          F1 · Bếp trung tâm
-                        </div>
-                        <div className="font-semibold text-[var(--heading-color)] mt-0.5">
-                          {f1.name}
-                        </div>
-                        {prepRec && (
-                          <div className="text-[11px] text-[var(--muted)] tabular-nums">
-                            1 mẻ thu {formatNumber(prepRec.yieldQuantity)} {prepRec.yieldUnit}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Dishes */}
-                      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
-                        <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                          Món bán tại quầy ({linkedDrinks.length})
-                        </div>
-                        {linkedDrinks.slice(0, 3).map((rec) => {
-                          const prod = data.products.find((p) => p.id === rec.productId);
-                          const usage = rec.ingredients.find(
-                            (l) => l.ingredientId === f1.id,
-                          );
-                          return (
-                            <div key={rec.id} className="mt-0.5 text-[11px] text-[var(--text)] truncate">
-                              • {prod?.name ?? rec.code} ({rec.size}):{" "}
-                              <strong className="tabular-nums">
-                                {formatNumber(usage?.quantity ?? 0)} {usage?.unit}
-                              </strong>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Stream 2: F0 -> Món trực tiếp */}
-          <section className="card p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--heading-color)]">
-                  Luồng 2 · Nguyên liệu F0 → Món trực tiếp (Không qua F1)
-                </h2>
-                <p className="text-xs text-[var(--muted)]">
-                  Ví dụ chuẩn: Thạch đào ăn liền / Syrup đào / Ly nhựa (F0) xuất thẳng về quầy chi nhánh
-                </p>
-              </div>
-              <StatusPill label={`${f0DirectIngredients.length} mặt hàng`} tone="success" />
-            </div>
-
-            <div className="space-y-3">
-              {f0DirectIngredients.map((f0) => {
-                const linkedDrinks = data.recipes.filter(
-                  (r) =>
-                    r.kind === "drink" &&
-                    r.ingredients.some((l) => l.ingredientId === f0.id),
-                );
-                return (
-                  <div
-                    key={f0.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center text-xs">
-                      <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 p-2.5">
-                        <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                          F0 · Xuất thẳng Kho Tổng → Quầy
-                        </div>
-                        <div className="font-semibold text-[var(--heading-color)] mt-0.5">
-                          {f0.code} · {f0.name}
-                        </div>
-                        <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                          {f0.thresholdRuleText}
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5">
-                        <div className="text-[10px] font-bold uppercase text-[var(--muted)]">
-                          Món sử dụng trực tiếp ({linkedDrinks.length})
-                        </div>
-                        {linkedDrinks.length === 0 ? (
-                          <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                            Dùng chung theo bộ phận đóng gói / quầy pha chế
-                          </div>
-                        ) : (
-                          linkedDrinks.slice(0, 4).map((rec) => {
-                            const prod = data.products.find((p) => p.id === rec.productId);
-                            const usage = rec.ingredients.find(
-                              (l) => l.ingredientId === f0.id,
-                            );
-                            return (
-                              <div key={rec.id} className="mt-0.5 text-[11px] text-[var(--text)] truncate">
-                                • {prod?.name ?? rec.code} ({rec.size}):{" "}
-                                <strong className="tabular-nums">
-                                  {formatNumber(usage?.quantity ?? 0)} {usage?.unit}/ly
-                                </strong>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-      )}
+      
 
       {/* TAB 3: DISTRIBUTION & OVERRIDE HISTORY */}
       {ui.tab === "history" && (
@@ -1327,108 +1193,10 @@ export default function DistributionPlanningPage() {
       )}
 
       {/* TAB 4: PER-SHIFT DISTRIBUTION PLANS */}
-      {ui.tab === "shifts" && (
-        <section className="card p-0 overflow-hidden">
-          <div className="p-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
-            <div className="text-xs text-[var(--muted)]">
-              Quản lý đề xuất cấp hàng theo từng ca giao nhận tại chi nhánh
-            </div>
-            {canEditPlans && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setShiftPlanDrawerOpen(true)}
-              >
-                + Tạo kế hoạch ca
-              </button>
-            )}
-          </div>
-          <div className="overflow-x-auto">
-            <table className="data-table text-xs">
-              <thead>
-                <tr>
-                  <th>Mã KH</th>
-                  <th>Chi nhánh &amp; Ca</th>
-                  <th>Số ly dự kiến</th>
-                  <th>Chi tiết nguyên liệu</th>
-                  <th>Trạng thái</th>
-                  <th className="text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.plans
-                  .filter(
-                    (p) => activeBranch === "ALL" || p.storeId === activeBranch,
-                  )
-                  .map((plan) => (
-                    <tr key={plan.id}>
-                      <td className="font-mono font-semibold">{plan.code}</td>
-                      <td>
-                        <div className="font-semibold">{plan.storeId}</div>
-                        <div className="text-[11px] text-[var(--muted)]">
-                          {formatDate(plan.date)} · {plan.shift}
-                        </div>
-                      </td>
-                      <td className="tabular-nums font-medium">
-                        {formatNumber(plan.expectedCups)} ly
-                      </td>
-                      <td>
-                        {plan.lines.map((l) => {
-                          const ing = getIngredient(data, l.ingredientId);
-                          return (
-                            <div key={l.id}>
-                              {ing?.name ?? l.ingredientId}:{" "}
-                              <strong className="tabular-nums">
-                                {formatNumber(l.quantity)} {l.unit}
-                              </strong>
-                            </div>
-                          );
-                        })}
-                        <div className="text-[11px] text-[var(--muted)]">
-                          {plan.note}
-                        </div>
-                      </td>
-                      <td>
-                        <StatusPill
-                          label={PLAN_STATUS_LABEL[plan.status]}
-                          tone={PLAN_STATUS_TONE[plan.status]}
-                        />
-                      </td>
-                      <td className="text-right">
-                        {plan.status === "draft" && canEditPlans && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => handleSendPlanForApproval(plan)}
-                          >
-                            Gửi duyệt
-                          </button>
-                        )}
-                        {plan.status === "pending" && isChainOwner && (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={() => handleApproveShiftPlan(plan)}
-                          >
-                            Duyệt cấp
-                          </button>
-                        )}
-                        {plan.status === "approved" && (
-                          <span className="text-[11px] text-emerald-600 font-medium">
-                            Đã chốt cấp phát
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+      
 
       {/* SideDrawer 1: Report Shortage / Add Temporary Override */}
-      <SideDrawer
+      <CenteredPanel
         isOpen={tempDrawerOpen}
         onClose={() => setTempDrawerOpen(false)}
         title="Báo thiếu / Điều chỉnh tăng tạm thời"
@@ -1676,10 +1444,10 @@ export default function DistributionPlanningPage() {
             );
           })()}
         </form>
-      </SideDrawer>
+      </CenteredPanel>
 
       {/* SideDrawer 2: Edit Master Fixed Plan */}
-      <SideDrawer
+      <CenteredPanel
         isOpen={fixedDrawerOpen}
         onClose={() => setFixedDrawerOpen(false)}
         title="Đặt / Cập nhật Kế hoạch cố định gốc"
@@ -1812,10 +1580,10 @@ export default function DistributionPlanningPage() {
             />
           </div>
         </form>
-      </SideDrawer>
+      </CenteredPanel>
 
       {/* SideDrawer 3: Create Per-Shift Plan */}
-      <SideDrawer
+      <CenteredPanel
         isOpen={shiftPlanDrawerOpen}
         onClose={() => setShiftPlanDrawerOpen(false)}
         title="Tạo kế hoạch cấp hàng theo ca"
@@ -1976,7 +1744,7 @@ export default function DistributionPlanningPage() {
             />
           </div>
         </form>
-      </SideDrawer>
+      </CenteredPanel>
     </div>
   );
 }

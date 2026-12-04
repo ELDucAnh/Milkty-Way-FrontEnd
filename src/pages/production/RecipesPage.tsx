@@ -1,3 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import CenteredPanel from "../../components/common/CenteredPanel";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import DataTable from "../../components/common/DataTable";
@@ -48,8 +50,8 @@ type RecipeSortKey =
   | "oldest";
 
 const SORT_OPTIONS: readonly SortOption<RecipeSortKey>[] = [
-  { key: "priority-asc", label: "Ưu tiên Cao → Thấp", fieldLabel: "recipe.priority" },
-  { key: "priority-desc", label: "Ưu tiên Thấp → Cao", fieldLabel: "recipe.priority" },
+  { key: "priority-asc", label: "Mức ưu tiên P1 → P3", fieldLabel: "recipe.priority" },
+  { key: "priority-desc", label: "Mức ưu tiên P3 → P1", fieldLabel: "recipe.priority" },
   { key: "name-asc", label: "Tên món A → Z", fieldLabel: "product.name" },
   { key: "name-desc", label: "Tên món Z → A", fieldLabel: "product.name" },
   { key: "newest", label: "Mới nhất trước", fieldLabel: "recipe.effectiveDate" },
@@ -255,6 +257,10 @@ export default function RecipesPage() {
       });
 
     list.sort((a, b) => {
+      // MW-02-recipe-rank: approval workflow first, then selected business priority.
+      const rankApproval = (status: string) => status === "pending" ? 0 : status === "draft" ? 1 : 2;
+      const approvalDiff = rankApproval(a.recipe.status) - rankApproval(b.recipe.status);
+      if (approvalDiff) return approvalDiff;
       switch (ui.sortBy) {
         case "priority-asc":
           return (
@@ -876,13 +882,7 @@ export default function RecipesPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Sản xuất</span>
-            <span className="sep">/</span>
-            <span className="current">Công thức</span>
-          </nav>
+          <ManagementBreadcrumb />
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title">Công thức pha chế &amp; bán thành phẩm</h1>
             <InfoTip
@@ -919,9 +919,8 @@ export default function RecipesPage() {
             subLabel: `${data.recipes.filter((r) => r.kind === "prep").length} cốt F1 · ${data.recipes.filter((r) => r.kind === "drink").length} món`,
             icon: "clipboard",
             tone: "primary",
-            active: ui.approval === "all" && ui.kind === "all",
-            onClick: () =>
-              setUi((p) => ({ ...p, approval: "all", kind: "all" })),
+            
+            
           },
           {
             key: "approved",
@@ -931,12 +930,8 @@ export default function RecipesPage() {
             icon: "document-check",
             tone: "success",
             valueTone: "success",
-            active: ui.approval === "approved",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                approval: p.approval === "approved" ? "all" : "approved",
-              })),
+            
+            
           },
           {
             key: "pending",
@@ -946,12 +941,8 @@ export default function RecipesPage() {
             icon: "clock",
             tone: "warning",
             valueTone: "warning",
-            active: ui.approval === "pending",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                approval: p.approval === "pending" ? "all" : "pending",
-              })),
+            
+            
           },
           {
             key: "prep",
@@ -964,14 +955,14 @@ export default function RecipesPage() {
             )}`,
             icon: "factory",
             tone: "info",
-            active: ui.kind === "prep",
-            onClick: () =>
-              setUi((p) => ({ ...p, kind: p.kind === "prep" ? "all" : "prep" })),
+            
+            
           },
         ]}
       />
 
       {/* Sticky FilterBar */}
+      <p className="mb-2 text-xs text-[var(--muted)]">Mức ưu tiên công thức: P1 — Chủ lực; P2 — Trung bình; P3 — Theo mùa. Công thức chờ duyệt được xếp trước.</p>
       <FilterBar
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
@@ -1083,7 +1074,7 @@ export default function RecipesPage() {
                 <thead className="bg-[var(--background)] text-[var(--muted)] text-xs border-b border-[var(--border)]">
                   <tr>
                     <SortableTh
-                      label="Pri"
+                      label="Mức ưu tiên"
                       fieldHint="recipe.priority"
                       ascKey="priority-asc"
                       descKey="priority-desc"
@@ -1205,7 +1196,7 @@ export default function RecipesPage() {
       </div>
 
       {/* Quick Replace Ingredient 3-Step Drawer */}
-      <SideDrawer
+      <CenteredPanel
         isOpen={replaceOpen}
         onClose={() => setReplaceOpen(false)}
         title="Thay thế nhanh nguyên liệu & Phân tích tác động"
@@ -1520,7 +1511,7 @@ export default function RecipesPage() {
             </label>
           </div>
         )}
-      </SideDrawer>
+      </CenteredPanel>
 
       {/* Create / Edit Draft Recipe Drawer */}
       <SideDrawer

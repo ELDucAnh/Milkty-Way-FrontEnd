@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { canVisit, homePath } from "../../utils/auth";
@@ -377,17 +378,7 @@ export default function StockTransfersPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            {canVisit("/distribution/planning") ? (
-              <Link to="/distribution/planning">Kế hoạch cấp phát</Link>
-            ) : (
-              <span>Kế hoạch cấp phát</span>
-            )}
-            <span className="sep">/</span>
-            <span className="current">Phiếu cấp phát</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Cấp phát nguyên liệu theo ca</h1>
           <p className="page-subtitle">
             Thay cho nghiệp vụ chuyển kho liên chi nhánh: khu chế biến giao đến
@@ -439,7 +430,7 @@ export default function StockTransfersPage() {
         </div>
       </section>
       <section className="card mb-6 border-l-4 border-[var(--info)]">
-        <h2 className="text-sm font-bold mb-1">Quy trình BM14</h2>
+        <h2 className="text-sm font-bold mb-1">Quy trình cấp phát theo ca</h2>
         <p className="text-sm text-[var(--muted)]">
           Nháp → Chờ xuất → Đang giao → Đã nhận / Có chênh lệch. Xuất giao trừ
           tồn khu chế biến; chỉ khi cửa hàng xác nhận, lượng thực nhận mới cộng
@@ -671,7 +662,7 @@ export default function StockTransfersPage() {
 
       <Modal
         isOpen={createOpen}
-        title="Tạo phiếu cấp phát theo ca (BM14)"
+        title="Tạo phiếu cấp phát theo ca"
         size="xl"
         onClose={() => setCreateOpen(false)}
       >

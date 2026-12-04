@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -331,13 +332,7 @@ export default function ProfitLossPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Báo cáo &amp; Tài chính</span>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo Lợi nhuận &amp; Khuyến mãi</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Kết quả kinh doanh &amp; Lợi nhuận sau thuế</h1>
           <p className="page-subtitle">
             Báo cáo P&amp;L sau thuế chuẩn hóa từng chi nhánh và đánh giá hiệu quả từng chương trình khuyến mãi.

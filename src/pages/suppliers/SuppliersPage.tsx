@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -456,13 +457,7 @@ export default function SuppliersPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Kho tổng &amp; Thu mua</span>
-            <span className="sep">/</span>
-            <span className="current">Nhà cung cấp</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Nhà cung cấp nguyên liệu</h1>
           <p className="page-subtitle">
             Quản lý đối tác cung ứng, thời gian hợp tác lâu năm, kim ngạch mua hàng và công nợ từng chi nhánh.

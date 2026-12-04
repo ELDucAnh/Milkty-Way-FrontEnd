@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { can, canVisit, homePath, currentStaff, readStaffProfile, saveStaffProfile, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
 import { loadCashShifts } from "../shared/cash-shifts-store";
 import { formatCurrency } from "../shared/formatters";
@@ -87,11 +88,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span className="current">Hồ sơ cá nhân</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Hồ Sơ Nhân Sự &amp; Thông Tin Ca Trực</h1>
           <p className="page-subtitle">
             Thông tin tài khoản, phân công ca trực và lịch sử phiên làm việc.

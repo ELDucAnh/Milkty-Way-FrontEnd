@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import "./promotions.css";
 import ProgressBar from "../../components/common/ProgressBar";
 import { Link } from "react-router-dom";
@@ -526,7 +527,7 @@ export default function PromotionsPage() {
         <div className="promotions-page">
             <div className="page-header mb-6">
                 <div>
-                    <nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Tổng quan</Link><span className="sep">/</span><span>Marketing</span><span className="sep">/</span><span className="current">Khuyến mãi & Voucher</span></nav>
+                    <ManagementBreadcrumb />
                     <h1 className="page-title">Khuyến mãi & Voucher</h1>
                     <p className="page-subtitle">
                         {isChainAdmin ? "Quản lý chương trình, hạn mức và phân bổ khuyến mãi toàn chuỗi." : `Tra cứu thể lệ và ưu đãi áp dụng${userBranch ? ` tại ${userBranch}` : ""}.`}

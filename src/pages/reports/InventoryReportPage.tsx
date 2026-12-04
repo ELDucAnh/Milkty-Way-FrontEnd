@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -242,13 +243,7 @@ export default function InventoryReportPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Báo cáo &amp; Phân tích</span>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo tồn kho</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Báo cáo tồn kho &amp; Cảnh báo ngưỡng</h1>
           <p className="page-subtitle">
             Phân tích giá trị tồn kho thực tế, kiểm tra quy tắc ngưỡng an toàn và xử lý lô cận/hết hạn theo FEFO.
@@ -309,8 +304,8 @@ export default function InventoryReportPage() {
             subLabel: `${categorized.activeItems.length} mã đang theo dõi`,
             icon: "currency",
             tone: "primary",
-            active: ui.tab === "all",
-            onClick: () => setUi((p) => ({ ...p, tab: "all" })),
+            
+            
           },
           {
             key: "low",
@@ -320,8 +315,8 @@ export default function InventoryReportPage() {
             icon: "warning",
             tone: categorized.lowItems.length > 0 ? "danger" : "success",
             valueTone: categorized.lowItems.length > 0 ? "danger" : "default",
-            active: ui.tab === "low",
-            onClick: () => setUi((p) => ({ ...p, tab: "low" })),
+            
+            
           },
           {
             key: "expiring",
@@ -332,8 +327,8 @@ export default function InventoryReportPage() {
             tone: "warning",
             valueTone:
               categorized.expiringSoon.length > 0 ? "warning" : "default",
-            active: ui.tab === "expiring",
-            onClick: () => setUi((p) => ({ ...p, tab: "expiring" })),
+            
+            
           },
           {
             key: "expired",
@@ -344,8 +339,8 @@ export default function InventoryReportPage() {
             tone: categorized.expiredLots.length > 0 ? "danger" : "info",
             valueTone:
               categorized.expiredLots.length > 0 ? "danger" : "default",
-            active: ui.tab === "expired",
-            onClick: () => setUi((p) => ({ ...p, tab: "expired" })),
+            
+            
           },
         ]}
       />

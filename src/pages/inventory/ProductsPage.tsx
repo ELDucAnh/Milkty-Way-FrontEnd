@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import DataTable from "../../components/common/DataTable";
@@ -200,6 +201,13 @@ export default function ProductsPage() {
       });
 
     list.sort((a, b) => {
+      // MW-013: nhóm ưu tiên trong chế độ mặc định; các sort khác giữ nguyên.
+      
+      // MW-02-product-rank: workflow first; user sorting within groups.
+      const rankStatus = (status: string) => status === "pending-recipe" ? 0 : status === "active" ? 1 : status === "branch-locked" ? 3 : 2;
+      const scopeForSort = activeBranch === "ALL" ? null : activeBranch;
+      const statusDiff = rankStatus(productStatusAtStore(a.product, scopeForSort)) - rankStatus(productStatusAtStore(b.product, scopeForSort));
+      if (statusDiff) return statusDiff;
       switch (ui.sortBy) {
         case "name-asc":
           return a.product.name.localeCompare(b.product.name, "vi");
@@ -380,7 +388,7 @@ export default function ProductsPage() {
       : []),
   ];
 
-  const rowPadding = ui.density === "compact" ? "py-1.5" : "py-2.5";
+  const rowPadding = "py-2.5";
   const allVisibleIds = rowsWithMeta.map((r) => r.product.id);
   const allChecked =
     allVisibleIds.length > 0 && allVisibleIds.every((id) => checkedIds.includes(id));
@@ -389,13 +397,7 @@ export default function ProductsPage() {
     <div onClick={() => setOpenMenuId(null)}>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Kho hàng</span>
-            <span className="sep">/</span>
-            <span className="current">Sản phẩm</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Danh mục sản phẩm theo chi nhánh</h1>
           <p className="page-subtitle">
             Kiểm soát danh mục mở bán, định mức nguyên liệu F0/F1 và số ly có thể pha tại quầy từng chi nhánh.
@@ -444,25 +446,19 @@ export default function ProductsPage() {
             icon: "cup",
             tone: "success",
             valueTone: "success",
-            active: ui.status === "active",
-            onClick: () =>
-              setUi((p) => ({ ...p, status: p.status === "active" ? "all" : "active" })),
+            
+            
           },
           {
             key: "locked",
             label: activeBranch === "ALL" ? "Có CN tạm khóa" : `Tạm khóa (${activeBranch})`,
             value: String(kpiCounts.locked),
-            subLabel: ui.showLocked ? "Đang hiện món khóa" : "Nhấn để hiện món khóa",
+            subLabel: "Sản phẩm tạm khóa",
             icon: "warning",
             tone: "warning",
             valueTone: kpiCounts.locked > 0 ? "warning" : "default",
-            active: ui.showLocked,
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                showLocked: !p.showLocked,
-                status: "all",
-              })),
+            
+            
           },
           {
             key: "pending",
@@ -472,12 +468,8 @@ export default function ProductsPage() {
             icon: "clock",
             tone: "info",
             valueTone: kpiCounts.pending > 0 ? "warning" : "default",
-            active: ui.status === "pending-recipe",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "pending-recipe" ? "all" : "pending-recipe",
-              })),
+            
+            
           },
           {
             key: "recent",
@@ -486,15 +478,12 @@ export default function ProductsPage() {
             subLabel: `${data.ingredients.length} nguyên liệu F0/F1`,
             icon: "box",
             tone: "primary",
-            active: ui.status === "recent30",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "recent30" ? "all" : "recent30",
-              })),
+            
+            
           },
         ]}
       />
+      {activeBranch !== "ALL" && <div className="flex justify-end mb-3"><button type="button" aria-pressed={ui.showLocked} onClick={() => setUi(p => ({...p, showLocked: !p.showLocked, status: "all"}))} className="btn btn-secondary btn-sm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>{!ui.showLocked && <path d="m3 3 18 18"/>}</svg>{ui.showLocked ? "Ẩn món tạm khóa" : "Hiện món tạm khóa"}</button></div>}
 
       {/* Sticky FilterBar */}
       <FilterBar
@@ -502,13 +491,8 @@ export default function ProductsPage() {
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên món, mã SP hoặc nguyên liệu (vd: trà xanh)..."
         suggestions={suggestions}
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
+        
+        
         chips={chips}
         onClearAll={() =>
           setUi((p) => ({
@@ -567,23 +551,11 @@ export default function ProductsPage() {
               ))}
             </select>
 
-            {activeBranch !== "ALL" && (
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 h-8 text-xs text-[var(--text)] cursor-pointer whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={ui.showLocked}
-                  onChange={(e) =>
-                    setUi((p) => ({ ...p, showLocked: e.target.checked }))
-                  }
-                  className="accent-emerald-600"
-                />
-                <span>Hiện món tạm khóa</span>
-              </label>
-            )}
+            
           </>
         }
         sortMenu={
-          <SortMenu
+          <SortMenu showFieldLabel={false}
             options={SORT_OPTIONS}
             value={ui.sortBy}
             onChange={(next) => setUi((p) => ({ ...p, sortBy: next }))}
@@ -602,7 +574,7 @@ export default function ProductsPage() {
             : []),
           {
             key: "createdAt",
-            label: "Ngày tạo (product.createdAt)",
+            label: "Ngày tạo",
             visible: ui.showCreatedAt,
             onToggle: () =>
               setUi((p) => ({ ...p, showCreatedAt: !p.showCreatedAt })),
@@ -875,7 +847,7 @@ export default function ProductsPage() {
                           ⋯
                         </button>
                         {openMenuId === product.id && (
-                          <div className="absolute right-3 top-full mt-1 z-40 w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl text-left text-xs">
+                          <div className={`absolute right-0 top-full mt-2 z-30 flex w-56 flex-col items-stretch gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl`}>
                             <button
                               type="button"
                               onClick={() => {

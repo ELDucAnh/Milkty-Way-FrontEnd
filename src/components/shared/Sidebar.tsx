@@ -44,7 +44,7 @@ const SECTIONS: readonly SidebarSection[] = [
           { to: "/inventory/categories", label: "Danh mục", page: "categories" },
           { to: "/inventory/branches", label: "Chi nhánh", page: "branches" },
           { to: "/inventory/units", label: "Đơn vị tính", page: "units" },
-          { to: "/inventory/stock-adjustment", label: "Điều chỉnh kho", page: "stock-adjustment" },
+          
         ]
       },
       {

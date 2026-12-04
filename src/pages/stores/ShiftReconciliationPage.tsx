@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import CashShiftReconciliationInbox from "../sales/CashShiftReconciliationInbox";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -548,13 +549,7 @@ export default function ShiftReconciliationPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Cửa hàng &amp; Quầy bar</span>
-            <span className="sep">/</span>
-            <span className="current">Đối soát kiểm kê cuối ca</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Đối soát nguyên liệu cuối ca</h1>
           <p className="page-subtitle">
             Kiểm kê thực tế cuối ca theo từng chi nhánh, xác thực người bàn giao và khóa cứng biên bản sau duyệt.
@@ -623,8 +618,8 @@ export default function ShiftReconciliationPage() {
             subLabel: "Trong phạm vi hiển thị",
             icon: "clipboard",
             tone: "primary",
-            active: ui.tab === "all",
-            onClick: () => setUi((p) => ({ ...p, tab: "all" })),
+            
+            
           },
           {
             key: "pending",
@@ -634,12 +629,8 @@ export default function ShiftReconciliationPage() {
             icon: "clock",
             tone: "warning",
             valueTone: tabCounts.pending > 0 ? "warning" : "default",
-            active: ui.tab === "pending",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                tab: p.tab === "pending" ? "all" : "pending",
-              })),
+            
+            
           },
           {
             key: "draft",
@@ -648,12 +639,8 @@ export default function ShiftReconciliationPage() {
             subLabel: "Có thể chỉnh sửa hoặc xóa",
             icon: "balance",
             tone: "info",
-            active: ui.tab === "draft",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                tab: p.tab === "draft" ? "all" : "draft",
-              })),
+            
+            
           },
           {
             key: "approved",
@@ -663,12 +650,8 @@ export default function ShiftReconciliationPage() {
             icon: "document-check",
             tone: "success",
             valueTone: "success",
-            active: ui.tab === "approved",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                tab: p.tab === "approved" ? "all" : "approved",
-              })),
+            
+            
           },
         ]}
       />

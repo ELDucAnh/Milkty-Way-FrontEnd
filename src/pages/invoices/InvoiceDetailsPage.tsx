@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import OrderReturnHistory from "../sales/OrderReturnHistory";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { findStaff, homePath, scopedBranch } from "../../utils/auth";
@@ -164,13 +165,7 @@ export default function InvoiceDetailsPage() {
       {/* Tiêu đề trang với nút thao tác */}
       <div className="page-header no-print">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/invoices">Hóa đơn</Link>
-            <span className="sep">/</span>
-            <span className="current">Chi tiết {invoiceId}</span>
-          </nav>
+          <ManagementBreadcrumb />
           <div className="flex items-center gap-3 mt-1">
             <h1 className="page-title mb-0">Hóa Đơn {invoiceId}</h1>
             <Badge variant={invoiceStatusVariant}>{invoiceStatus.toUpperCase()}</Badge>

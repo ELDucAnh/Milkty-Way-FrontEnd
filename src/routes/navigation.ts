@@ -24,7 +24,7 @@ export const navigationItems: readonly NavigationItem[] = [
     { path: "/inventory/categories", label: "Nhóm sản phẩm & Phân loại menu", group: "Kho hàng" },
     { path: "/inventory/branches", label: "Hệ thống 12 chi nhánh cửa hàng", group: "Kho hàng" },
     { path: "/inventory/units", label: "Đơn vị tính & Bảng quy đổi đại lượng", group: "Kho hàng" },
-    { path: "/inventory/stock-adjustment", label: "Kiểm kê kho & Điều chỉnh hao hụt", group: "Kho hàng" },
+    
 
     // Sản Xuất & Xưởng Trung Tâm
     { path: "/production/recipes", label: "Công thức pha chế & Định mức BOM", group: "Sản xuất" },

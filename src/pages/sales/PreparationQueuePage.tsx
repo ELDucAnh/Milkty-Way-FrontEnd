@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { can, homePath, isBranchScoped, scopedBranch, currentStaff, STAFF_SESSION_CHANGED } from "../../utils/auth";
 import { useEffect, useState } from "react";
@@ -291,13 +292,7 @@ export default function PreparationQueuePage() {
         <div className="space-y-6">
             <div className="page-header">
                 <div>
-                    <nav className="breadcrumb" aria-label="Đường dẫn trang">
-                        <Link to={homePath()}>Trang chủ</Link>
-                        <span className="sep">/</span>
-                        <Link to="/sales">Bán hàng</Link>
-                        <span className="sep">/</span>
-                        <span className="current">Hàng đợi pha chế (KDS)</span>
-                    </nav>
+                    <ManagementBreadcrumb />
                     <div className="flex items-center gap-3 mt-1">
                         <h1 className="page-title mb-0">Hàng Đợi Pha Chế (KDS - Kitchen Display System)</h1>
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">

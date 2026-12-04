@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -38,7 +39,7 @@ export default function CategoriesPage() {
 
     return (
         <div>
-            <div className="page-header"><div><nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to="/dashboard">Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu &amp; nguyên liệu</Link><span className="sep">/</span><span className="current">Nhóm món</span></nav><h1 className="page-title">Nhóm món đồ uống</h1><p className="page-subtitle">Nhóm dùng để phân loại menu; số món được tính trực tiếp từ danh mục sản phẩm.</p></div><span className="text-xs text-[var(--muted)]">Dữ liệu demo</span></div>
+            <div className="page-header"><div><ManagementBreadcrumb /><h1 className="page-title">Nhóm món đồ uống</h1><p className="page-subtitle">Nhóm dùng để phân loại menu; số món được tính trực tiếp từ danh mục sản phẩm.</p></div><span className="text-xs text-[var(--muted)]">Dữ liệu demo</span></div>
 
             <section className="card mb-6"><div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"><div><label className="form-label" htmlFor="category-search">Tìm kiếm</label><input id="category-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nhóm..." /></div><div><label className="form-label" htmlFor="category-status">Trạng thái</label><select id="category-status" className="form-input form-select" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Tất cả trạng thái</option><option value="active">Đang dùng</option><option value="inactive">Ngừng dùng</option></select></div><div className="flex gap-2"><button type="button" className="btn btn-secondary" onClick={() => { setSearch(""); setStatus("all"); setApplied({ search: "", status: "all" }); }}>Xóa lọc</button><button type="button" className="btn btn-primary" onClick={() => setApplied({ search, status })}>Áp dụng</button></div></div></section>
 

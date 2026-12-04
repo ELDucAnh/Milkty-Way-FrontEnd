@@ -1,3 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import CenteredPanel from "../../components/common/CenteredPanel";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -9,7 +11,7 @@ import {
   KpiStrip,
   MiniProgress,
   ScopeBadge,
-  SideDrawer,
+
   SortableTh,
   SortMenu,
   StatusPill,
@@ -207,13 +209,7 @@ export default function StoreIngredientsPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Cửa hàng &amp; Quầy bar</span>
-            <span className="sep">/</span>
-            <span className="current">Nguyên liệu tại quầy</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Tồn nguyên liệu quầy chi nhánh</h1>
           <p className="page-subtitle">
             Giám sát lượng nguyên liệu khả dụng, lô cận hạn tại quầy pha chế và đề xuất bổ sung kịp thời.
@@ -254,8 +250,8 @@ export default function StoreIngredientsPage() {
             subLabel: "Đang theo dõi định mức",
             icon: "box",
             tone: "primary",
-            active: ui.statusFilter === "all",
-            onClick: () => setUi((p) => ({ ...p, statusFilter: "all" })),
+            
+            
           },
           {
             key: "low",
@@ -265,12 +261,8 @@ export default function StoreIngredientsPage() {
             icon: "warning",
             tone: kpiStats.low > 0 ? "danger" : "success",
             valueTone: kpiStats.low > 0 ? "danger" : "default",
-            active: ui.statusFilter === "low",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: p.statusFilter === "low" ? "all" : "low",
-              })),
+            
+            
           },
           {
             key: "expiring",
@@ -280,12 +272,8 @@ export default function StoreIngredientsPage() {
             icon: "clock",
             tone: "warning",
             valueTone: kpiStats.expiring > 0 ? "warning" : "default",
-            active: ui.statusFilter === "expiring",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: p.statusFilter === "expiring" ? "all" : "expiring",
-              })),
+            
+            
           },
           {
             key: "ok",
@@ -295,12 +283,8 @@ export default function StoreIngredientsPage() {
             icon: "document-check",
             tone: "success",
             valueTone: "success",
-            active: ui.statusFilter === "ok",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: p.statusFilter === "ok" ? "all" : "ok",
-              })),
+            
+            
           },
         ]}
       />
@@ -309,13 +293,8 @@ export default function StoreIngredientsPage() {
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên nguyên liệu, mã NL hoặc số lô tại quầy..."
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
+        
+        
         onClearAll={() =>
           setUi((p) => ({
             ...p,
@@ -363,7 +342,7 @@ export default function StoreIngredientsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table
-              className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
+              className={`data-table `}
             >
               <thead>
                 <tr>
@@ -505,7 +484,7 @@ export default function StoreIngredientsPage() {
         )}
       </section>
 
-      <SideDrawer
+      <CenteredPanel
         isOpen={!!detailRow}
         onClose={() => setDetailRow(null)}
         title={detailRow?.ingredient.name ?? "Chi tiết tồn quầy"}
@@ -608,7 +587,7 @@ export default function StoreIngredientsPage() {
             </div>
           </div>
         )}
-      </SideDrawer>
+      </CenteredPanel>
     </div>
   );
 }

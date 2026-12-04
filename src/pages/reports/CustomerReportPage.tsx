@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { Link } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
@@ -65,13 +66,7 @@ export default function CustomerReportPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/reports">Báo cáo</Link>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo khách hàng</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Báo Cáo Thành Viên &amp; Khách Hàng VIP</h1>
           <p className="page-subtitle">
             Thống kê phân hạng hội viên, tỷ lệ khách quay lại và hiệu quả chương trình ưu đãi.

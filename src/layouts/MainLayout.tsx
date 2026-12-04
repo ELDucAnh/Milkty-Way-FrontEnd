@@ -1,3 +1,4 @@
+import ScrollToTopButton from "../components/common/ScrollToTopButton";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Header from "../components/shared/Header";
@@ -85,6 +86,7 @@ export default function MainLayout() {
                 </main>
 
                 <Footer />
+                <ScrollToTopButton />
             </div>
 
             {mobileOpen && (

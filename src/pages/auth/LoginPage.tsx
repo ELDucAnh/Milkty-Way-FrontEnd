@@ -138,12 +138,7 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="auth-divider text-center mt-4 pt-3 border-t border-[var(--border)]">
-          <span className="text-[13px] text-[var(--muted)]">Chưa có tài khoản nội bộ? </span>
-          <Link to="/register" className="text-[13px] text-[#22B573] font-semibold no-underline hover:underline">
-            Đăng ký tài khoản
-          </Link>
-        </div>
+        
       </div>
 
       {/* Demo credentials cho các vai trò */}

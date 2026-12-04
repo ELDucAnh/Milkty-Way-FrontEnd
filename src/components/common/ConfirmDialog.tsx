@@ -34,7 +34,7 @@ export default function ConfirmDialog({
             title={title}
             onClose={onCancel}
             size="sm"
-            closeOnBackdrop={false}
+            closeOnBackdrop={true}
             footer={
                 <>
                     <button

@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import Modal from "../../components/common/Modal";
 import { assertPosCheckoutEditable } from "../shared/sales-orders-store";
 import {
@@ -258,13 +259,7 @@ function AssignedPosTerminal({
   return <div className="pos-page">
     <div className="page-header pos-page-header">
       <div>
-        <nav className="breadcrumb" aria-label="Đường dẫn trang">
-          <Link to={checkLogin() === "cashier" ? "/sales/pos" : "/dashboard"}>Trang chủ</Link>
-          <span className="sep">/</span>
-          <Link to="/sales">Bán hàng</Link>
-          <span className="sep">/</span>
-          <span className="current">Điểm bán hàng (POS)</span>
-        </nav>
+        <ManagementBreadcrumb />
         <div className="flex items-center gap-3 mt-1">
           <h1 className="page-title mb-0">Bán hàng tại quầy (POS)</h1>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">

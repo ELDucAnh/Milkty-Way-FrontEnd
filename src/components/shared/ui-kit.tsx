@@ -1,3 +1,5 @@
+import CenteredPanel from "../common/CenteredPanel";
+import HoverInfo from "../common/HoverInfo";
 import {
   useEffect,
   useMemo,
@@ -257,116 +259,8 @@ export function InfoTip({
   align?: "left" | "right";
   children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div
-      ref={ref}
-      className="relative inline-flex items-center"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      <button
-        type="button"
-        aria-label={label ?? title ?? "Xem thuyết minh"}
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((prev) => !prev);
-        }}
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--background)] text-[10px] font-bold text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition-colors"
-      >
-        i
-      </button>
-
-      {/* Lightweight hover tooltip when popover is closed */}
-      {hovered && !open && (
-        <div
-          role="tooltip"
-          className={`pointer-events-none absolute bottom-full mb-1.5 z-50 w-56 rounded-lg border border-[var(--border)] bg-slate-900 text-white px-2.5 py-1.5 text-[11px] leading-snug shadow-lg ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
-        >
-          {summary}
-        </div>
-      )}
-
-      {/* Rich click popover */}
-      {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl text-left ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
-        >
-          {title && (
-            <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[var(--border)]">
-              <span className="text-xs font-semibold text-[var(--heading-color)]">
-                {title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="text-xs text-[var(--muted)] hover:text-[var(--text)]"
-                aria-label="Đóng"
-              >
-                ×
-              </button>
-            </div>
-          )}
-          <p className="text-xs text-[var(--muted)] leading-relaxed">{summary}</p>
-          {details && details.length > 0 && (
-            <dl className="mt-2.5 space-y-1.5 rounded-lg bg-[var(--background)] p-2 text-xs border border-[var(--border)]">
-              {details.map((row) => (
-                <div
-                  key={row.label}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <dt className="text-[var(--muted)]">{row.label}</dt>
-                  <dd className="font-semibold tabular-nums text-[var(--text)] text-right">
-                    {row.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {children}
-          {footerAction && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                footerAction.onClick();
-              }}
-              className="mt-2.5 w-full text-center text-xs font-semibold text-[var(--primary)] hover:underline"
-            >
-              {footerAction.label} →
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  // MW-02: InfoTip is always hover/focus, including KPI and regular pages.
+  return <HoverInfo {...{label,summary,title,details,footerAction,align,children}} />;
 }
 
 /* ============================================================================
@@ -392,65 +286,8 @@ export function SideDrawer({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`relative flex h-full w-full ${widthClass} flex-col bg-[var(--surface)] border-l border-[var(--border)] shadow-2xl animate-fadeIn`}
-      >
-        <header className="shrink-0 flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--border)] bg-[var(--surface)]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-semibold text-[var(--heading-color)] truncate">
-                {title}
-              </h2>
-              {badge}
-            </div>
-            {subtitle && (
-              <p className="text-xs text-[var(--muted)] mt-0.5 leading-snug">
-                {subtitle}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng panel"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-sm font-semibold text-[var(--muted)] hover:bg-[var(--background)] hover:text-[var(--text)]"
-          >
-            ×
-          </button>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {children}
-        </div>
-
-        {footer && (
-          <footer className="shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border)] bg-[var(--background)]">
-            {footer}
-          </footer>
-        )}
-      </div>
-    </div>
-  );
+  // MW-02: legacy name retained; rendering is now a centered popup.
+  return <CenteredPanel {...{isOpen,onClose,title,subtitle,badge,widthClass,footer,children}} />;
 }
 
 /* ============================================================================
@@ -464,10 +301,11 @@ export interface SortOption<T extends string = string> {
 }
 
 export function SortMenu<T extends string>({
+  showFieldLabel = true,
   options,
   value,
   onChange,
-}: {
+}: { showFieldLabel?: boolean; 
   options: readonly SortOption<T>[];
   value: T;
   onChange: (next: T) => void;
@@ -509,7 +347,7 @@ export function SortMenu<T extends string>({
       {open && (
         <div className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
           <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)] border-b border-[var(--border)] mb-1">
-            Chọn tiêu chí &amp; trường dữ liệu
+            Chọn tiêu chí sắp xếp
           </div>
           {options.map((opt) => {
             const active = opt.key === value;
@@ -527,10 +365,8 @@ export function SortMenu<T extends string>({
                     : "hover:bg-[var(--background)] text-[var(--text)]"
                 }`}
               >
-                <span>{opt.label}</span>
-                <span className="text-[10px] font-mono text-[var(--muted)] shrink-0">
-                  {opt.fieldLabel}
-                </span>
+                <span>{opt.label.replace(/\s*\([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\)/g, "")}</span>
+                
               </button>
             );
           })}
@@ -570,7 +406,7 @@ export function SortableTh({
       <button
         type="button"
         onClick={() => onSort(next)}
-        title={fieldHint ? `Sắp xếp theo ${fieldHint}` : undefined}
+        title={`Sắp xếp theo ${label}`}
         className="inline-flex items-center gap-1 hover:text-[var(--primary)] transition-colors"
       >
         <span>{label}</span>
@@ -682,10 +518,10 @@ export function FilterBar({
 
   return (
     <div ref={wrapRef} className="space-y-2.5 mb-6">
-      <div className="card !p-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+      <div className="card !p-3 grid grid-cols-1 gap-2.5">
+        <div className="flex flex-wrap items-start gap-2 min-w-0">
           {onSearchChange !== undefined && (
-            <div className="relative flex-1 min-w-[210px] max-w-[340px]">
+            <div className="relative flex-1 min-w-0 sm:min-w-[210px] max-w-[340px]">
               <svg
                 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
                 width="14"
@@ -763,7 +599,7 @@ export function FilterBar({
           {filters}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-start justify-start gap-2 min-w-0 border-t border-[var(--border)] pt-2 empty:hidden">
           {sortMenu}
 
           {columns && columns.length > 0 && (
@@ -785,12 +621,12 @@ export function FilterBar({
                   <rect x="3" y="3" width="7" height="18" rx="1" />
                   <rect x="14" y="3" width="7" height="18" rx="1" />
                 </svg>
-                <span>Cột</span>
+                <span>Hiển thị</span>
               </button>
               {colsOpen && (
                 <div className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl space-y-1">
                   <div className="text-[11px] font-semibold text-[var(--muted)] pb-1 border-b border-[var(--border)]">
-                    Hiển thị cột
+                    Hiển thị
                   </div>
                   {columns.map((c) => (
                     <label
@@ -803,7 +639,7 @@ export function FilterBar({
                         onChange={c.onToggle}
                         className="accent-emerald-600"
                       />
-                      <span className="text-[var(--text)]">{c.label}</span>
+                      <span className="text-[var(--text)]">{c.label.replace(/\s*\([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\)/g, "")}</span>
                     </label>
                   ))}
                 </div>
@@ -823,7 +659,7 @@ export function FilterBar({
           )}
 
           {rightActions}
-        </div>
+          </div>
       </div>
 
       {chips.length > 0 && (
@@ -1118,7 +954,8 @@ function defaultIconFromTone(tone: StatTone): KpiIconKind {
   return "box";
 }
 
-export function KpiStrip({ items }: { items: readonly KpiStripItem[] }) {
+export function KpiStrip({ items, hoverInfo = false }: { items: readonly KpiStripItem[]; hoverInfo?: boolean }) {
+  const Info = hoverInfo ? HoverInfo : InfoTip;
   const gridCols =
     items.length <= 3
       ? "grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6"
@@ -1153,28 +990,12 @@ export function KpiStrip({ items }: { items: readonly KpiStripItem[] }) {
         return (
           <div
             key={item.key}
-            role={item.onClick ? "button" : undefined}
-            tabIndex={item.onClick ? 0 : undefined}
-            onClick={item.onClick}
-            onKeyDown={
-              item.onClick
-                ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      item.onClick?.();
-                    }
-                  }
-                : undefined
-            }
-            style={
-              item.active
-                ? {
-                    borderColor: "var(--primary)",
-                    boxShadow: "0 0 0 1px var(--primary)",
-                  }
-                : undefined
-            }
-            className={`stat-card text-left ${item.onClick ? "cursor-pointer" : ""}`}
+            
+            
+            
+            
+            
+            className="stat-card text-left"
           >
             <div
               className={`stat-card-icon ${KPI_ICON_BG[tone]}`}
@@ -1192,7 +1013,7 @@ export function KpiStrip({ items }: { items: readonly KpiStripItem[] }) {
                     onKeyDown={(e) => e.stopPropagation()}
                     className="shrink-0"
                   >
-                    <InfoTip
+                    <Info
                       title={item.label}
                       summary={item.info.summary}
                       details={item.info.details}
@@ -1206,7 +1027,7 @@ export function KpiStrip({ items }: { items: readonly KpiStripItem[] }) {
               {subText && (
                 <div className={`stat-sub-label ${trendClass}`}>{subText}</div>
               )}
-            </div>
+            {/* MW-02-kpi-action */}{item.onClick && <button type="button" className="mt-1 text-xs text-[var(--primary)] underline" onClick={item.onClick}>Xem chi tiết</button>}</div>
           </div>
         );
       })}

@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -36,7 +37,7 @@ export default function UnitsPage() {
 
     return (
         <div>
-            <div className="page-header"><div><nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to="/dashboard">Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu &amp; nguyên liệu</Link><span className="sep">/</span><span className="current">Đơn vị</span></nav><h1 className="page-title">Đơn vị tính &amp; quy đổi</h1><p className="page-subtitle">Khai báo quy đổi theo đúng đại lượng; không quy đổi khối lượng sang thể tích hoặc đơn vị đếm.</p></div><span className="text-xs text-[var(--muted)]">Đơn vị cơ sở theo nguyên liệu</span></div>
+            <div className="page-header"><div><ManagementBreadcrumb /><h1 className="page-title">Đơn vị tính &amp; quy đổi</h1><p className="page-subtitle">Khai báo quy đổi theo đúng đại lượng; không quy đổi khối lượng sang thể tích hoặc đơn vị đếm.</p></div><span className="text-xs text-[var(--muted)]">Đơn vị cơ sở theo nguyên liệu</span></div>
             <section className="mb-6"><div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"><StatCard label="Đơn vị đã khai báo" value={String(data.units.length)} subLabel="Quy đổi chuẩn" tone="info" icon={<KpiIcon kind="ruler" />} /><StatCard label="Quy đổi hợp lệ" value={String(activeCount)} subLabel="Hệ số lớn hơn 0" tone="primary" icon={<KpiIcon kind="balance" />} /><StatCard label="Đang dùng" value={String(data.units.filter((item) => item.active).length)} subLabel="Theo đơn vị chuẩn" tone="success" icon={<KpiIcon kind="document-check" />} /><StatCard label="Cần kiểm tra" value={String(invalidCount)} subLabel="Chưa xác minh hệ số" tone="warning" icon={<KpiIcon kind="warning" />} /></div></section>
 
             <section className="card mb-6 border-l-4 border-[var(--info)]"><h2 className="text-sm font-bold mb-1">Quy tắc quy đổi</h2><p className="text-sm text-[var(--muted)]">Khối lượng quy đổi về g, thể tích về ml, đơn vị đếm quy đổi về đơn vị đếm chuẩn. Hệ số phải dương và không làm thay đổi tồn cũ khi cập nhật.</p></section>

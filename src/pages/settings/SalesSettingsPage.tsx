@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 
@@ -16,13 +17,7 @@ export default function SalesSettingsPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/settings/general">Cài đặt</Link>
-            <span className="sep">/</span>
-            <span className="current">Cài đặt bán hàng</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Cấu Hình Bán Hàng POS &amp; Kênh Online</h1>
           <p className="page-subtitle">
             Cấu hình quy trình bán hàng tại quầy, xử lý đơn trực tuyến và chính sách hội viên.

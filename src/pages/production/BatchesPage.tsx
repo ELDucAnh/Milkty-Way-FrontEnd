@@ -1,3 +1,6 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import AnchoredActionMenu from "../../components/common/AnchoredActionMenu";
+import CenteredPanel from "../../components/common/CenteredPanel";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -112,6 +115,7 @@ export default function BatchesPage() {
 
   const activeBranch = branchScope ?? ui.branch;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [actionAnchor, setActionAnchor] = useState<HTMLButtonElement | null>(null);
 
   // Drawers state
   const [createOpen, setCreateOpen] = useState(false);
@@ -946,13 +950,7 @@ export default function BatchesPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Sản xuất &amp; Công thức</span>
-            <span className="sep">/</span>
-            <span className="current">Mẻ chế biến &amp; Phân phối</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Mẻ chế biến &amp; Truy vết phân phối</h1>
           <p className="page-subtitle">
             Điều hành sản xuất bán thành phẩm F1, chia lô xuất về quầy chi nhánh và truy vết nguồn gốc 2 chiều.
@@ -997,8 +995,8 @@ export default function BatchesPage() {
             subLabel: `${kpiCounts.fullyDistributed} mẻ đã chia hết`,
             icon: "factory",
             tone: "primary",
-            active: ui.status === "all",
-            onClick: () => setUi((p) => ({ ...p, status: "all" })),
+            
+            
           },
           {
             key: "processing",
@@ -1008,12 +1006,8 @@ export default function BatchesPage() {
             icon: "clock",
             tone: kpiCounts.processing > 0 ? "warning" : "primary",
             valueTone: kpiCounts.processing > 0 ? "warning" : "default",
-            active: ui.status === "processing",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "processing" ? "all" : "processing",
-              })),
+            
+            
           },
           {
             key: "ready",
@@ -1023,12 +1017,8 @@ export default function BatchesPage() {
             icon: "truck",
             tone: "info",
             valueTone: kpiCounts.readyToDistribute > 0 ? "warning" : "default",
-            active: ui.status === "completed",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "completed" ? "all" : "completed",
-              })),
+            
+            
           },
           {
             key: "held",
@@ -1038,12 +1028,8 @@ export default function BatchesPage() {
             icon: "warning",
             tone: kpiCounts.held > 0 ? "danger" : "success",
             valueTone: kpiCounts.held > 0 ? "danger" : "default",
-            active: ui.status === "held",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "held" ? "all" : "held",
-              })),
+            
+            
           },
         ]}
       />
@@ -1323,20 +1309,13 @@ export default function BatchesPage() {
                             type="button"
                             aria-label={`Thêm thao tác cho ${batch.code}`}
                             className="btn btn-secondary btn-sm px-2"
-                            onClick={() =>
-                              setOpenMenuId((cur) =>
-                                cur === batch.id ? null : batch.id,
-                              )
-                            }
+                            aria-expanded={openMenuId === batch.id} onClick={e => {setActionAnchor(e.currentTarget);setOpenMenuId(cur => cur === batch.id ? null : batch.id);}}
                           >
                             ⋯
                           </button>
 
                           {openMenuId === batch.id && (
-                            <div
-                              className="absolute right-0 top-full mt-1 z-30 w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-lg py-1 text-left"
-                              onMouseLeave={() => setOpenMenuId(null)}
-                            >
+                            <AnchoredActionMenu anchor={actionAnchor} onClose={() => setOpenMenuId(null)}>
                               <button
                                 type="button"
                                 className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
@@ -1375,7 +1354,7 @@ export default function BatchesPage() {
                                     : "Tạm giữ mẻ"}
                                 </button>
                               )}
-                            </div>
+                            </AnchoredActionMenu>
                           )}
                         </div>
                       </td>
@@ -1389,7 +1368,7 @@ export default function BatchesPage() {
       </section>
 
       {/* SideDrawer 1: Create Batch */}
-      <SideDrawer
+      <CenteredPanel
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Tạo mẻ chế biến mới (F0 → F1)"
@@ -1534,7 +1513,7 @@ export default function BatchesPage() {
             ))}
           </div>
         </form>
-      </SideDrawer>
+      </CenteredPanel>
 
       {/* SideDrawer 2: Complete Batch */}
       <SideDrawer
@@ -1780,7 +1759,7 @@ export default function BatchesPage() {
       </SideDrawer>
 
       {/* SideDrawer 4: Bi-directional 4-step Traceability */}
-      <SideDrawer
+      <CenteredPanel
         isOpen={!!traceContext}
         onClose={() => setTraceBatch(null)}
         title={`Truy vết 2 chiều · ${traceContext?.batch.code ?? ""}`}
@@ -1991,7 +1970,7 @@ export default function BatchesPage() {
             })()}
           </div>
         )}
-      </SideDrawer>
+      </CenteredPanel>
     </div>
   );
 }

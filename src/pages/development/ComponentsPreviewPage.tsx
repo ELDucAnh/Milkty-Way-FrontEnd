@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -106,13 +107,7 @@ export default function ComponentsPreviewPage() {
         <>
             <div className="page-header">
         <div>
-            <nav className="breadcrumb" aria-label="Đường dẫn trang">
-    <Link to="/dashboard">Trang chủ</Link>
-    <span className="sep" aria-hidden="true">/</span>
-        <span className="current" aria-current="page">
-        Kiểm tra component
-    </span>
-    </nav>
+            <ManagementBreadcrumb />
 
     <h1 className="page-title">Kiểm tra component dùng chung</h1>
     <p className="page-subtitle">

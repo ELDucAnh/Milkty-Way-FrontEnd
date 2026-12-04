@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState, Fragment } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -142,13 +143,7 @@ export default function RolesPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/users">Người dùng</Link>
-            <span className="sep">/</span>
-            <span className="current">Vai trò &amp; Quyền hạn</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Ma Trận Phân Quyền 4 Vai Trò Nghiệp Vụ</h1>
           <p className="page-subtitle">
             Thiết lập ma trận phân quyền và phạm vi truy cập dữ liệu theo vai trò nghiệp vụ.

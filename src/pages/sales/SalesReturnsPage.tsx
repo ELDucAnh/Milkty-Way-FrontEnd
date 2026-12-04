@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import {
     can,
     canAtBranch,
@@ -169,13 +170,7 @@ export default function SalesReturnsPage() {
         <>
             <div className="page-header">
                 <div>
-                    <div className="breadcrumb">
-                        <Link to={homePath()}>Tổng quan</Link>
-                        <span className="sep">/</span>
-                        <Link to="/sales">Đơn hàng</Link>
-                        <span className="sep">/</span>
-                        <span className="current">Khiếu nại và hoàn tiền</span>
-                    </div>
+                    <ManagementBreadcrumb />
                     <h1 className="page-title">Khiếu nại và hoàn tiền</h1>
                     <p className="page-subtitle">Theo dõi đổi món, hủy trước pha, bù mã ưu đãi và hoàn tiền toàn chuỗi.</p>
                 </div>

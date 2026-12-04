@@ -115,17 +115,7 @@ const INITIAL_NOTIFICATIONS: NotificationItemData[] = [
     unread: false,
     tone: "primary",
   },
-  {
-    id: "notif-9",
-    path: "/inventory/stock-adjustment",
-    branch: "CN05",
-    title: "Phiếu Kiểm Kê Chờ Duyệt Điều Chỉnh",
-    message: "KK-261105-05 (Trân châu CN05) lệch 100g, chờ quản lý duyệt điều chỉnh tồn kho.",
-    time: "30 phút trước",
-    category: "inventory",
-    unread: true,
-    tone: "warning",
-  },
+  
   {
     id: "notif-10",
     path: "/sales/returns",

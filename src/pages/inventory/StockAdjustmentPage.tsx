@@ -31,8 +31,10 @@ const REASONS = [
 
 export default function StockAdjustmentPage() {
   const [data, setData] = useDemoState();
+  // MW-014a: branch scope applies to the form as well as the report.
+  const branchScope = scopedBranch();
   const [position, setPosition] = useState<CountPosition>("counter");
-  const [storeId, setStoreId] = useState("CN01");
+  const [storeId, setStoreId] = useState(branchScope ?? "CN01");
   const [date, setDate] = useState(getTodayISO());
   const [shift, setShift] = useState("Ca tối");
   const [lotId, setLotId] = useState("lot-counter-cn01-tea");
@@ -53,7 +55,6 @@ export default function StockAdjustmentPage() {
   );
   const selectedLot =
     eligibleLots.find((lot) => lot.id === lotId) ?? eligibleLots[0];
-  const branchScope = scopedBranch();
   const inScope = (record: InventoryCount) =>
     !branchScope || (record.position === "counter" && record.locationId === branchScope);
   const counts = useMemo(
@@ -80,6 +81,8 @@ export default function StockAdjustmentPage() {
   );
 
   function changePosition(next: CountPosition) {
+    if (branchScope && next !== "counter") return;
+    setCounted("");
     setPosition(next);
     const nextLocation =
       next === "central" ? "central" : next === "kitchen" ? "kitchen" : storeId;
@@ -91,6 +94,7 @@ export default function StockAdjustmentPage() {
   }
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (!can("stock.count") || !counted.trim() || (branchScope && (position !== "counter" || storeId !== branchScope))) return;
     const actual = Number(counted);
     if (
       !selectedLot ||
@@ -283,6 +287,7 @@ export default function StockAdjustmentPage() {
               id="count-position"
               className="form-input form-select"
               value={position}
+              disabled={!!branchScope}
               onChange={(event) =>
                 changePosition(event.target.value as CountPosition)
               }
@@ -301,7 +306,9 @@ export default function StockAdjustmentPage() {
                 id="count-store"
                 className="form-input form-select"
                 value={storeId}
+                disabled={!!branchScope}
                 onChange={(event) => {
+                  setCounted("");
                   setStoreId(event.target.value);
                   setLotId(
                     data.lots.find(
@@ -329,7 +336,7 @@ export default function StockAdjustmentPage() {
               type="date"
               className="form-input"
               value={date}
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) => { setCounted(""); setDate(event.target.value); }}
               required
             />
           </div>
@@ -342,7 +349,7 @@ export default function StockAdjustmentPage() {
                 id="count-shift"
                 className="form-input form-select"
                 value={shift}
-                onChange={(event) => setShift(event.target.value)}
+                onChange={(event) => { setCounted(""); setShift(event.target.value); }}
               >
                 <option>Ca sáng</option>
                 <option>Ca chiều</option>
@@ -358,7 +365,7 @@ export default function StockAdjustmentPage() {
               id="count-lot"
               className="form-input form-select"
               value={selectedLot?.id ?? ""}
-              onChange={(event) => setLotId(event.target.value)}
+              onChange={(event) => { setCounted(""); setLotId(event.target.value); }}
               required
             >
               {eligibleLots.map((lot) => (
@@ -432,7 +439,7 @@ export default function StockAdjustmentPage() {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={!selectedLot}
+            disabled={!selectedLot || !counted.trim() || !Number.isFinite(Number(counted)) || Number(counted) < 0}
           >
             Gửi số đếm &amp; tính chênh lệch
           </button>

@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -416,13 +417,7 @@ export default function AddProductPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/inventory/products">Menu đồ uống</Link>
-            <span className="sep">/</span>
-            <span className="current">Khai báo món</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Khai báo món &amp; công thức</h1>
           <p className="page-subtitle">
             Tạo món, khai báo size, giá chuẩn và định lượng nguyên liệu theo

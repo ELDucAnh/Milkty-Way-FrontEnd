@@ -24,7 +24,7 @@ import ProductDetailsPage from "../pages/inventory/ProductDetailsPage";
 import CategoriesPage from "../pages/inventory/CategoriesPage";
 import BranchesPage from "../pages/inventory/BranchesPage";
 import UnitsPage from "../pages/inventory/UnitsPage";
-import StockAdjustmentPage from "../pages/inventory/StockAdjustmentPage";
+
 
 // Production
 import RecipesPage from "../pages/production/RecipesPage";
@@ -70,7 +70,7 @@ import SupplierReportPage from "../pages/reports/SupplierReportPage";
 
 // Auth & Profile (Người 3)
 import LoginPage from "../pages/auth/LoginPage";
-import RegisterPage from "../pages/auth/RegisterPage";
+
 import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "../pages/auth/ResetPasswordPage";
 import ProfilePage from "../pages/auth/ProfilePage";
@@ -114,8 +114,8 @@ export default function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/pages/login" element={<Navigate to="/login" replace />} />
         <Route path="/logout" element={<LogoutRoute />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/pages/register" element={<Navigate to="/register" replace />} />
+        <Route path="/register" element={<Navigate to={role ? homePath(role) : "/login"} replace />} />
+        <Route path="/pages/register" element={<Navigate to={role ? homePath(role) : "/login"} replace />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/pages/forgot-password" element={<Navigate to="/forgot-password" replace />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -149,7 +149,7 @@ export default function AppRoutes() {
         <Route path="/inventory/branches" element={<BranchesPage />} />
         <Route path="/inventory/categories" element={<CategoriesPage />} />
         <Route path="/inventory/ingredients" element={<IngredientsPage />} />
-        <Route path="/inventory/stock-adjustment" element={<StockAdjustmentPage />} />
+        <Route path="/inventory/stock-adjustment" element={<Navigate to={canVisit("/inventory/products", role) ? "/inventory/products" : homePath(role)} replace />} />
         <Route path="/inventory/units" element={<UnitsPage />} />
 
         {/* Sản Xuất & Công Thức */}
