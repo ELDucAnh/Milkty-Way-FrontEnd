@@ -1,11 +1,6 @@
-import { useState }from "react";
-import type { SalesOrderItem } from "../shared/sales-orders-store";
-import {
-  buildPreparationRecipe,
-  getPreparationCup,
-  type KdsOrder,
-  type PreparationGroup,
-} from "../shared/sales-preparation";
+import { useCallback, useState } from "react";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
+import { getPreparationRequirements, preparationRequirementsBody, type KdsOrder, type PreparationGroup } from "./preparation-api";
 
 export interface PreparationSelection {
   orderId: string;
@@ -14,19 +9,16 @@ export interface PreparationSelection {
   cupLabel?: string;
 }
 
-function formatAmount(value: number): string {
-  return value.toLocaleString("vi-VN", {
-    maximumFractionDigits: 2,
+function formatAmount(value: string): string {
+  return Number(value).toLocaleString("vi-VN", {
+    maximumFractionDigits: 3,
   });
 }
 
-function PreparationOptions({ item }: { item: SalesOrderItem }) {
+function PreparationOptions({ item }: { item: PreparationGroup["item"] }) {
   return (
     <div className="text-xs text-[var(--muted)]">
-      Size {item.size} · Đường {item.sugar} · {item.ice}
-      {item.toppings.length > 0 && (
-        <div>Topping: {item.toppings.join(", ")}</div>
-      )}
+      Size {item.sizeCode}{item.optionSummary && ` · ${item.optionSummary}`}
       {item.note && (
         <div className="mt-1 whitespace-pre-wrap text-[var(--text)]">
           <strong className="text-[var(--danger)]">Ghi chú:</strong> {item.note}
@@ -60,13 +52,18 @@ function PreparationCupList({
 
       <div className="kds-cup-grid">{Array.from({ length: count }, (_, offset) => {
         const index = start + offset;
-        const cup = getPreparationCup(group, index);
-        if (!cup) return null;
-        const cupLabel = `Ly ${index + 1}/${group.quantity} · Dòng ${cup.sourceIndex + 1} · Ly ${cup.cupNumber} của dòng`;
-        return <button key={`${cup.sourceIndex}-${cup.cupNumber}`} type="button" className="btn btn-secondary kds-cup-card" onClick={() => onSelect({orderId, groupKey:group.key, quantity:1, cupLabel})}>
+        let remaining = index;
+        const source = group.sources.find(line => {
+          if (remaining < line.quantity) return true;
+          remaining -= line.quantity;
+          return false;
+        });
+        if (!source) return null;
+        const cupLabel = `Ly ${index + 1}/${group.quantity} · Dòng ${source.index + 1} · Ly ${remaining + 1} của dòng`;
+        return <button key={index} type="button" className="btn btn-secondary kds-cup-card" onClick={() => onSelect({ orderId, groupKey: group.key, quantity: 1, cupLabel })}>
           <strong>Ly {index + 1}/{group.quantity}</strong>
-          <small>Dòng {cup.sourceIndex + 1} · Ly {cup.cupNumber} của dòng</small>
-          <small>{cup.item.size} · {cup.item.sugar} đường · {cup.item.ice}</small>
+          <small>Dòng {source.index + 1} · Ly {remaining + 1} của dòng</small>
+          <small>{group.item.sizeCode}{group.item.optionSummary && ` · ${group.item.optionSummary}`}</small>
           <small>Công thức 1 ly</small>
         </button>;
       })}</div>
@@ -116,9 +113,9 @@ export function PreparationGroupedItems({
 
     return (
         <div className="min-w-0 space-y-3">
-            {order.orderNote && (
+            {order.note && (
                 <div className="whitespace-pre-wrap text-xs text-[var(--text)]">
-                    <strong className="text-[var(--danger)]">Ghi chú toàn đơn:</strong> {order.orderNote}
+                    <strong className="text-[var(--danger)]">Ghi chú toàn đơn:</strong> {order.note}
                 </div>
             )}
 
@@ -152,7 +149,7 @@ export function PreparationGroupedItems({
                             <div className="min-w-0 flex-1 space-y-1">
                                 <div className="break-words text-sm font-semibold">
                                     {!compact && `${group.quantity} × `}
-                                    {group.item.name}
+                                    {group.item.productName}
 
                                     {!compact && (
                                         <span className="ml-2 text-xs font-normal text-[var(--muted)]">
@@ -166,26 +163,19 @@ export function PreparationGroupedItems({
 
                                 {!compact && (
                                     <div className="text-xs text-[var(--muted)]">
-                                        SKU: {group.sku ?? "Chưa có mapping"}
-                                        {" · "}
                                         {group.sources.length} dòng gốc
                                     </div>
                                 )}
 
                                 <PreparationOptions item={group.item} />
 
-                                {group.mappingError && (
-                                    <p className="text-xs text-amber-700">
-                                        {group.mappingError}
-                                    </p>
-                                )}
                             </div>
 
                             <button
                                 type="button"
                                 className="btn btn-secondary btn-sm shrink-0"
-                                aria-label={`Công thức ${group.item.name}`}
-                                title={`Công thức ${group.item.name}`}
+                                aria-label={`Công thức ${group.item.productName}`}
+                                title={`Công thức ${group.item.productName}`}
                                 onClick={() =>
                                     onSelect({
                                         orderId: order.id,
@@ -235,184 +225,73 @@ export function PreparationGroupedItems({
     );
 }
 
-export default function PreparationRecipePanel({
-    order,
-    group,
-    selection,
-    onQuantityChange,
-    onClose,
-    embedded = false,
-}: {
-    order: KdsOrder | null;
-    group: PreparationGroup | null;
-    selection: PreparationSelection | null;
-    onQuantityChange: (quantity: number) => void;
-    onClose: () => void;
-    embedded?: boolean;
+export default function PreparationRecipePanel({ order, group, selection }: {
+    order: KdsOrder;
+    group: PreparationGroup;
+    selection: PreparationSelection;
 }) {
+    const body = preparationRequirementsBody(order.branchId, group.item, selection.quantity);
+    const load = useCallback(() => getPreparationRequirements(body), [body]);
+    const { data: recipe, error, loading, reload } = useInventoryQuery(load);
+    const warnings = [...new Set(recipe?.lines.flatMap(line => line.errors.map(item => item.message)))];
+    const steps = recipe?.lines[0]?.steps ?? [];
+    const sku = recipe?.lines[0]?.sku;
 
-  if (!order || !group || !selection) {
     return (
-      <aside
-        className="card min-w-0 self-start xl:sticky xl:top-4"
-        aria-label="Công thức pha chế"
-      >
-        <h2 className="card-title">Công thức pha chế</h2>
-        <p className="mt-2 text-sm text-[var(--muted)]">
-          Chọn Công thức tại một nhóm món hoặc từng ly trong hàng đợi.
-        </p>
-      </aside>
+        <aside className="min-w-0 space-y-4" aria-labelledby="kds-recipe-title">
+            <div>
+                <h2 id="kds-recipe-title" className="card-title">Công thức pha chế</h2>
+                <p className="text-xs text-[var(--muted)]">{order.code} · {order.branchCode}{sku && ` · ${sku}`}</p>
+            </div>
+            <div>
+                <h3 className="font-semibold">{group.item.productName}</h3>
+                <PreparationOptions item={group.item} />
+                {selection.cupLabel && <p className="mt-1 text-xs text-[var(--muted)]">{selection.cupLabel}</p>}
+                {order.note && <p className="mt-2 whitespace-pre-wrap text-sm">
+                    <strong className="text-[var(--danger)]">Ghi chú toàn đơn:</strong> {order.note}
+                </p>}
+            </div>
+            <InventoryError message={error} retry={reload} />
+            {loading && <p role="status">Đang tải định lượng…</p>}
+            {warnings.length > 0 && (
+                <div role="status" className="rounded bg-amber-50 p-3 text-sm text-amber-800">
+                    <strong>Chưa đủ dữ liệu công thức</strong>
+                    <ul className="mt-1 list-disc space-y-1 pl-5">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+                </div>
+            )}
+            {recipe && recipe.totals.length > 0 && (
+                <div className="overflow-x-auto">
+                    <table className="data-table kds-recipe-table">
+                        <caption className="pb-2 text-left font-semibold">Định mức nguyên liệu</caption>
+                        <thead><tr className="border-b border-[var(--border)]">
+                            <th scope="col" className="py-2 pr-2">Nguyên liệu</th>
+                            <th scope="col" className="py-2 pr-2">Loại</th>
+                            <th scope="col" className="py-2 pr-2 text-right">Chuẩn M/ly</th>
+                            <th scope="col" className="py-2 text-right">Cần đong {selection.quantity} ly</th>
+                        </tr></thead>
+                        <tbody>{recipe.totals.map(row => (
+                            <tr key={row.inventoryItemId} className="border-b border-[var(--border)]">
+                                <td className="py-2 pr-2">{row.name}</td>
+                                <td className="py-2 pr-2">—</td>
+                                <td className="whitespace-nowrap py-2 pr-2 text-right">—</td>
+                                <td className="whitespace-nowrap py-2 text-right font-semibold text-emerald-700">
+                                    {formatAmount(row.quantity)} {row.unitCode}
+                                </td>
+                            </tr>
+                        ))}</tbody>
+                    </table>
+                </div>
+            )}
+            {steps.length > 0 && (
+                <section aria-labelledby="kds-preparation-steps">
+                    <h3 id="kds-preparation-steps" className="font-semibold">Các bước pha</h3>
+                    <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm">
+                        {steps.map((step, index) => <li key={index}>{step}</li>)}
+                    </ol>
+                </section>
+            )}
+            {recipe && !warnings.length && !recipe.totals.length && !steps.length &&
+                <p className="text-sm text-[var(--muted)]">Món này chưa có định lượng hoặc bước pha từ BE.</p>}
+        </aside>
     );
-  }
-
-  const recipe = buildPreparationRecipe(group.item, selection.quantity);
-
-  return (
-    <aside
-      className={embedded ? "min-w-0 space-y-4" : "card min-w-0 self-start space-y-4 xl:sticky xl:top-4"}
-      aria-labelledby="kds-recipe-title"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="kds-recipe-title" className="card-title">
-            Công thức pha chế
-          </h2>
-          <p className="text-xs text-[var(--muted)]">
-            {order.id} · {order.branchId} · {group.sku ?? "Thiếu SKU"}
-          </p>
-        </div>
-        {!embedded && <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={onClose}
-        >
-          Đóng
-        </button>}
-      </div>
-
-      <div>
-        <h3 className="font-semibold">{group.item.name}</h3>
-        <PreparationOptions item={group.item} />
-        {selection.cupLabel && (
-          <p className="mt-1 text-xs text-[var(--muted)]">
-            {selection.cupLabel}
-          </p>
-        )}
-        {order.orderNote && (
-          <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--text)]">
-            <strong className="text-[var(--danger)]">Ghi chú toàn đơn:</strong> {order.orderNote}
-          </p>
-        )}
-      </div>
-
-      <details className="kds-recipe-rules text-xs text-[var(--muted)]"><summary className="cursor-pointer">Quy tắc định lượng demo</summary>
-        <strong>Công thức mô phỏng.</strong> Dùng cho bản demo, chưa phải
-        định mức được duyệt để pha chế thực tế.
-        <div className="mt-1">
-          Chuẩn M, đường 100%, đá bình thường. Size L ×1,25; đường theo %;
-          không đá ×0, ít đá ×0,5, vừa/bình thường ×1.
-        </div>
-        <div className="mt-1">
-          Topping là định mức mock cho một phần/ly, không tăng theo size.
-          Hãy đọc thêm ghi chú riêng của khách trước khi pha.
-        </div>
-      </details>
-
-      {!embedded && <div>
-        <label className="form-label" htmlFor="kds-recipe-quantity">
-          Số ly cần đong — tối đa {group.quantity}
-        </label>
-        <input
-          id="kds-recipe-quantity"
-          className="form-input"
-          type="number"
-          min={1}
-          max={group.quantity}
-          step={1}
-          value={selection.quantity}
-          onChange={event => {
-            const quantity = Number(event.target.value);
-            if (
-              Number.isSafeInteger(quantity) &&
-              quantity >= 1 &&
-              quantity <= group.quantity
-            ) {
-              onQuantityChange(quantity);
-            }
-          }}
-        />
-        <p className="mt-1 text-xs text-[var(--muted)]">
-          Thay đổi số ly để xem lượng nguyên liệu tương ứng.
-        </p>
-      </div>}
-
-      {recipe.errors.length > 0 && (
-        <div role="status" className="rounded bg-amber-50 p-3 text-sm text-amber-800">
-          <strong>Chưa đủ dữ liệu công thức</strong>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {recipe.errors.map((error, index) => (
-              <li key={`${index}-${error}`}>{error}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {recipe.rows.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="data-table kds-recipe-table">
-            <caption className="pb-2 text-left font-semibold">
-              Định mức nguyên liệu F0/F1
-            </caption>
-            <thead>
-              <tr className="border-b border-[var(--border)]">
-                <th className="py-2 pr-2">Nguyên liệu</th>
-                <th className="py-2 pr-2">Loại</th>
-                <th className="py-2 pr-2 text-right">Chuẩn M/ly</th>
-                <th className="py-2 text-right">
-                  Cần đong {selection.quantity} ly
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {recipe.rows.map((row, index) => (
-                <tr
-                  key={`${row.source}-${index}`}
-                  className="border-b border-[var(--border)]"
-                >
-                  <td className="py-2 pr-2">
-                    {row.name}
-                    {row.source === "topping" && (
-                      <span className="block text-[var(--muted)]">
-                        Topping mock
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 pr-2">{row.tier}</td>
-                  <td className="whitespace-nowrap py-2 pr-2 text-right">
-                    {formatAmount(row.baseAmount)} {row.unit}
-                  </td>
-                  <td className="whitespace-nowrap py-2 text-right font-semibold text-emerald-700">
-                    {formatAmount(row.previewAmount)} {row.unit}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {recipe.steps.length > 0 && (
-        <section aria-labelledby="kds-preparation-steps">
-          <h3 id="kds-preparation-steps" className="font-semibold">
-            Các bước pha
-          </h3>
-          <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm">
-            {recipe.steps.map((step, index) => (
-              <li key={`${index}-${step}`}>{step}</li>
-            ))}
-          </ol>
-        </section>
-      )}
-    </aside>
-  );
 }

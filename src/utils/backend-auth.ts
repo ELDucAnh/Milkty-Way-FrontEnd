@@ -78,6 +78,7 @@ function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
 let credentials: Credentials | null = null;
 let staff: BackendStaff | null = null;
 let activeBranchId: string | null = null;
+let activeTerminalId: string | null = null;
 let status: SessionStatus = "loading";
 let restoring: Promise<void> | undefined;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -86,6 +87,7 @@ if (typeof window !== "undefined") setBackendSession(null);
 
 export const getBackendStaff = () => staff;
 export const getBackendBranchId = () => activeBranchId;
+export const getBackendTerminalId = () => activeTerminalId;
 export const getSessionStatus = () => status;
 
 export async function staffRequest<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
@@ -121,12 +123,13 @@ function clearSession(nextStatus: SessionStatus) {
   credentials = null;
   staff = null;
   activeBranchId = null;
+  activeTerminalId = null;
   status = nextStatus;
   setBackendSession(null);
 }
 
 async function readAssignment(profile: BackendStaff, accessToken: string) {
-  const unassigned = { branchId: null, branchCode: null, counterCode: null };
+  const unassigned = { branchId: null, branchCode: null, counterCode: null, terminalId: null };
   const assignedBranches = new Set(profile.scopes.flatMap(
     (scope) => scope.kind === "BRANCH" ? scope.branchIds : [],
   ));
@@ -157,7 +160,7 @@ async function readAssignment(profile: BackendStaff, accessToken: string) {
         }).then((terminals) => terminals.find((terminal) => terminal.id === assignment.terminalId))
           .catch(() => undefined)
       : undefined;
-    return { branchId: branch.id, branchCode: branch.code, counterCode: counter?.code ?? null };
+    return { branchId: branch.id, branchCode: branch.code, counterCode: counter?.code ?? null, terminalId: counter?.id ?? null };
   } catch {
     return unassigned;
   }
@@ -170,10 +173,11 @@ async function loadSession(next: Credentials): Promise<void> {
     throw new ApiError(401);
   }
   const role = roles[profile.role];
-  const { branchId, branchCode, counterCode } = await readAssignment(profile, next.accessToken);
+  const { branchId, branchCode, counterCode, terminalId } = await readAssignment(profile, next.accessToken);
   credentials = next;
   staff = profile;
   activeBranchId = branchId;
+  activeTerminalId = terminalId;
   status = "ready";
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => { void restoreSession(true); }, Math.max(1, next.expiresIn - 30) * 1000);

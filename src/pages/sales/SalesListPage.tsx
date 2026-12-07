@@ -1,197 +1,148 @@
-import { RETURNS_CHANGED } from "../shared/sales-returns-store";
-import { can, currentStaff, isCashier, scopedBranch } from "../../utils/auth";
-import { useToast } from "../../components/common/useToast";
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import Badge from "../../components/common/Badge";
-import DataTable from "../../components/common/DataTable";
-import type { DataTableColumn } from "../../components/common/DataTable";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import Badge, { type BadgeVariant } from "../../components/common/Badge";
+import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
 import StatCard from "../../components/common/StatCard";
-import {
-    SalesPageHeader,
-    branches,
-    channelLabels,
-    channelVariants,
-    shiftLabels,
-    paymentStatuses,
-    preparationStatuses,
-    deliveryStatuses,
-    formatCurrency,
-    formatDateTime
-} from "./sales-support";
-import { loadOrders } from "../shared/sales-orders-store";
-import type { SalesOrder } from "../shared/sales-orders-store";
+import { can, currentStaff, isCashier } from "../../utils/auth";
+import { listBranches, listManagedBranches } from "../inventory/inventory-api";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
+import KpiIcon from "../shared/KpiIcon";
+import { canOperate, inBranchScope } from "../shared/operations-api";
+import { getOrderCounts, listOrders, orderBillPath, orderChannels, orderPaymentStatuses, orderReadError, orderStatuses, type OrderSummary } from "./order-api";
+import SalesOrderDetails from "./SalesOrderDetails";
+import SalesCancelRequests from "./SalesCancelRequests";
+import { SalesPageHeader, deliveryStatuses, formatCurrency, formatDateTime, preparationStatuses } from "./sales-support";
+
+const pageSize = 10;
+const emptyFilters = { q: "", branchId: "", channel: "", paymentStatus: "", from: "", to: "" };
+type Filters = typeof emptyFilters;
+const loadBranches = () => canOperate("branches.manage") ? listManagedBranches() : listBranches();
+const channelVariants = { COUNTER: "gray", TAKEAWAY: "info", ONLINE: "purple" } as const;
+const paymentVariants: Record<OrderSummary["paymentStatus"], BadgeVariant> = {
+    UNPAID: "warning", PAID: "success", VOIDED: "gray", PARTIALLY_REFUNDED: "warning", REFUNDED: "info",
+};
+
+function FilterSelect({ name, label, value = "", options = [], onChange, disabled, unavailable }: {
+    name: string; label: string; value?: string; options?: Array<[string, string]>;
+    onChange?: (value: string) => void; disabled?: boolean; unavailable?: boolean;
+}) {
+    return (
+        <div className="min-w-0">
+            <label className="form-label" htmlFor={`sale-${name}`}>{label}</label>
+            <select id={`sale-${name}`} className="form-input form-select w-full h-11" value={value}
+                onChange={onChange && (event => onChange(event.target.value))} disabled={disabled || unavailable}>
+                <option value="">{unavailable ? "Chưa hỗ trợ lọc" : "Tất cả"}</option>
+                {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            </select>
+        </div>
+    );
+}
 
 export default function SalesListPage() {
-    const toast = useToast();
     const navigate = useNavigate();
-    const [allOrders, setAllOrders] = useState<SalesOrder[]>([]);
-    const [ordersLoadError, setOrdersLoadError] = useState("");
+    const [params, setParams] = useSearchParams();
+    const orderId = params.get("orderId");
+    const canReviewCancellation = canOperate("orders.cancel");
+    const cancelRequestsOpen = canReviewCancellation && params.get("cancelRequests") === "1";
+    const [filters, setFilters] = useState<Filters>(emptyFilters);
+    const [applied, setApplied] = useState<Filters>(emptyFilters);
+    const [page, setPage] = useState(1);
+    const [cancelRequestsPage, setCancelRequestsPage] = useState(1);
+    const branchQuery = useInventoryQuery(loadBranches);
+    const branches = branchQuery.data?.filter(branch => inBranchScope(branch.id)) ?? [];
+    const loadOrders = useCallback(() => listOrders(page, applied, pageSize), [page, applied]);
+    const loadCounts = useCallback(() => getOrderCounts(applied.branchId), [applied.branchId]);
+    const orders = useInventoryQuery(loadOrders, orderReadError);
+    const { reload: reloadCounts, ...counts } = useInventoryQuery(loadCounts, orderReadError, true);
+    const total = orders.data?.meta?.total ?? orders.data?.data.length ?? 0;
+    const lastPage = Math.max(1, Math.ceil(total / pageSize));
 
     useEffect(() => {
-        function refreshOrders() {
-            try {
-                setAllOrders(loadOrders());
-                setOrdersLoadError("");
-            } catch (error) {
-                setOrdersLoadError(
-                    error instanceof Error ? error.message : "Không đọc được đơn hàng.",
-                );
-            }
-        }
+        if (orders.data && page > lastPage) setPage(lastPage);
+    }, [orders.data, page, lastPage]);
 
-        refreshOrders();
-        window.addEventListener("focus", refreshOrders);
-        window.addEventListener("storage", refreshOrders);
-        window.addEventListener(RETURNS_CHANGED, refreshOrders);
+    useEffect(() => {
+        const timer = window.setInterval(() => { if (!document.hidden) reloadCounts(); }, 15_000);
+        return () => window.clearInterval(timer);
+    }, [reloadCounts]);
 
-        return () => {
-            window.removeEventListener("focus", refreshOrders);
-            window.removeEventListener("storage", refreshOrders);
-            window.removeEventListener(RETURNS_CHANGED, refreshOrders);
-        };
-    }, []);
-    const [appliedQuery, setAppliedQuery] = useState("");
-    const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
-    const [query, setQuery] = useState("");
-    const [filters, setFilters] = useState<Record<string, string>>({});
+    function changeFilter(name: keyof Filters, value: string) {
+        setFilters(current => ({ ...current, [name]: value }));
+    }
+
+    function applyFilters(next: Filters) {
+        setApplied(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+        setPage(1);
+        if (applied.branchId !== next.branchId) setCancelRequestsPage(1);
+    }
+
+    function detailLink(code: string) {
+        const next = new URLSearchParams(params);
+        next.set("orderId", code);
+        return `?${next}`;
+    }
+
+    function toggleCancelRequests(open: boolean) {
+        const next = new URLSearchParams(params);
+        if (open) next.set("cancelRequests", "1");
+        else next.delete("cancelRequests");
+        setParams(next, { replace: !open });
+    }
 
     const groups = [
-        { key: "branchId", label: "Chi nhánh", options: branches.filter(b => !scopedBranch() || b.id === scopedBranch()).map(b => [b.id, b.name]) },
-        { key: "shift", label: "Ca làm việc", options: Object.entries(shiftLabels) },
-        { key: "channel", label: "Kênh bán", options: Object.entries(channelLabels) },
-        ...[
-            { key: "preparation", label: "Pha chế", values: preparationStatuses },
-            { key: "payment", label: "Thanh toán", values: paymentStatuses },
-            { key: "delivery", label: "Giao nhận", values: deliveryStatuses }
-        ].map(g => ({
-            key: g.key,
-            label: g.label,
-            options: Object.entries(g.values).map(([key, value]) => [key, value.label])
-        })),
+        { name: "branchId", label: "Chi nhánh", options: branches.map(branch => [branch.id, `${branch.code} · ${branch.name}`] as [string, string]) },
+        { name: "shift", label: "Ca làm việc", unavailable: true },
+        { name: "channel", label: "Kênh bán", options: Object.entries(orderChannels) },
+        { name: "preparation", label: "Pha chế", unavailable: true },
+        { name: "paymentStatus", label: "Thanh toán", options: Object.entries(orderPaymentStatuses) },
+        { name: "delivery", label: "Giao nhận", unavailable: true },
+    ] as const;
+
+    const columns: DataTableColumn<OrderSummary>[] = [
+        {
+            id: "code", header: "Mã đơn", className: "whitespace-nowrap",
+            render: row => <div>
+                <span className="font-mono font-bold text-[var(--primary)]">{row.code}</span>
+                <div className="text-xs text-[var(--muted)]">{orderStatuses[row.status]}</div>
+            </div>,
+        },
+        { id: "branch", header: "Chi nhánh", render: row => row.branch.code },
+        {
+            id: "customer", header: "Khách hàng",
+            render: row => <div>
+                <div className="font-semibold text-sm">{row.customerName || row.recipientName || "Khách vãng lai"}</div>
+                {row.customerPhone && <div className="text-xs text-[var(--muted)]">{row.customerPhone}</div>}
+            </div>,
+        },
+        { id: "channel", header: "Kênh bán", render: row => <Badge variant={channelVariants[row.channel]}>{orderChannels[row.channel]}</Badge> },
+        { id: "time", header: "Thời gian", render: row => formatDateTime(row.createdAt) },
+        { id: "total", header: "Tổng tiền", className: "whitespace-nowrap", render: row => <strong>{formatCurrency(row.totalVnd)}</strong> },
+        {
+            id: "payment", header: "Thanh toán",
+            render: row => <Badge variant={paymentVariants[row.paymentStatus]}>{orderPaymentStatuses[row.paymentStatus]}</Badge>,
+        },
+        {
+            id: "preparation", header: "Pha chế", render: row => {
+                const status = row.preparation ? preparationStatuses[row.preparation.toLowerCase() as Lowercase<NonNullable<OrderSummary["preparation"]>>] : undefined;
+                return status ? <Badge variant={status.variant}>{status.label}</Badge> : "—";
+            },
+        },
+        {
+            id: "delivery", header: "Giao nhận", render: row => {
+                const status = row.delivery ? deliveryStatuses[row.delivery.toLowerCase() as Lowercase<NonNullable<OrderSummary["delivery"]>>] : undefined;
+                return status ? <Badge variant={status.variant}>{status.label}</Badge> : "—";
+            },
+        },
+        {
+            id: "action", header: "Thao tác", className: "whitespace-nowrap",
+            render: row => <Link className="btn btn-secondary btn-sm" to={orderBillPath(row.code)}
+                aria-label={`Xem hóa đơn của đơn ${row.code}`}>Xem Bill</Link>,
+        },
     ];
 
-    const rows = allOrders.filter(row => (!scopedBranch() || row.branchId === scopedBranch()) &&
-        `${row.id} ${row.customer} ${row.phone}`.toLocaleLowerCase("vi-VN").includes(appliedQuery.trim().toLocaleLowerCase("vi-VN")) &&
-        groups.every(g => !appliedFilters[g.key] || row[g.key as keyof SalesOrder] === appliedFilters[g.key])
-    );
-
-    const branchOrders = allOrders.filter(order => !scopedBranch() || order.branchId === scopedBranch());
-    const totalOrdersCount = branchOrders.filter(order => !order.parentOrderId).length;
-
-    const totalRevenue = branchOrders.reduce((sum, order) => {
-        if (order.payment === "unpaid") return sum;
-        if (order.replacedByOrderId) return sum;
-        if (order.payment === "refunded") return sum;
-        return sum + (order.netTotal ?? order.total);
-    }, 0);
-
-    // Chưa có giá vốn thực tế; đây vẫn là chỉ số ước tính của màn hình cũ.
-    const netProfit = Math.round(totalRevenue * 0.273);
-    const preparingCount = branchOrders.filter(order => order.preparation === "preparing" || order.preparation === "waiting").length;
-
-    const columns: DataTableColumn<SalesOrder>[] = [
-        {
-            id: "id",
-            header: "Mã đơn",
-            className: "whitespace-nowrap",
-            render: r => (
-                <div className="flex items-center gap-1.5 whitespace-nowrap">
-                    <span className="font-mono font-bold text-[var(--primary)] whitespace-nowrap">{r.id}</span>
-                    {r.largeOrder && <Badge variant="warning">Đơn lớn</Badge>}
-                    {r.parentOrderId && (
-                        <span className="text-xs text-[var(--muted)]">
-                            Thay thế {r.parentOrderId}
-                        </span>
-                    )}
-
-                    {r.replacedByOrderId && (
-                        <span className="text-xs text-[var(--muted)]">
-                            → {r.replacedByOrderId}
-                        </span>
-                    )}
-
-                </div>
-            )
-        },
-        {
-            id: "branch",
-            header: "Chi nhánh / Ca",
-            render: r => `${r.branchId} · ${shiftLabels[r.shift] || "Ca sáng"}`
-        },
-        {
-            id: "customer",
-            header: "Khách hàng",
-            render: r => (
-                <div>
-                    <div className="font-semibold text-sm">{r.customer}</div>
-                    <div className="text-xs text-[var(--muted)]">{r.phone}</div>
-                </div>
-            )
-        },
-        {
-            id: "channel",
-            header: "Kênh bán",
-            render: r => <Badge variant={channelVariants[r.channel]}>{channelLabels[r.channel]}</Badge>
-        },
-        {
-            id: "time",
-            header: "Thời gian",
-            render: r => formatDateTime(r.createdAt)
-        },
-        {
-            id: "total",
-            header: "Tổng tiền",
-            render: r => (
-                <div>
-                    <span className="font-bold">{formatCurrency(r.total)}</span>
-                    {r.netTotal !== undefined && (
-                        <div className="text-xs text-[var(--muted)]">
-                            Sau điều chỉnh: {formatCurrency(r.netTotal)}
-                        </div>
-                    )}
-                </div>
-            )
-        },
-        {
-            id: "payment",
-            header: "Thanh toán",
-            render: r => <Badge variant={paymentStatuses[r.payment]?.variant || "success"}>{paymentStatuses[r.payment]?.label || "Đã thanh toán"}</Badge>
-        },
-        {
-            id: "preparation",
-            header: "Pha chế",
-            render: r => r.preparation && preparationStatuses[r.preparation] ? (
-                <Badge variant={preparationStatuses[r.preparation].variant}>
-                    {preparationStatuses[r.preparation].label}
-                </Badge>
-            ) : <span className="text-[var(--muted)]">—</span>
-        },
-        {
-            id: "delivery",
-            header: "Giao nhận",
-            render: r => r.delivery && deliveryStatuses[r.delivery] ? (
-                <Badge variant={deliveryStatuses[r.delivery].variant}>
-                    {deliveryStatuses[r.delivery].label}
-                </Badge>
-            ) : <span className="text-[var(--muted)]">—</span>
-        },
-        {
-            id: "action",
-            header: "Thao tác",
-            render: r => (
-                <div className="flex items-center gap-1.5">
-                    <Link
-                        className="btn btn-secondary btn-sm"
-                        to={`/invoices/invoice-details?orderId=${encodeURIComponent(r.id)}`}
-                        aria-label={`Xem hóa đơn của đơn ${r.id}`}
-                    >
-                        Xem Bill
-                    </Link>
-                </div>
-            )
-        },
-    ];
+    const pending = counts.data?.PENDING_CONFIRMATION;
+    const pendingCancellations = counts.data?.pendingCancelRequests ?? "—";
+    const preparing = counts.data ? counts.data.CONFIRMED + counts.data.PREPARING : "—";
 
     return (
         <>
@@ -199,156 +150,113 @@ export default function SalesListPage() {
                 title="Quản lý đơn hàng đa kênh"
                 breadcrumb="Tất cả đơn bán"
                 parent={{ label: "Bán hàng", to: "/sales" }}
-                description="Tra cứu và điều phối đơn hàng tại quầy, mang đi và trực tuyến trên toàn chuỗi 12 chi nhánh."
-                actions={
-                    <>
-                        {!isCashier() && <button
-                            className="btn btn-secondary"
-                            onClick={() => toast.success("Đã xuất danh sách đơn hàng ra tệp Excel (.xlsx) thành công!", { title: "Xuất Dữ Liệu" })}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                <polyline points="17 8 12 3 7 8" />
-                                <line x1="12" y1="3" x2="12" y2="15" />
-                            </svg>
-                            Xuất dữ liệu
-                        </button>}
-                        {can("pos.use") && Boolean(currentStaff()?.branchId && currentStaff()?.counterId) && <button className="btn btn-primary" onClick={() => navigate("/sales/pos")}>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="12" y1="5" x2="12" y2="19" />
-                                <line x1="5" y1="12" x2="19" y2="12" />
+                description="Tra cứu đơn hàng tại quầy, mang đi và trực tuyến theo phạm vi chi nhánh."
+                actions={<>
+                    <Badge variant="warning">Đơn chờ tiếp nhận · {pending ?? "—"}</Badge>
+                    {canReviewCancellation ? <button type="button" className="btn btn-secondary"
+                        onClick={() => toggleCancelRequests(true)}>Yêu cầu hủy · {pendingCancellations}</button>
+                        : <Badge variant="gray">Yêu cầu hủy đang chờ · {pendingCancellations}</Badge>}
+                    {!isCashier() && <button type="button" className="btn btn-secondary" disabled title="Chưa hỗ trợ xuất danh sách từ máy chủ">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-7 5 5 5-5m-5 5V3" />
+                        </svg>
+                        Xuất dữ liệu
+                    </button>}
+                    {can("pos.use") && currentStaff()?.branchId && currentStaff()?.counterId && (
+                        <button type="button" className="btn btn-primary" onClick={() => navigate("/sales/pos")}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                                <path d="M12 5v14M5 12h14" />
                             </svg>
                             Tạo đơn mới (POS)
-                        </button>}
-                    </>
-                }
+                        </button>
+                    )}
+                </>}
             />
 
-            {!isCashier() && (<section aria-label="Thống kê đơn hàng">
+            <InventoryError message={counts.error} retry={reloadCounts} />
+            {!isCashier() && <section aria-label="Thống kê đơn hàng">
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-                    <StatCard
-                        label="Tổng đơn hàng"
-                        value={totalOrdersCount.toLocaleString("vi-VN")}
-                        subLabel="+8.2% so với tháng trước"
-                        tone="primary"
-                        icon={
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-                                <polyline points="17 6 23 6 23 12" />
-                            </svg>
-                        }
-                    />
-                    <StatCard
-                        label="Doanh thu tích lũy"
-                        value={formatCurrency(totalRevenue)}
-                        subLabel="+12.5% so với tháng trước"
-                        tone="info"
-                        icon={
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="12" y1="1" x2="12" y2="23" />
-                                <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
-                            </svg>
-                        }
-                    />
-                    <StatCard
-                        label="Lợi nhuận ròng"
-                        value={formatCurrency(netProfit)}
-                        subLabel="27.3% biên lợi nhuận ròng"
-                        tone="success"
-                        icon={
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
-                                <polyline points="22 4 12 14.01 9 11.01" />
-                            </svg>
-                        }
-                    />
-                    <StatCard
-                        label="Đơn đang chế biến"
-                        value={String(preparingCount)}
-                        subLabel="Đang trên hàng đợi quầy bar"
-                        tone="warning"
-                        icon={
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <circle cx="12" cy="12" r="10" />
-                                <line x1="12" y1="8" x2="12" y2="12" />
-                                <line x1="12" y1="16" x2="12.01" y2="16" />
-                            </svg>
-                        }
-                    />
+                    <StatCard label="Tổng đơn hàng" value={orders.data ? total.toLocaleString("vi-VN") : "—"}
+                        subLabel="Theo bộ lọc đơn hàng" tone="primary" icon={<KpiIcon kind="clipboard" />} />
+                    <StatCard label="Doanh thu tích lũy" value="—" subLabel="Chưa có số liệu từ BE" tone="info" icon={
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <line x1="12" y1="1" x2="12" y2="23" />
+                            <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
+                        </svg>
+                    } />
+                    <StatCard label="Lợi nhuận ròng" value="—" subLabel="Chưa có số liệu từ BE" tone="success" icon={
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
+                            <polyline points="22 4 12 14.01 9 11.01" />
+                        </svg>
+                    } />
+                    <StatCard label="Chờ hoặc đang pha chế" value={preparing}
+                        subLabel="Trong phạm vi chi nhánh" tone="warning" icon={<KpiIcon kind="cup" />} />
                 </div>
-            </section>)}
+            </section>}
 
             <section className="card mb-6" aria-labelledby="sales-filter-title">
                 <h2 id="sales-filter-title" className="card-title mb-4">Bộ lọc đơn hàng</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-end">
+                <form className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-end" onSubmit={event => {
+                    event.preventDefault();
+                    applyFilters({ ...filters, q: filters.q.trim() });
+                }}>
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-search">Tìm đơn</label>
-                        <input
-                            id="sale-search"
-                            type="search"
-                            className="form-input w-full h-11"
-                            placeholder="Mã đơn, tên khách hoặc SĐT..."
-                            value={query}
-                            onChange={e => setQuery(e.target.value)}
-                        />
+                        <input id="sale-search" type="search" className="form-input w-full h-11" maxLength={100}
+                            placeholder="Mã đơn, tên khách hoặc SĐT..." value={filters.q} onChange={event => changeFilter("q", event.target.value)} />
                     </div>
-                    {groups.map(g => (
-                        <div key={g.key} className="min-w-0">
-                            <label className="form-label" htmlFor={`sale-${g.key}`}>{g.label}</label>
-                            <select
-                                id={`sale-${g.key}`}
-                                className="form-input form-select w-full h-11"
-                                value={filters[g.key] ?? ""}
-                                onChange={e => setFilters(current => ({ ...current, [g.key]: e.target.value }))}
-                            >
-                                <option value="">Tất cả</option>
-                                {g.options.map(([value, label]) => (
-                                    <option key={value} value={value}>{label}</option>
-                                ))}
-                            </select>
-                        </div>
-                    ))}
+                    {groups.map(group => "unavailable" in group
+                        ? <FilterSelect key={group.name} name={group.name} label={group.label} unavailable />
+                        : <FilterSelect key={group.name} name={group.name} label={group.label} options={group.options}
+                            value={filters[group.name]} onChange={value => changeFilter(group.name, value)}
+                            disabled={group.name === "branchId" && (!branchQuery.data || !branches.length)} />)}
+                    <div className="min-w-0">
+                        <label className="form-label" htmlFor="sale-from">Từ ngày</label>
+                        <input id="sale-from" type="date" className="form-input w-full h-11" value={filters.from}
+                            max={filters.to || undefined} onChange={event => changeFilter("from", event.target.value)} />
+                    </div>
+                    <div className="min-w-0">
+                        <label className="form-label" htmlFor="sale-to">Đến ngày</label>
+                        <input id="sale-to" type="date" className="form-input w-full h-11" value={filters.to}
+                            min={filters.from || undefined} onChange={event => changeFilter("to", event.target.value)} />
+                    </div>
                     <div className="flex flex-wrap items-center gap-2 mt-4 sm:col-span-2 xl:col-span-4">
-                        <button
-                            className="btn btn-primary h-11"
-                            onClick={() => {
-                                setAppliedQuery(query);
-                                setAppliedFilters({ ...filters });
-                            }}
-                        >
-                            Áp dụng bộ lọc
-                        </button>
-                        <button
-                            className="btn btn-secondary h-11"
-                            onClick={() => {
-                                setQuery("");
-                                setFilters({});
-                                setAppliedQuery("");
-                                setAppliedFilters({});
-                            }}
-                        >
-                            Xóa bộ lọc
-                        </button>
+                        <button type="submit" className="btn btn-primary h-11">Áp dụng bộ lọc</button>
+                        <button type="button" className="btn btn-secondary h-11" onClick={() => {
+                            setFilters(emptyFilters);
+                            applyFilters(emptyFilters);
+                        }}>Xóa bộ lọc</button>
                     </div>
-                </div>
+                </form>
+                <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
             </section>
 
             <section className="card p-0 overflow-hidden">
-                {ordersLoadError && (
-                    <div role="alert" className="card mb-4 text-red-600">
-                        {ordersLoadError}
-                    </div>
-                )}
+                <InventoryError message={orders.error} retry={orders.reload} />
                 <DataTable
-                    pagination
-                    pageSize={10}
-                    key={JSON.stringify([appliedQuery, appliedFilters, rows.length])}
+                    loading={orders.loading || (!!orders.data && page > lastPage)}
+                    pagination={!orders.error}
+                    serverPagination={{ page, total, onPageChange: setPage }}
+                    pageSize={pageSize}
                     columns={columns}
-                    data={rows}
-                    rowKey={r => r.id}
+                    data={orders.data?.data}
+                    rowKey={row => row.id}
                     caption="Danh sách đơn hàng chuỗi MilktyWay"
+                    emptyMessage={orders.error ? "Chưa tải được danh sách đơn hàng." : "Không có đơn hàng phù hợp."}
                 />
             </section>
+            {cancelRequestsOpen && !orderId && <SalesCancelRequests branchId={applied.branchId} page={cancelRequestsPage}
+                onPageChange={setCancelRequestsPage} onOpenOrder={code => navigate(detailLink(code), { preventScrollReset: true })}
+                onClose={() => toggleCancelRequests(false)} />}
+            {orderId && <SalesOrderDetails key={orderId} identifier={orderId} onOrderChange={() => {
+                orders.reload();
+                reloadCounts();
+            }} onClose={() => {
+                const next = new URLSearchParams(params);
+                next.delete("orderId");
+                setParams(next, { replace: true });
+            }} />}
         </>
     );
 }

@@ -63,27 +63,9 @@ export type CartLine = {
   options: Array<{ optionValueId: string; name: string; quantity: number }>;
 };
 
-export type QuotedLine = {
-  index: number;
-  status: "OK" | "INVALID";
-  errors: Array<{ code: string; message: string }>;
-  priceChanged: boolean;
-  lineTotalVnd: number | null;
-  snapshot: {
-    unitPriceVnd: number;
-    options: Array<{ optionValueId: string; name: string; quantity: number }>;
-  } | null;
-};
-
-export type CartQuote = {
-  lines: QuotedLine[];
-  subtotalVnd: number;
-};
-
 export const MAX_CART_LINES = 50;
-export const MAX_LINE_QUANTITY = 999;
+export const MAX_LINE_QUANTITY = 99;
 export const MAX_LINE_OPTIONS = 20;
-const MAX_CLIENT_UNIT_PRICE = 100_000_000;
 
 export async function loadPosMenu(branchId: string): Promise<PosMenu> {
   return (await staffRequest<PosMenu>(
@@ -95,42 +77,6 @@ export async function loadPosMenuProduct(branchId: string, productId: string): P
   return (await staffRequest<MenuProduct>(
     `/catalog/menu/products/${encodeURIComponent(productId)}?branchId=${encodeURIComponent(branchId)}`, { cache: "no-store" },
   )).data;
-}
-
-export async function quotePosCart(branchId: string, lines: CartLine[]): Promise<CartQuote> {
-  const payload = lines.map(({ variantId, quantity, options, clientUnitPriceVnd }) => ({
-    variantId, quantity,
-    options: options.map(({ optionValueId, quantity }) => ({
-      optionValueId, ...(quantity !== 1 ? { quantity } : {}),
-    })),
-    ...(clientUnitPriceVnd <= MAX_CLIENT_UNIT_PRICE ? { clientUnitPriceVnd } : {}),
-  }));
-  const send = async (lines: typeof payload) => (await staffRequest<CartQuote>("/catalog/price-quotes", {
-    method: "POST", body: JSON.stringify({ branchId, lines }),
-  })).data;
-
-  // The API's 16 KiB JSON limit can be reached before its 50-line limit.
-  const batches: Array<typeof payload> = [];
-  let batch: typeof payload = [];
-  const encoder = new TextEncoder();
-  for (const line of payload) {
-    const extended = [...batch, line];
-    if (batch.length && encoder.encode(JSON.stringify({ branchId, lines: extended })).length > 16 * 1024) {
-      batches.push(batch);
-      batch = [line];
-    } else {
-      batch = extended;
-    }
-  }
-  const quotes = await Promise.all([...batches, batch].map(send));
-  return {
-    lines: quotes.flatMap((quote) => quote.lines).map((line, index) => ({
-      ...line,
-      index,
-      priceChanged: line.priceChanged || (!!line.snapshot && line.snapshot.unitPriceVnd !== lines[index].clientUnitPriceVnd),
-    })),
-    subtotalVnd: quotes.reduce((sum, quote) => sum + quote.subtotalVnd, 0),
-  };
 }
 
 export function posApiError(error: unknown): string {

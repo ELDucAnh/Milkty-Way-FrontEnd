@@ -135,7 +135,7 @@ export default function PosProductOptions({ product, groups, busy, onClose, onAd
             {product.comboItems.map((item) => <li key={item.variantId}>{item.productName} · {item.sku} × {item.quantity}</li>)}
           </ul>
         )}
-        <label className="form-label">Ghi chú pha chế<textarea className="form-input" placeholder="Ví dụ: Ít đá, mang đi ngay..." maxLength={500} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>
+        <label className="form-label">Ghi chú pha chế<textarea className="form-input" placeholder="Ví dụ: Ít đá, mang đi ngay..." maxLength={200} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>
         {unitEstimate !== null && <div className="flex items-center justify-between gap-3 text-sm"><span>Đơn giá tùy chọn: <strong className="text-[var(--primary)]">{formatCurrency(unitEstimate)}</strong></span>
           {onReportShortage && <button type="button" className="btn btn-ghost btn-sm" onClick={onReportShortage}>Báo hết nguyên liệu</button>}
         </div>}

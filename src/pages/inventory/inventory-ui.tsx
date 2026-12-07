@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import { inventoryError, productStatuses, type ProductStatus } from "./inventory-api";
 
-export function useInventoryQuery<T>(load: () => Promise<T>, formatError = inventoryError) {
+export function useInventoryQuery<T>(load: () => Promise<T>, formatError = inventoryError, keepPreviousData = false) {
   const [revision, setRevision] = useState(0);
   const inFlight = useRef<{ load: typeof load; revision: number; promise: Promise<T> } | undefined>(undefined);
   const [result, setResult] = useState<{
@@ -26,11 +26,12 @@ export function useInventoryQuery<T>(load: () => Promise<T>, formatError = inven
     return () => { active = false; };
   }, [load, revision, formatError]);
   const current = result?.load === load && result.revision === revision ? result : undefined;
+  const reload = useCallback(() => setRevision((value) => value + 1), []);
   return {
-    data: current?.data ?? null,
+    data: current ? current.data : (keepPreviousData && result?.load === load ? result.data : null),
     error: current?.error ?? "",
     loading: !current,
-    reload: () => setRevision((value) => value + 1),
+    reload,
   };
 }
 
