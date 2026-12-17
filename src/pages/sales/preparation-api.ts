@@ -11,6 +11,7 @@ type KitchenItem = {
     note: string;
     variantId: string;
     options: Array<{ optionValueId: string; quantity: number }>;
+    recipe?: { perCup: Requirements["totals"]; steps: string[]; complete: boolean };
 };
 
 type KitchenOrder = {

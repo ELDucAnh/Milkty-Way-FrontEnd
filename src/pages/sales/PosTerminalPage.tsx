@@ -10,7 +10,7 @@ import { useInventoryQuery } from "../inventory/inventory-ui";
 import { allOperationRows, operationPage } from "../shared/operations-api";
 import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
-import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, quotePosCart, readPosAttempt, submitPosCheckout,
+import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
   type CartQuote, type PendingCheckout, type PosPayment } from "./pos-order-api";
 import type { OrderDetail } from "./order-api";
 import { formatCurrency } from "./sales-support";
@@ -24,7 +24,7 @@ const unavailableLabels = {
 };
 const unresolvedMessage = "Chưa xác nhận được kết quả thanh toán. Hãy gửi lại yêu cầu cũ để kiểm tra, giữ nguyên khoản đã nhận.";
 const checkoutRejections = new Set([
-  "OR_TOTAL_CHANGED", "OR_LINES_INVALID", "OR_SHIFT_NOT_OPEN", "OR_TERMINAL_MISMATCH", "OR_PAYMENT_INSUFFICIENT",
+  "OR_TOTAL_CHANGED", "OR_LINES_INVALID", "OR_SHIFT_NOT_OPEN", "OR_TERMINAL_MISMATCH", "OR_PAYMENT_INSUFFICIENT", "PM_PROMOTION_REJECTED",
 ]);
 
 export default function PosTerminalPage() {
@@ -73,6 +73,8 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
     items: recovery.pending?.items ?? [], quote: recovery.pending?.quote ?? null,
   }));
   const [customerPhone, setCustomerPhone] = useState(recovery.pending?.customerPhone ?? "");
+  const [promotionCodes, setPromotionCodes] = useState<string[]>(() =>
+    recovery.pending?.quote.promotions?.map(item => item.code) ?? []);
   const [priceReview, setPriceReview] = useState(false);
   const [lastOrder, setLastOrder] = useState<OrderDetail>();
   const checkoutInFlight = useRef(false);
@@ -86,6 +88,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
   const shifts = useInventoryQuery(loadShift);
   const activeShift = shifts.data?.find((shift) => shift.terminalId === terminalId);
   const needsPriceReview = priceReview || Boolean(cart.quote?.lines.some(line => line.priceChanged));
+  const promotionError = promotionRejection(cart.quote);
   const cartLocked = Boolean(pending) || checkingOut;
   const busy = quoting || cartLocked;
 
@@ -104,24 +107,29 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
     return () => window.removeEventListener("keydown", shortcuts);
   }, []);
 
-  async function updateCart(items: CartLine[], options: { adding?: boolean; customerPhone?: string } = {}): Promise<string | undefined> {
+  async function updateCart(items: CartLine[], options: { adding?: boolean; customerPhone?: string; promotionCodes?: string[] } = {}): Promise<string | undefined> {
     if (cartLocked || checkoutInFlight.current) return unresolvedMessage;
     if (quoteInFlight.current) return "Đang cập nhật báo giá. Vui lòng thử lại.";
     if (items.length > MAX_CART_LINES) return `Giỏ hàng chỉ nhận tối đa ${MAX_CART_LINES} dòng.`;
     const { adding = false, customerPhone: nextPhone = items.length ? customerPhone : "" } = options;
+    const nextCodes = options.promotionCodes ?? promotionCodes;
     setQuoteError("");
     if (!recovery.error) setCheckoutError("");
     if (items.length === 0) {
       setCart({ items, quote: null });
       setCustomerPhone(nextPhone);
+      setPromotionCodes([]);
       setPriceReview(false);
       return;
     }
     quoteInFlight.current = true;
     setQuoting(true);
-    if (!adding) setCart({ items, quote: null });
+    if (!adding) {
+      setCart({ items, quote: null });
+      setPromotionCodes(nextCodes);
+    }
     try {
-      const quote = await quotePosCart(branchId, items, nextPhone);
+      const quote = await quotePosCart(branchId, items, nextPhone, nextCodes);
       const candidate = adding ? quote.lines[quote.lines.length - 1] : undefined;
       if (candidate?.status === "INVALID") {
         // The server's subtotal already excludes the rejected line.
@@ -132,6 +140,8 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
       }
       setCustomerPhone(nextPhone);
       setCart({ items, quote });
+      const notice = promotionNotice(quote);
+      if (!options.promotionCodes && notice && notice !== (cart.quote && promotionNotice(cart.quote))) toast.info(notice);
     } catch (error) {
       const message = posOrderError(error);
       if (adding) return message;
@@ -167,13 +177,13 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
     const { items, quote } = cart;
     let attempt = pending;
     if (!attempt) {
-      if (!activeShift || !items.length || !quote?.isValid || needsPriceReview || !payment) return;
+      if (!activeShift || !items.length || !quote?.isValid || promotionError || needsPriceReview || !payment) return;
       if (quote.totalVnd === 0 && (payment.method !== "CASH" || payment.tenderedVnd !== 0)) return;
       if (quote.totalVnd > MAX_POS_MONEY || (payment.method === "CASH" &&
         (!Number.isSafeInteger(payment.tenderedVnd) || payment.tenderedVnd < quote.totalVnd || payment.tenderedVnd > MAX_POS_MONEY))) return;
       try {
         attempt = {
-          ...preparePosCheckout({ terminalId, lines: items, customerPhone, note, payment, expectedTotalVnd: quote.totalVnd }),
+          ...preparePosCheckout({ terminalId, lines: items, customerPhone, promotionCodes, note, payment, expectedTotalVnd: quote.totalVnd }),
           items, quote, channel: POS_CHANNEL, customerPhone,
         };
       } catch (error) { setCheckoutError(posOrderError(error)); return; }
@@ -203,6 +213,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
       setCart({ items: [], quote: null });
       setPriceReview(false);
       setCustomerPhone("");
+      setPromotionCodes([]);
       const message = `Đơn ${order.code} · ${posOrderResultLabel(order)}`;
       if (order.status === "CANCELLED" || order.paymentStatus !== "PAID") toast.info(message);
       else toast.success(message);
@@ -217,6 +228,11 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
         return;
       }
       if (!clearAttempt()) return;
+      if (error.code === "PM_PROMOTION_REJECTED") {
+        setCart({ items: attempt.items, quote: null });
+        setQuoteError(posOrderError(error));
+        return;
+      }
       setCheckoutError(posOrderError(error));
       if (error.code === "OR_SHIFT_NOT_OPEN") shifts.reload();
       if (error.code === "OR_TOTAL_CHANGED") {
@@ -309,10 +325,11 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
         {menuError ? <p role="alert" className="card">{menuError}</p> : !menu ? <p role="status" className="card">Đang tải menu chi nhánh…</p> : null}
         <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 gap-3">{visible.map(p => <button key={p.id} type="button" aria-pressed={customizer?.id === p.id} className={`pos-product-card min-w-0 text-left ${customizer?.id === p.id ? "in-cart" : ""}`} disabled={!p.isAvailable || openingProduct || busy} onClick={() => void openProduct(p)}><span className="flex items-center justify-center h-[100px] rounded-[10px] mb-2.5 bg-[var(--background)]"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M7 7h10l-1 14H8L7 7ZM6 7h12M14 7l2-6" /><circle cx="11" cy="17" r="1" /><circle cx="14" cy="14" r="1" /></svg></span>{p.tags.includes("BEST_SELLER") && <span className="pos-hot-badge">🔥 HOT SALE</span>}<span className="block truncate text-xs font-semibold mb-1">{p.name}</span><span className="block text-[11px] text-[var(--muted)] mb-1.5">{p.code}</span><span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1"><span className="text-[13px] font-bold text-[var(--primary)]">{p.priceFromVnd === null ? "—" : formatCurrency(p.priceFromVnd)}</span><span className="text-[10px] whitespace-nowrap">{p.isAvailable ? "Còn: —" : p.unavailableReason ? unavailableLabels[p.unavailableReason] : "Tạm hết"}</span></span></button>)}</div>
       </div>
-      <PosCart items={cart.items} quote={cart.quote} quoteError={quoteError} busy={busy}
+      <PosCart items={cart.items} quote={cart.quote} quoteError={quoteError || promotionError} busy={busy}
         branchId={branchCode} counterId={counterId} onChange={changeCart}
         pendingTakeaway={pending?.channel === "TAKEAWAY"}
         customerPhone={customerPhone} onMemberLookup={phone => updateCart(cart.items, { customerPhone: phone })}
+        promotionCodes={promotionCodes} onApplyCodes={codes => updateCart(cart.items, { promotionCodes: codes })}
         checkoutError={checkoutError} checkingOut={checkingOut} pending={Boolean(pending)}
         checkoutBlocked={Boolean(recovery.error)} activeShift={Boolean(activeShift)} shiftLoading={shifts.loading}
         onReloadShift={shifts.reload} needsPriceReview={needsPriceReview} onAcceptPrices={acceptPrices}

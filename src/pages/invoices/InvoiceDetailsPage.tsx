@@ -11,7 +11,7 @@ import { loadInvoices, loadOrders } from "../shared/sales-orders-store";
 import type { InvoiceRecord, SalesOrder } from "../shared/sales-orders-store";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { SalesOrderDialog, canProcessOrder } from "../sales/SalesOrderDetails";
-import { getOrder, orderPaymentMethods, orderPaymentStatuses, orderReadError, orderStatuses } from "../sales/order-api";
+import { getOrder, orderDiscountVnd, orderPaymentMethods, orderPaymentStatuses, orderReadError, orderStatuses } from "../sales/order-api";
 
 const billPreviewNotice = "Bản xem từ dữ liệu đơn hàng. BE chưa phát hành hóa đơn.";
 
@@ -173,7 +173,7 @@ export default function InvoiceDetailsPage() {
   }));
   const computedSubtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   const subtotal = backendOrder?.subtotalVnd ?? matchedInvoice?.subtotal ?? matchedOrder?.subtotal ?? computedSubtotal;
-  const discount = backendOrder?.memberDiscountVnd ?? matchedInvoice?.discount ?? matchedOrder?.discount ?? 0;
+  const discount = backendOrder ? orderDiscountVnd(backendOrder) : matchedInvoice?.discount ?? matchedOrder?.discount ?? 0;
   const tax = fromBackend ? null : matchedInvoice?.tax ?? matchedOrder?.tax ?? 0;
   const total = backendOrder?.totalVnd ?? matchedInvoice?.total ?? matchedOrder?.total ?? (subtotal - discount + (tax ?? 0));
   const cash = backendOrder?.status !== "CANCELLED" && backendOrder?.paymentStatus === "PAID"

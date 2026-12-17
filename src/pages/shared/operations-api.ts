@@ -1,4 +1,4 @@
-import { getBackendStaff, staffRequest, type BackendStaff } from "../../utils/backend-auth";
+import { getBackendStaff, getScopeTerminals, staffRequest, type BackendStaff } from "../../utils/backend-auth";
 
 export const canOperate = (permission: string) => getBackendStaff()?.permissions.includes(permission) ?? false;
 
@@ -30,6 +30,9 @@ export type Terminal = { id: string; branchId: string; code: string; isActive: b
 export const listTerminals = (branchId: string) => allOperationRows<Terminal>(
   (page, size) => operationPage("/pos-terminals", page, { branchId }, size),
 );
+export async function listShiftTerminals(branchId: string) {
+  return getScopeTerminals(branchId) ?? listTerminals(branchId);
+}
 
 export function inBranchScope(branchId: string) {
   return getBackendStaff()?.scopes.some((scope) => scope.kind === "CHAIN" ||

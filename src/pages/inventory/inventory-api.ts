@@ -1,4 +1,4 @@
-import { ApiError, staffRequest } from "../../utils/backend-auth";
+import { ApiError, getScopeBranches, staffRequest } from "../../utils/backend-auth";
 import { allOperationRows, operationPage } from "../shared/operations-api";
 
 export const inventoryDimensions = { MASS: "mass", VOLUME: "volume", COUNT: "count" } as const;
@@ -220,6 +220,10 @@ export async function listBranches(includeInactive = false): Promise<Branch[]> {
 }
 
 export const listManagedBranches = () => listBranches(true);
+export async function listScopedBranches() {
+  const scoped = getScopeBranches();
+  return scoped.length ? scoped : listBranches();
+}
 export const saveBranch = (id: string | undefined, fields: BranchFields) =>
   send<Branch>(id ? `${branchPath}/${id}` : branchPath, id ? "PATCH" : "POST", fields);
 export const saveDeliveryZones = (id: string, zones: DeliveryZone[]) =>

@@ -15,12 +15,21 @@ type QuotedLine = {
   snapshot: { unitPriceVnd: number } | null;
 };
 
+type PromotionResult = {
+  code: string;
+  result: "APPLIED" | "NOT_SELECTED" | "REJECTED";
+  reason: { code: string; message: string } | null;
+};
+
 export type CartQuote = {
   isValid: boolean;
   lines: QuotedLine[];
   member: { name: string | null; tier: string; points: number } | null;
   subtotalVnd: number;
   memberDiscountVnd: number;
+  memberDiscountSuppressed?: boolean;
+  promotionDiscountVnd?: number;
+  promotions?: PromotionResult[];
   shippingFeeVnd: number;
   totalVnd: number;
 };
@@ -47,8 +56,31 @@ function encodeOrderBody(payload: object) {
   return body;
 }
 
-export async function quotePosCart(branchId: string, lines: CartLine[], customerPhone: string) {
-  const body = encodeOrderBody({ branchId, channel: POS_CHANNEL, lines: lines.map(orderLine), ...(customerPhone ? { customerPhone } : {}) });
+type PromotionFeedback = Pick<CartQuote, "promotions" | "memberDiscountSuppressed">;
+
+export function promotionRejection(feedback: PromotionFeedback | null) {
+  if (!feedback) return "";
+  const rejected = (feedback.promotions ?? []).filter(item => item.result === "REJECTED")
+    .map(item => `${item.code} — ${item.reason?.message || "Mã không áp dụng được."}`).join(" ");
+  return rejected ? [rejected, promotionNotice(feedback)].filter(Boolean).join(" ") : "";
+}
+
+export function promotionNotice(quote: PromotionFeedback) {
+  const skipped = quote.promotions?.filter(item => item.result === "NOT_SELECTED")
+    .map(item => `${item.code} — ${item.reason?.message || "Mã không được chọn."}`) ?? [];
+  if (quote.memberDiscountSuppressed) skipped.push("Mã này không cộng dồn với giảm giá hội viên.");
+  return skipped.join(" ");
+}
+
+function discounts(customerPhone: string, promotionCodes: string[]) {
+  return {
+    ...(customerPhone ? { customerPhone } : {}),
+    ...(promotionCodes.length ? { promotionCodes } : {}),
+  };
+}
+
+export async function quotePosCart(branchId: string, lines: CartLine[], customerPhone: string, promotionCodes: string[]) {
+  const body = encodeOrderBody({ branchId, channel: POS_CHANNEL, lines: lines.map(orderLine), ...discounts(customerPhone, promotionCodes) });
   return (await staffRequest<CartQuote>("/orders/quote", { method: "POST", body })).data;
 }
 
@@ -56,15 +88,16 @@ export function preparePosCheckout(input: {
   terminalId: string;
   lines: CartLine[];
   customerPhone: string;
+  promotionCodes: string[];
   note: string;
   payment: PosPayment;
   expectedTotalVnd: number;
 }): CheckoutAttempt {
-  const { lines, customerPhone, ...fields } = input;
+  const { lines, customerPhone, promotionCodes, ...fields } = input;
   return {
     key: crypto.randomUUID(),
     body: encodeOrderBody({
-      ...fields, channel: POS_CHANNEL, ...(customerPhone ? { customerPhone } : {}),
+      ...fields, channel: POS_CHANNEL, ...discounts(customerPhone, promotionCodes),
       lines: lines.map(line => ({ ...orderLine(line), note: line.note })),
     }),
   };
@@ -93,6 +126,10 @@ export function readPosAttempt(storageKey: string): PendingCheckout | null {
 }
 
 export function posOrderError(error: unknown) {
+  if (error instanceof ApiError && error.code === "PM_PROMOTION_REJECTED") {
+    const results = error.details?.promotions;
+    return (Array.isArray(results) && promotionRejection({ promotions: results })) || error.message;
+  }
   if (error instanceof ApiError && error.code &&
     (error.code.startsWith("OR_") || error.code === "POS_BODY_TOO_LARGE")) return error.message;
   if (error instanceof ApiError && error.status === 413) return "Giỏ hàng vượt giới hạn gửi của BE.";

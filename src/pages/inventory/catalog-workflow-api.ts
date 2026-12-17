@@ -1,5 +1,5 @@
 import { allOperationRows, operationPage, readOperation } from "../shared/operations-api";
-import { listProducts } from "./inventory-api";
+import { listProducts, type InventoryItem } from "./inventory-api";
 
 export const workflowStatuses = {
   DRAFT: "Bản nháp", PENDING_APPROVAL: "Chờ duyệt", APPROVED: "Đã duyệt",
@@ -33,7 +33,7 @@ export type Recipe = WorkflowRecord & {
 };
 export type Requirements = {
   lines: Array<{ index: number; sku: string; recipeIds: string[]; steps: string[]; errors: Array<{ code: string; message: string }> }>;
-  totals: Array<{ inventoryItemId: string; code: string; name: string; quantity: string; unitCode: string }>;
+  totals: Array<{ inventoryItemId: string; code: string; name: string; kind?: InventoryItem["kind"]; quantity: string; unitCode: string }>;
 };
 
 export const recipePath = "/catalog/recipes";

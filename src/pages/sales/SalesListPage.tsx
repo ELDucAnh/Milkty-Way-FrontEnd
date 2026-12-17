@@ -4,34 +4,42 @@ import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
 import StatCard from "../../components/common/StatCard";
 import { can, currentStaff, isCashier } from "../../utils/auth";
-import { listBranches, listManagedBranches } from "../inventory/inventory-api";
+import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import KpiIcon from "../shared/KpiIcon";
-import { canOperate, inBranchScope } from "../shared/operations-api";
+import { allOperationRows, canOperate, inBranchScope, operationPage } from "../shared/operations-api";
 import { getOrderCounts, listOrders, orderBillPath, orderChannels, orderPaymentStatuses, orderReadError, orderStatuses, type OrderSummary } from "./order-api";
 import SalesOrderDetails from "./SalesOrderDetails";
 import SalesCancelRequests from "./SalesCancelRequests";
 import { SalesPageHeader, deliveryStatuses, formatCurrency, formatDateTime, preparationStatuses } from "./sales-support";
 
 const pageSize = 10;
-const emptyFilters = { q: "", branchId: "", channel: "", paymentStatus: "", from: "", to: "" };
+const emptyFilters = {
+    q: "", branchId: "", shift: "", channel: "", preparation: "", paymentStatus: "", delivery: "", from: "", to: "",
+};
 type Filters = typeof emptyFilters;
-const loadBranches = () => canOperate("branches.manage") ? listManagedBranches() : listBranches();
+type ShiftOption = { id: string; terminalCode: string; openedAt: string };
+const preparationOptions = Object.entries(preparationStatuses).map(([key, status]): [string, string] => [key.toUpperCase(), status.label]);
+const deliveryOptions = Object.entries(deliveryStatuses).map(([key, status]): [string, string] => [key.toUpperCase(), status.label]);
+async function loadBranches() {
+    if (canOperate("branches.manage")) return listManagedBranches();
+    return listScopedBranches();
+}
 const channelVariants = { COUNTER: "gray", TAKEAWAY: "info", ONLINE: "purple" } as const;
 const paymentVariants: Record<OrderSummary["paymentStatus"], BadgeVariant> = {
     UNPAID: "warning", PAID: "success", VOIDED: "gray", PARTIALLY_REFUNDED: "warning", REFUNDED: "info",
 };
 
-function FilterSelect({ name, label, value = "", options = [], onChange, disabled, unavailable }: {
-    name: string; label: string; value?: string; options?: Array<[string, string]>;
-    onChange?: (value: string) => void; disabled?: boolean; unavailable?: boolean;
+function FilterSelect({ name, label, value, options, onChange, disabled, placeholder = "Tất cả" }: {
+    name: string; label: string; value: string; options: Array<[string, string]>;
+    onChange: (value: string) => void; disabled?: boolean; placeholder?: string;
 }) {
     return (
         <div className="min-w-0">
             <label className="form-label" htmlFor={`sale-${name}`}>{label}</label>
             <select id={`sale-${name}`} className="form-input form-select w-full h-11" value={value}
-                onChange={onChange && (event => onChange(event.target.value))} disabled={disabled || unavailable}>
-                <option value="">{unavailable ? "Chưa hỗ trợ lọc" : "Tất cả"}</option>
+                onChange={event => onChange(event.target.value)} disabled={disabled}>
+                <option value="">{placeholder}</option>
                 {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
             </select>
         </div>
@@ -50,7 +58,15 @@ export default function SalesListPage() {
     const [cancelRequestsPage, setCancelRequestsPage] = useState(1);
     const branchQuery = useInventoryQuery(loadBranches);
     const branches = branchQuery.data?.filter(branch => inBranchScope(branch.id)) ?? [];
-    const loadOrders = useCallback(() => listOrders(page, applied, pageSize), [page, applied]);
+    const shiftBranchId = filters.branchId || (branches.length === 1 ? branches[0].id : "");
+    const loadShifts = useCallback(() => shiftBranchId
+        ? allOperationRows<ShiftOption>((page, size) => operationPage("/cash-shifts", page, { branchId: shiftBranchId }, size))
+        : Promise.resolve([]), [shiftBranchId]);
+    const shifts = useInventoryQuery(loadShifts);
+    const loadOrders = useCallback(() => {
+        const { shift, ...otherFilters } = applied;
+        return listOrders(page, { ...otherFilters, shiftId: shift }, pageSize);
+    }, [page, applied]);
     const loadCounts = useCallback(() => getOrderCounts(applied.branchId), [applied.branchId]);
     const orders = useInventoryQuery(loadOrders, orderReadError);
     const { reload: reloadCounts, ...counts } = useInventoryQuery(loadCounts, orderReadError, true);
@@ -67,7 +83,9 @@ export default function SalesListPage() {
     }, [reloadCounts]);
 
     function changeFilter(name: keyof Filters, value: string) {
-        setFilters(current => ({ ...current, [name]: value }));
+        setFilters(current => name === "branchId"
+            ? { ...current, branchId: value, shift: "" }
+            : { ...current, [name]: value });
     }
 
     function applyFilters(next: Filters) {
@@ -91,11 +109,12 @@ export default function SalesListPage() {
 
     const groups = [
         { name: "branchId", label: "Chi nhánh", options: branches.map(branch => [branch.id, `${branch.code} · ${branch.name}`] as [string, string]) },
-        { name: "shift", label: "Ca làm việc", unavailable: true },
+        { name: "shift", label: "Ca làm việc", options: (shifts.data ?? []).map(shift =>
+            [shift.id, `${shift.terminalCode} · ${formatDateTime(shift.openedAt)}`] as [string, string]) },
         { name: "channel", label: "Kênh bán", options: Object.entries(orderChannels) },
-        { name: "preparation", label: "Pha chế", unavailable: true },
+        { name: "preparation", label: "Pha chế", options: preparationOptions },
         { name: "paymentStatus", label: "Thanh toán", options: Object.entries(orderPaymentStatuses) },
-        { name: "delivery", label: "Giao nhận", unavailable: true },
+        { name: "delivery", label: "Giao nhận", options: deliveryOptions },
     ] as const;
 
     const columns: DataTableColumn<OrderSummary>[] = [
@@ -206,11 +225,11 @@ export default function SalesListPage() {
                         <input id="sale-search" type="search" className="form-input w-full h-11" maxLength={100}
                             placeholder="Mã đơn, tên khách hoặc SĐT..." value={filters.q} onChange={event => changeFilter("q", event.target.value)} />
                     </div>
-                    {groups.map(group => "unavailable" in group
-                        ? <FilterSelect key={group.name} name={group.name} label={group.label} unavailable />
-                        : <FilterSelect key={group.name} name={group.name} label={group.label} options={group.options}
-                            value={filters[group.name]} onChange={value => changeFilter(group.name, value)}
-                            disabled={group.name === "branchId" && (!branchQuery.data || !branches.length)} />)}
+                    {groups.map(group => <FilterSelect key={group.name} name={group.name} label={group.label} options={group.options}
+                        value={filters[group.name]} onChange={value => changeFilter(group.name, value)}
+                        placeholder={group.name === "shift" && !shiftBranchId ? "Chọn chi nhánh trước" : undefined}
+                        disabled={(group.name === "branchId" && !branches.length) ||
+                            (group.name === "shift" && (!shiftBranchId || shifts.loading || !!shifts.error))} />)}
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-from">Từ ngày</label>
                         <input id="sale-from" type="date" className="form-input w-full h-11" value={filters.from}
@@ -230,6 +249,7 @@ export default function SalesListPage() {
                     </div>
                 </form>
                 <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
+                <InventoryError message={shifts.error} retry={shifts.reload} />
             </section>
 
             <section className="card p-0 overflow-hidden">

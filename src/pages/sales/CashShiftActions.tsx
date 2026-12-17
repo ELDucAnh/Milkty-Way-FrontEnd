@@ -1,4 +1,6 @@
 import { counterLabel, sameCounter } from "../../utils/counters";
+import { getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
+import { branchTerminal } from "../../utils/branch-terminal";
 import { writeOperation, type Terminal } from "../shared/operations-api";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -128,9 +130,7 @@ function CredentialsFields({
 
 export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { terminals: Terminal[] }) {
   const [branchId] = useState(() => currentStaff()?.branchId ?? "");
-  const [selectedCode, setCounterId] = useState(() => currentStaff()?.counterId ?? "");
-  const allowed = terminals.filter((terminal) => terminal.isActive && (currentStaff()?.loginRole !== "cashier" || sameCounter(terminal.code, currentStaff()?.counterId)));
-  const terminal = allowed.find((record) => sameCounter(record.code, selectedCode)) ?? allowed[0];
+  const terminal = branchTerminal(getBackendBranchId(), terminals, getBackendTerminalId());
   const [saving, setSaving] = useState(false);
   const [openingCash, setOpeningCash] = useState("");
   const [error, setError] = useState("");
@@ -160,7 +160,7 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
 
           <label className="form-label">
             Quầy
-            <select id="cash-shift-terminal" className="form-input form-select" value={terminal?.code ?? ""} disabled={currentStaff()?.loginRole === "cashier"} onChange={event => setCounterId(event.target.value)}>{allowed.length ? allowed.map(({ id, code }) => <option key={id} value={code}>{counterLabel(code)}</option>) : <option value="">Chưa có quầy</option>}</select>
+            <select id="cash-shift-terminal" className="form-input form-select" value={terminal?.code ?? ""} disabled>{terminal ? <option value={terminal.code}>{counterLabel(terminal.code)}</option> : <option value="">Chưa có quầy</option>}</select>
           </label>
 
           <label className="form-label">

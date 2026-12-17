@@ -7,7 +7,7 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate } from "../shared/operations-api";
 import { acceptOnlineOrder, cancelOrder, getOrder, orderCancelReasons, orderChannels, orderPaymentMethods, orderPaymentStatuses,
     orderReadError, orderStatuses, progressOrder, rejectOnlineOrder, reviewCancelRequest, staffCancelReasons,
-    type OrderDetail, type OrderStatus, type StaffCancelReason } from "./order-api";
+    orderDiscountVnd, type OrderDetail, type OrderStatus, type StaffCancelReason } from "./order-api";
 import { formatCurrency, formatDateTime } from "./sales-support";
 
 const paymentResults = {
@@ -210,7 +210,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
 
                 <dl className="grid gap-2 text-sm sm:grid-cols-2">
                     <div><dt>Tạm tính</dt><dd>{formatCurrency(order.subtotalVnd)}</dd></div>
-                    <div><dt>Ưu đãi hội viên</dt><dd>{formatCurrency(order.memberDiscountVnd)}</dd></div>
+                    <div><dt>{order.promotionDiscountVnd ? "Ưu đãi chiết khấu" : "Ưu đãi hội viên"}</dt><dd>{formatCurrency(orderDiscountVnd(order))}</dd></div>
                     <div><dt>Phí giao hàng</dt><dd>{formatCurrency(order.shippingFeeVnd)}</dd></div>
                     <div className="font-bold"><dt>Tổng tiền</dt><dd>{formatCurrency(order.totalVnd)}</dd></div>
                 </dl>

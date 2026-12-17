@@ -73,6 +73,7 @@ export type OrderDetail = OrderHeader & {
     }>;
     subtotalVnd: number;
     memberDiscountVnd: number;
+    promotionDiscountVnd?: number;
     shippingFeeVnd: number;
     note: string;
     cancelReason: keyof typeof orderCancelReasons | null;
@@ -100,6 +101,11 @@ const cancelRequestsPath = "/order-cancel-requests";
 export const listOrders = (page: number, filters: Record<string, string>, pageSize: number) =>
     operationPage<OrderSummary>(ordersPath, page, filters, pageSize);
 export const getOrder = (idOrCode: string) => readOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(idOrCode)}`);
+export function orderDiscountVnd(order: { memberDiscountVnd: number; promotionDiscountVnd?: number }) {
+    // BE has already removed the member share when a promotion excludes it.
+    return order.memberDiscountVnd + (order.promotionDiscountVnd ?? 0);
+}
+
 export const orderBillPath = (code: string) => `/invoices/invoice-details?${new URLSearchParams({ orderCode: code })}`;
 export const getOrderCounts = (branchId: string) => {
     const query = branchId ? `?${new URLSearchParams({ branchId })}` : "";

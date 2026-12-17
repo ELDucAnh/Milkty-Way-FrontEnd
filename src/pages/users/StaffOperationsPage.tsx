@@ -1,3 +1,4 @@
+import { branchTerminal } from "../../utils/branch-terminal";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -5,7 +6,7 @@ import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
 import { getBackendStaff } from "../../utils/backend-auth";
-import { listBranches, listManagedBranches, type Branch } from "../inventory/inventory-api";
+import { listScopedBranches, listManagedBranches, type Branch } from "../inventory/inventory-api";
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { canOperate, inBranchScope, listTerminals, operationPage, staffRoleLabels, writeOperation, type StaffRow } from "../shared/operations-api";
 import { fieldText, OperationsPager, submitForm, uuidPattern } from "../shared/operations-ui";
@@ -33,7 +34,7 @@ export default function StaffOperationsPage() {
   const [panel, setPanel] = useState<Panel>();
   const load = useCallback(() => operationPage<StaffRow>("/users", page), [page]);
   const query = useInventoryQuery(load);
-  const branchQuery = useInventoryQuery(admin ? listManagedBranches : listBranches);
+  const branchQuery = useInventoryQuery(admin ? listManagedBranches : listScopedBranches);
   const branchName = (id: string) => branchQuery.data?.find((item) => item.id === id)?.code ?? id;
   const destinations = branchQuery.data?.filter(({ id, isActive }) => isActive && inBranchScope(id)) ?? [];
   const toast = useToast();
@@ -77,13 +78,17 @@ export default function StaffOperationsPage() {
         {panel.user.assignments.length ? <ul className="space-y-2 text-sm">
           {panel.user.assignments.map((item) => <li key={item.id} className="break-words">
             {item.branchId && <p>Chi nhánh {branchName(item.branchId)}</p>}
-            {item.terminalId && <p>UUID quầy {item.terminalId}</p>}
             {item.warehouseId && <p>UUID kho {item.warehouseId}</p>}
           </li>)}
         </ul> : <p>{panel.user.role === "ADMIN" ? "Toàn chuỗi" : "Chưa được phân công."}</p>}
       </div>
     </Modal>}
-    {panel?.kind === "access" && <AccessDialog user={panel.user} admin={admin} onClose={close} onSaved={() => saved("Đã cập nhật quyền truy cập.")} />}
+    {panel?.kind === "access" && <AccessDialog user={panel.user} admin={admin} onClose={close} onSaved={updated => {
+      saved("Đã cập nhật quyền truy cập.");
+      if (admin && updated.role !== panel.user.role && updated.role !== "ADMIN" && canOperate("staffAssignments.create")) {
+        setPanel({ kind: "assignment", user: updated });
+      }
+    }} />}
     {panel?.kind === "assignment" && <AssignmentDialog user={panel.user} branches={destinations} branchError={branchQuery.error} retryBranches={branchQuery.reload}
       mustChooseBranch={!admin} onClose={close} onSaved={() => saved("Đã ghi nhận phân công.")} />}
   </div>;
@@ -91,25 +96,30 @@ export default function StaffOperationsPage() {
 
 type DialogProps = { user: StaffRow; onClose: () => void; onSaved: () => void };
 
-function AccessDialog({ user, admin, onClose, onSaved }: DialogProps & { admin: boolean }) {
+function AccessDialog({ user, admin, onClose, onSaved }: Omit<DialogProps, "onSaved"> & { admin: boolean; onSaved: (updated: StaffRow) => void }) {
   const { saving, error, run } = useInventorySave();
   const [role, setRole] = useState(user.role);
   const [status, setStatus] = useState(user.status);
-  const roles = (Object.keys(staffRoleLabels) as Array<StaffRow["role"]>).filter((value) => admin || subordinate(value));
+  const roles = (Object.keys(staffRoleLabels) as Array<StaffRow["role"]>).filter((value) =>
+    admin ? value !== "ADMIN" || user.role === "ADMIN" : subordinate(value),
+  );
+  // A role change ends assignments. Only an admin can then reach the unassigned account.
+  const canSave = roles.includes(role) && (admin || role === user.role) && (role !== user.role || status !== user.status);
   return <Modal isOpen title="Cập nhật quyền truy cập" onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => {
-      if (role === user.role && status === user.status) return;
+      if (!canSave) return;
       void run(async () => {
-        await writeOperation(`/users/${user.id}/access`, "PATCH", {
+        const updated = await writeOperation<StaffRow>(`/users/${user.id}/access`, "PATCH", {
           ...(role !== user.role ? { role } : {}), ...(status !== user.status ? { status } : {}), reason: fieldText(form, "reason"),
         });
-        onSaved();
+        onSaved(updated);
       });
     })}>
       <p className="text-sm">{user.fullName} · {user.employeeCode}</p>
       <fieldset className="space-y-3" disabled={saving}>
         <label className="form-label">Vai trò
-          <select className="form-input form-select" aria-label="Vai trò" value={role} onChange={(event) => setRole(event.target.value as StaffRow["role"])}>
+          <select className="form-input form-select" aria-label="Vai trò" value={role} disabled={!admin}
+            title={admin ? undefined : "Cần Admin đổi vai trò và phân công lại."} onChange={(event) => setRole(event.target.value as StaffRow["role"])}>
             {roles.map((value) => <option key={value} value={value}>{staffRoleLabels[value]}</option>)}
           </select>
         </label>
@@ -120,11 +130,11 @@ function AccessDialog({ user, admin, onClose, onSaved }: DialogProps & { admin: 
         </label>
         <label className="form-label">Lý do<input className="form-input" name="reason" required minLength={5} maxLength={500} /></label>
       </fieldset>
-      {role !== user.role && <p className="text-sm text-[var(--muted)]">Kiểm tra lại phân công sau khi đổi vai trò.</p>}
+      {role !== user.role && <p className="text-sm text-[var(--muted)]">Đổi vai trò sẽ kết thúc phân công cũ. Hãy phân công lại sau khi lưu.</p>}
       <InventoryError message={error} />
       <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Hủy</button>
-          <button className="btn btn-primary" type="submit" disabled={saving || (role === user.role && status === user.status)}>{saving ? "Đang lưu…" : "Lưu quyền truy cập"}</button>
+          <button className="btn btn-primary" type="submit" disabled={saving || !canSave}>{saving ? "Đang lưu…" : "Lưu quyền truy cập"}</button>
       </div>
     </form>
   </Modal>;
@@ -138,17 +148,29 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
   const pos = user.role === "POS_STAFF";
   const branchRequired = !warehouse || mustChooseBranch;
   const [selected, setSelected] = useState(current?.branchId ?? "");
+  const [warehouseId, setWarehouseId] = useState(current?.warehouseId ?? "");
   const branchId = branches.some(({ id }) => id === selected) ? selected : "";
   const load = useCallback(() => pos && branchId ? listTerminals(branchId) : Promise.resolve([]), [pos, branchId]);
   const terminals = useInventoryQuery(load);
+  const waitingForTerminals = pos && !!branchId && (terminals.loading || !!terminals.error);
+  const terminal = pos ? branchTerminal(branchId, terminals.data ?? []) : null;
+  const missingTerminal = pos && !!branchId && !waitingForTerminals && !terminal;
+  const sameBranch = !!current && current.branchId === (branchId || null);
+  const sameTerminal = (current?.terminalId ?? null) === (terminal?.id ?? null);
+  const unchanged = sameBranch && sameTerminal &&
+    (current.warehouseId ?? "").toLowerCase() === warehouseId.trim().toLowerCase();
+  const correcting = sameBranch && pos && terminal && !sameTerminal;
+  const blocked = waitingForTerminals || missingTerminal || unchanged || (branchRequired && !branchId);
   const { saving, error, run } = useInventorySave();
   return <Modal isOpen title="Phân công nhân viên" onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => void run(async () => {
+      if (blocked || (pos && !terminal)) return;
+      if (correcting && !window.confirm(`Chuyển ${user.fullName} sang quầy ${terminal.code} của chi nhánh này? Nhân viên sẽ phải đăng nhập lại.`)) return;
       await writeOperation("/staff-assignments", "POST", {
         userId: user.id,
         branchId: branchId || null,
         warehouseId: warehouse ? fieldText(form, "warehouse") : null,
-        terminalId: pos ? fieldText(form, "terminal") || null : null,
+        terminalId: terminal?.id ?? null,
         reason: fieldText(form, "reason"),
       });
       onSaved();
@@ -162,23 +184,14 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
             {branches.map(({ id, code, name }) => <option key={id} value={id}>{code} · {name}</option>)}
           </select>
         </label>
-        {pos && branchId && <>
-          <InventoryError message={terminals.error} retry={terminals.reload} />
-          <label className="form-label">Quầy
-            <select className="form-input form-select" aria-label="Quầy" name="terminal" key={`${branchId}:${terminals.loading}`}
-              defaultValue={branchId === current?.branchId ? current.terminalId ?? "" : ""} disabled={terminals.loading || !!terminals.error}>
-              <option value="">Tất cả quầy được phép tại chi nhánh</option>
-              {terminals.data?.filter(({ isActive }) => isActive).map(({ id, code }) => <option key={id} value={id}>{code}</option>)}
-            </select>
-          </label>
-        </>}
+        {pos && branchId && <InventoryError message={missingTerminal ? "Chi nhánh chưa có quầy hoạt động." : terminals.error} retry={terminals.reload} />}
         {warehouse && <label className="form-label">UUID kho
-          <input className="form-input" name="warehouse" pattern={uuidPattern} required defaultValue={current?.warehouseId ?? ""} />
+          <input className="form-input" name="warehouse" pattern={uuidPattern} required value={warehouseId} onChange={event => setWarehouseId(event.target.value)} />
         </label>}
         <label className="form-label">Lý do<input className="form-input" name="reason" required minLength={5} maxLength={500} /></label>
       </fieldset>
       <InventoryError message={error} />
-      <SaveButtons busy={saving} disabled={pos && !!branchId && (terminals.loading || !!terminals.error)} label="Lưu phân công" onCancel={onClose} />
+      <SaveButtons busy={saving} disabled={blocked} label={correcting ? `Chuyển sang quầy ${terminal.code}` : "Lưu phân công"} onCancel={onClose} />
     </form>
   </Modal>;
 }

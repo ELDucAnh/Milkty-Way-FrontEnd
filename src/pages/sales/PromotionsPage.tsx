@@ -1,9 +1,10 @@
 import "./promotions.css";
+import PromotionActions, { ActionDialog } from "./PromotionActions";
 import ProgressBar from "../../components/common/ProgressBar";
 import { Link } from "react-router-dom";
 import { homePath } from "../../utils/auth";
-import { can, checkLogin, scopedBranch } from "../../utils/auth";
-import { useEffect, useState } from "react";
+import { scopedBranch } from "../../utils/auth";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, InputHTMLAttributes } from "react";
 import Badge from "../../components/common/Badge";
 import type { BadgeVariant } from "../../components/common/Badge";
@@ -17,26 +18,111 @@ import {
     parseVietnameseDate,
     shiftLabels,
 } from "./sales-support";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
+import { listCategories } from "../inventory/inventory-api";
+import { usePromotionData } from "./usePromotionData";
+import { canOperate } from "../shared/operations-api";
 import {
-    getSalesBranches,
-} from "../../data/sales/branches";
-import { products } from "../../data/sales/products";
-import {
-    listScopedPromotions,
-    upsertPromotion,
-    setPromotionStatus,
-    getPromotionStatus,
-    getPromotionForecast,
-    promotionUsageCapacity,
-    findPromotionConflicts,
-    PROMOTIONS_CHANGED,
-    STORAGE_PROMOTIONS,
-    type Promotion,
-    type PromotionStatus,
-    type PromotionChannel,
-    type PromotionShift,
-    type PromotionDiscountType,
-} from "../shared/promotions-store";
+    activatePromotion, channelText, conflictCodesFor, needsProductLookup, loadPromotionProducts, promotionDetail,
+    promotionError, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
+} from "./promotions-api";
+
+type PromotionStatus = Lowercase<Promotion["effectiveStatus"]>;
+type PromotionDiscountType = Lowercase<PromotionFields["discountType"]> | "none";
+type PromotionShift = "all" | "morning" | "afternoon" | "evening";
+const shiftHours = {
+    all: ["00:00", "23:59"], morning: ["00:00", "12:00"],
+    afternoon: ["12:00", "18:00"], evening: ["18:00", "23:59"],
+} as const;
+
+function shiftFor(from: string, to: string): PromotionShift | "custom" {
+    return (Object.keys(shiftHours) as PromotionShift[]).find(key =>
+        shiftHours[key][0] === from && shiftHours[key][1] === to) ?? "custom";
+}
+
+// Free-form labels have no fields in the API. Keep them separate from the
+// public description and never use them in pricing or eligibility checks.
+function noteKey(row: Promotion) {
+    return `milktyway.promotion.notes:${getBackendStaff()?.id}:${row.id}`;
+}
+
+function promotionNotes(row: Promotion) {
+    try {
+        const notes = JSON.parse(localStorage.getItem(noteKey(row)) ?? "null");
+        if (typeof notes?.benefit === "string" && typeof notes?.naturalRuleText === "string") return {
+            benefit: String(notes.benefit), naturalRuleText: String(notes.naturalRuleText) || null,
+        };
+    } catch { /* Storage can be unavailable. Use the API configuration. */ }
+    return { benefit: "", naturalRuleText: null };
+}
+const channels = {
+    all: ["COUNTER", "TAKEAWAY", "ONLINE"],
+    counter: ["COUNTER"], takeaway: ["TAKEAWAY"], online: ["ONLINE"],
+    counterTakeaway: ["COUNTER", "TAKEAWAY"], counterOnline: ["COUNTER", "ONLINE"],
+    takeawayOnline: ["TAKEAWAY", "ONLINE"],
+} satisfies Record<string, PromotionFields["channels"]>;
+type PromotionChannel = keyof typeof channels;
+
+function formFor(row: Promotion): PromotionForm {
+    const channel = (Object.keys(channels) as PromotionChannel[]).find(key =>
+        channels[key].length === row.channels.length && channels[key].every(item => row.channels.includes(item)));
+    const dateText = (date: string) => date.split("-").reverse().join("/");
+    return {
+        name: row.name, code: row.code, description: row.description,
+        startDate: dateText(row.startsOn), endDate: dateText(row.endsOn),
+        hourFrom: row.hourFrom, hourTo: row.hourTo, channel: channel ?? "all",
+        ...promotionNotes(row), giftProductId: "",
+        branchMode: row.branchMode.toLowerCase() as PromotionForm["branchMode"],
+        branchIds: row.branches.map(branch => branch.id),
+        productId: row.product?.id ?? "", productCategory: row.category?.id ?? "",
+        minQuantity: String(row.minQuantity), budget: String(row.budgetVnd), usageLimit: String(row.usageLimit),
+        stackable: row.stacking === "STACKABLE", stackWithMemberTier: row.stackWithMemberTier,
+        priority: String(row.priority), discountType: row.discountType.toLowerCase() as PromotionDiscountType,
+        discountValue: String(row.discountValue), buyQuantity: String(row.buyQuantity ?? 2),
+        giftQuantity: String(row.giftQuantity ?? 1), usageScope: row.usageScope.toLowerCase() as PromotionForm["usageScope"],
+        oncePerMember: row.oncePerMember,
+    };
+}
+
+function fieldsFor(form: PromotionForm, editing: Promotion | null): PromotionFields {
+    const startsOn = parseVietnameseDate(form.startDate);
+    const endsOn = parseVietnameseDate(form.endDate);
+    const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    if (!startsOn || !endsOn || startsOn > endsOn || !validTime.test(form.hourFrom) ||
+        !validTime.test(form.hourTo) || form.hourFrom >= form.hourTo) {
+        throw new Error("Kiểm tra ngày (dd/MM/yyyy) và khung giờ áp dụng.");
+    }
+    const priority = Number(form.priority);
+    if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Nhập ưu tiên từ 1 đến 5.");
+    if (form.giftProductId.trim()) throw new Error("API chưa hỗ trợ SKU quà riêng. Hãy xóa SKU và cấu hình ưu đãi trước khi lưu.");
+    const code = form.code.trim().toUpperCase() || editing?.code || `KM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    if (!form.name.trim() || !/^[A-Z0-9-]{3,30}$/.test(code)) {
+        throw new Error("Nhập tên và mã từ 3 đến 30 ký tự gồm chữ A–Z, số hoặc dấu gạch ngang.");
+    }
+    if (form.discountType === "none") throw new Error("Chọn loại ưu đãi.");
+    const gift = form.discountType === "buy_x_get_y";
+    const discountValue = gift ? 0 : Number(form.discountValue);
+    if ((form.discountType === "percent" && (discountValue < 1 || discountValue > 100)) ||
+        (form.discountType === "fixed" && (discountValue < 1000 || discountValue > 10000000))) {
+        throw new Error("Mức giảm phải từ 1–100% hoặc 1.000–10.000.000 ₫.");
+    }
+    const branchMode = form.branchMode.toUpperCase() as PromotionFields["branchMode"];
+    if (branchMode !== "ALL" && !form.branchIds.length && !(editing?.branchMode === branchMode && !editing.branches.length)) {
+        throw new Error("Chọn ít nhất một chi nhánh.");
+    }
+    return {
+        code, name: form.name.trim(), description: form.description.trim(), startsOn, endsOn,
+        hourFrom: form.hourFrom, hourTo: form.hourTo, channels: channels[form.channel],
+        branchMode, branchIds: branchMode === "ALL" ? [] : form.branchIds,
+        productId: form.productId || null, categoryId: form.productCategory || null,
+        discountType: form.discountType.toUpperCase() as PromotionFields["discountType"], discountValue,
+        buyQuantity: gift ? Number(form.buyQuantity) : null, giftQuantity: gift ? Number(form.giftQuantity) : null,
+        minQuantity: Number(form.minQuantity), budgetVnd: Number(form.budget), usageLimit: Number(form.usageLimit),
+        usageScope: form.usageScope.toUpperCase() as PromotionFields["usageScope"],
+        oncePerMember: form.oncePerMember, stackWithMemberTier: form.stackWithMemberTier,
+        stacking: form.stackable ? "STACKABLE" : "EXCLUSIVE", priority,
+    };
+}
 
 interface PromotionForm {
     name: string;
@@ -47,24 +133,23 @@ interface PromotionForm {
     hourFrom: string;
     hourTo: string;
     channel: PromotionChannel;
-    shift: PromotionShift;
+    benefit: string;
+    naturalRuleText: string | null;
+    giftProductId: string;
     branchMode: "all" | "include" | "exclude";
-    naturalRuleText: string;
     stackWithMemberTier: boolean;
     priority: string;
     discountType: PromotionDiscountType;
     discountValue: string;
     buyQuantity: string;
     giftQuantity: string;
-    usageScope: Promotion["usageScope"];
+    usageScope: Lowercase<Promotion["usageScope"]>;
     oncePerMember: boolean;
     productCategory: string;
 
     branchIds: string[];
     productId: string;
     minQuantity: string;
-    benefit: string;
-    giftProductId: string;
     budget: string;
     usageLimit: string;
     stackable: boolean;
@@ -116,11 +201,6 @@ const emptyFilters: PromotionFilters = {
     channel: "",
 };
 
-const promotionProducts = products.map(product => ({
-    id: product.sku,
-    name: product.name,
-}));
-
 function createForm(): PromotionForm {
     return {
         name: "",
@@ -131,17 +211,16 @@ function createForm(): PromotionForm {
         hourFrom: "08:00",
         hourTo: "22:00",
         channel: "all",
-        shift: "all",
+        benefit: "",
+        naturalRuleText: null,
+        giftProductId: "",
         branchMode: "include",
         branchIds: [],
         productId: "",
         minQuantity: "",
-        benefit: "",
-        giftProductId: "",
         budget: "",
         usageLimit: "",
         stackable: false,
-        naturalRuleText: "",
         stackWithMemberTier: false,
         priority: "1",
         discountType: "percent",
@@ -153,16 +232,6 @@ function createForm(): PromotionForm {
         productCategory: "",
 
     };
-}
-
-function isChannel(value: string): value is PromotionChannel {
-    return value === "all" || value === "counter" ||
-        value === "takeaway" || value === "online";
-}
-
-function isShift(value: string): value is PromotionShift {
-    return value === "all" || value === "morning" ||
-        value === "afternoon" || value === "evening";
 }
 
 type PromotionIconName = "edit" | "pause" | "play" | "clock" | "alert";
@@ -210,318 +279,161 @@ function PromotionIcon({ name }: { name: PromotionIconName }) {
 
 export default function PromotionsPage() {
     const toast = useToast();
-    const [isCreateOpen, setIsCreateOpen] = useState(false);
-    const isChainAdmin = checkLogin() === "owner" && can("promotion.manage");
+    const isChainAdmin = canOperate("promotions.manage");
     const userBranch = scopedBranch();
+    const { campaigns, locations, branches, branchIds, dataError, retryFailed } = usePromotionData();
+    const [notesRevision, setNotesRevision] = useState(0);
+    const rows = useMemo(() => (campaigns.data ?? []).map(row => ({
+        ...row, ...promotionNotes(row),
+    })), [campaigns.data, notesRevision]);
+    const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [editing, setEditing] = useState<Promotion | null>(null);
+    const [readOnly, setReadOnly] = useState(false);
+    const [ending, setEnding] = useState("");
     const [saving, setSaving] = useState(false);
-    const [dataError, setDataError] = useState("");
-    const [rows, setRows] = useState<Promotion[]>([]);
-    const [branches, setBranches] = useState<ReturnType<typeof getSalesBranches>>([]);
-
-    function reload() {
-        try {
-            setRows(listScopedPromotions());
-            setBranches(getSalesBranches());
-            setDataError("");
-        } catch (error) {
-            setDataError(error instanceof Error ? error.message : "Không đọc được dữ liệu.");
-        }
-    }
-
-    useEffect(() => {
-        reload();
-        const refresh = () => reload();
-        const storage = (event: StorageEvent) => {
-            if (event.key === STORAGE_PROMOTIONS || event.key === null) reload();
-        };
-        const timer = window.setInterval(refresh, 30000);
-        window.addEventListener(PROMOTIONS_CHANGED, refresh);
-        window.addEventListener("storage", storage);
-        return () => {
-            window.clearInterval(timer);
-            window.removeEventListener(PROMOTIONS_CHANGED, refresh);
-            window.removeEventListener("storage", storage);
-        };
-    }, [userBranch, isChainAdmin]);
-
+    const busy = saving || campaigns.loading || locations.loading || !!dataError;
     const [form, setForm] = useState<PromotionForm>(createForm);
     const [draftFilters, setDraftFilters] = useState<PromotionFilters>(emptyFilters);
     const [filters, setFilters] = useState<PromotionFilters>(emptyFilters);
+    const [categories, setCategories] = useState<Awaited<ReturnType<typeof listCategories>>>();
+    const [promotionProducts, setProducts] = useState<Awaited<ReturnType<typeof loadPromotionProducts>>>([]);
+    const productRequest = useRef<ReturnType<typeof loadPromotionProducts> | null>(null);
+    const ensureProducts = useCallback(() => {
+        if (!productRequest.current) {
+            productRequest.current = loadPromotionProducts().then(products => {
+                setProducts(products);
+                return products;
+            }).catch(error => {
+                productRequest.current = null;
+                throw error;
+            });
+        }
+        return productRequest.current;
+    }, []);
+    const notifyError = toast.error;
+    // Only mixed product/category scopes need the catalog before the editor opens.
+    useEffect(() => {
+        if (!needsProductLookup(campaigns.data ?? [], branchIds)) return;
+        let active = true;
+        void ensureProducts().catch(() => {
+            if (active) notifyError("Chưa tải được danh mục món để kiểm tra trùng khuyến mãi.");
+        });
+        return () => { active = false; };
+    }, [campaigns.data, branchIds, ensureProducts, notifyError]);
+    const relatedById = useMemo(() => {
+        const all = campaigns.data ?? [];
+        return new Map(all.map(row => [row.id, conflictCodesFor(row, all, branchIds, promotionProducts)]));
+    }, [campaigns.data, branchIds, promotionProducts]);
+    const locked = !!editing?.hasRedemptions;
+    const reload = campaigns.reload;
+    const appliedCount = branchIds.filter(id => form.branchMode === "all" ||
+        form.branchIds.includes(id) === (form.branchMode === "include")).length;
 
-    function updateForm<K extends keyof PromotionForm>(
-        key: K,
-        value: PromotionForm[K],
-    ) {
-        setForm((current) => ({ ...current, [key]: value }));
+    async function openForm(row?: Promotion, view = false) {
+        if (busy || (!view && !isChainAdmin)) return;
+        setSaving(true);
+        try {
+            const [detail, groups] = await Promise.all([
+                row ? promotionDetail(row.id) : null,
+                view || categories ? categories : listCategories(),
+                view ? null : ensureProducts(),
+            ]);
+            setCategories(groups);
+            setEditing(detail);
+            setReadOnly(view || detail?.status === "ENDED");
+            setForm(detail ? formFor(detail) : createForm());
+            setIsCreateOpen(true);
+        } catch (error) {
+            toast.error(promotionError(error));
+            if (error instanceof ApiError && error.status === 404) reload();
+        } finally {
+            setSaving(false);
+        }
     }
 
-    function toggleBranch(id: string) {
-        setForm((current) => ({
-            ...current,
-            branchIds: current.branchIds.includes(id)
-                ? current.branchIds.filter((branchId) => branchId !== id)
-                : [...current.branchIds, id],
+    function updateForm<K extends keyof PromotionForm>(key: K, value: PromotionForm[K]) {
+        setForm(current => ({
+            ...current, [key]: value,
+            ...(key === "productId" && value ? { productCategory: "" } : {}),
+            ...(key === "productCategory" && value ? { productId: "" } : {}),
         }));
     }
 
-    const query = filters.search.trim().toLocaleLowerCase("vi-VN");
-
-    const visibleRows = rows.filter(row =>
-        `${row.code} ${row.name} ${row.naturalRuleText}`
-            .toLocaleLowerCase("vi-VN").includes(query) &&
-        (!filters.status || getPromotionStatus(row) === filters.status) &&
-        (!filters.channel || row.channel === "all" || row.channel === filters.channel)
-    );
-    function openEdit(row: Promotion) {
-        if (!isChainAdmin) return;
-        const asVietnameseDate = (date: string) => date.split("-").reverse().join("/");
-
-        setEditing(row);
-        setForm({
-            name: row.name,
-            code: row.code,
-            description: row.description,
-            startDate: asVietnameseDate(row.startDate),
-            endDate: asVietnameseDate(row.endDate),
-            hourFrom: row.hourFrom,
-            hourTo: row.hourTo,
-            channel: row.channel,
-            shift: row.shift,
-            branchMode: row.branchMode,
-            branchIds: [...row.branchIds],
-            productId: row.productId ?? "",
-            productCategory: row.productCategory ?? "",
-            minQuantity: String(row.minQuantity ?? 1),
-            benefit: row.benefit ?? "",
-            giftProductId: row.giftProductId ?? "",
-            budget: String(row.budget),
-            usageLimit: String(row.usageLimit),
-            stackable: row.stackWithOtherPromo === "stackable",
-            naturalRuleText: row.naturalRuleText,
-            stackWithMemberTier: row.stackWithMemberTier,
-            priority: String(row.priority),
-            discountType: row.discountType,
-            discountValue: String(row.discountValue),
-            buyQuantity: String(row.buyQuantity),
-            giftQuantity: String(row.giftQuantity),
-            usageScope: row.usageScope,
-            oncePerMember: row.oncePerMember,
-        });
-        setIsCreateOpen(true);
+    function toggleBranch(id: string) {
+        updateForm("branchIds", form.branchIds.includes(id)
+            ? form.branchIds.filter(branch => branch !== id) : [...form.branchIds, id]);
     }
+
+    const query = filters.search.trim().toLocaleLowerCase("vi-VN");
+    const visibleRows = rows.filter(row =>
+        `${row.code} ${row.name} ${row.description} ${row.benefit} ${row.naturalRuleText ?? ""} ${ruleText(row.usageLimit, row.usageScope, row.oncePerMember)}`
+            .toLocaleLowerCase("vi-VN").includes(query) &&
+        (!filters.status || row.effectiveStatus === filters.status.toUpperCase()) &&
+        (!filters.channel || row.channels.some(channel => channel.toLowerCase() === filters.channel))
+    );
+
     async function saveDraft(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!isChainAdmin || saving || dataError) return;
-
+        if (readOnly || !isChainAdmin || busy) return;
         setSaving(true);
-
         try {
-            const startDate = parseVietnameseDate(form.startDate);
-            const endDate = parseVietnameseDate(form.endDate);
-
-            if (!startDate || !endDate || startDate > endDate) {
-                throw new Error("Khoảng ngày không hợp lệ. Nhập dd/MM/yyyy.");
-            }
-
-            const budget = Number(form.budget);
-            const usageLimit = Number(form.usageLimit);
-            const minQuantity = Number(form.minQuantity);
-            const priority = Number(form.priority);
-            const discountValue = Number(form.discountValue);
-            const buyQuantity = Number(form.buyQuantity);
-            const giftQuantity = Number(form.giftQuantity);
-
-            if (!form.name.trim() || !form.naturalRuleText.trim()) {
-                throw new Error("Nhập tên chương trình và quy định áp dụng.");
-            }
-
-            if (
-                !form.budget.trim() ||
-                !form.usageLimit.trim() ||
-                !form.minQuantity.trim() ||
-                !Number.isSafeInteger(budget) || budget < 1 ||
-                !Number.isSafeInteger(usageLimit) || usageLimit < 1 ||
-                !Number.isSafeInteger(minQuantity) || minQuantity < 1 ||
-                !Number.isSafeInteger(priority) || priority < 1 || priority > 5 ||
-                !Number.isSafeInteger(discountValue) || discountValue < 0 ||
-                !Number.isSafeInteger(buyQuantity) || buyQuantity < 1 ||
-                !Number.isSafeInteger(giftQuantity) || giftQuantity < 1
-            ) {
-                throw new Error("Kiểm tra ngân sách, số lượt, số ly và mức ưu đãi.");
-            }
-
-            if (
-                form.discountType === "none" ||
-                (form.discountType !== "buy_x_get_y" && discountValue < 1) ||
-                (form.discountType === "percent" && discountValue > 100)
-            ) {
-                throw new Error("Chọn loại ưu đãi và mức giảm hợp lệ.");
-            }
-
-            if (
-                form.productId &&
-                !promotionProducts.some(product => product.id === form.productId)
-            ) {
-                throw new Error("SKU áp dụng không tồn tại.");
-            }
-
-            const appliedBranchCount = branches.filter(branch =>
-                form.branchMode === "all" ||
-                (
-                    form.branchMode === "exclude"
-                        ? !form.branchIds.includes(branch.id)
-                        : form.branchIds.includes(branch.id)
-                )
-            ).length;
-
-            if (!appliedBranchCount) {
-                throw new Error("Phải áp dụng tại ít nhất một chi nhánh.");
-            }
-
-            const id = editing?.id ?? crypto.randomUUID();
-            const code = form.code.trim().toUpperCase() ||
-                `KM-${id.slice(0, 8).toUpperCase()}`;
-
-            const promotion: Promotion = {
-                id,
-                code,
-                name: form.name.trim(),
-                version: editing?.version ?? 1,
-                branchIds: form.branchMode === "all" ? [] : [...form.branchIds],
-                branchMode: form.branchMode,
-                channel: form.channel,
-                shift: form.shift,
-                startDate,
-                endDate,
-                hourFrom: form.hourFrom,
-                hourTo: form.hourTo,
-                budget,
-                budgetUsed: editing?.budgetUsed ?? 0,
-                usageLimit,
-                usageCount: editing?.usageCount ?? 0,
-                usageScope: form.usageScope,
-                oncePerMember: form.oncePerMember,
-                branchUsage: editing?.branchUsage ?? {},
-                status: editing?.status ?? "draft",
-                description: form.description.trim(),
-                productId: form.productId || null,
-                productCategory: form.productCategory || null,
-                minQuantity,
-                benefit: form.benefit.trim() || null,
-                giftProductId: form.giftProductId.trim() || null,
-                stackable: form.stackable,
-                naturalRuleText: form.naturalRuleText.trim(),
-                stackWithMemberTier: form.stackWithMemberTier,
-                stackWithOtherPromo: form.stackable ? "stackable" : "exclusive",
-                priority,
-                terminationRule: "whichever_first",
-                discountType: form.discountType,
-                discountValue,
-                buyQuantity,
-                giftQuantity,
-            };
-
-            await upsertPromotion(promotion, editing?.version ?? null);
-
+            const saved = await savePromotion(fieldsFor(form, editing), editing);
             setIsCreateOpen(false);
-            setEditing(null);
-            setForm(createForm());
+            const notes = { benefit: form.benefit.trim(), naturalRuleText: form.naturalRuleText?.trim() ?? "" };
+            const previous = editing && promotionNotes(editing);
+            if ((previous?.benefit ?? "") !== notes.benefit || (previous?.naturalRuleText ?? "") !== notes.naturalRuleText) {
+                try {
+                    if (notes.benefit || notes.naturalRuleText) localStorage.setItem(noteKey(saved), JSON.stringify(notes));
+                    else localStorage.removeItem(noteKey(saved));
+                    setNotesRevision(revision => revision + 1);
+                    toast.info("Nội dung ưu đãi và quy định viết tay chỉ lưu trên trình duyệt này.");
+                } catch {
+                    toast.error("Trình duyệt không lưu được phần ghi chú khuyến mãi.");
+                }
+            }
+            if (saved === editing) return;
             reload();
             toast.success("Đã lưu chương trình khuyến mãi.");
         } catch (error) {
-            toast.error(
-                error instanceof Error ? error.message : "Không lưu được chương trình.",
-            );
+            toast.error(promotionError(error));
+            if (error instanceof ApiError && (error.status === 404 || error.code === "PM_VERSION_CONFLICT" || error.code === "PM_INVALID_STATE")) {
+                setIsCreateOpen(false);
+                reload();
+            }
         } finally {
             setSaving(false);
         }
     }
 
-    async function togglePromotionStatus(id: string) {
-        if (!isChainAdmin || saving) return;
-        const row = rows.find(item => item.id === id);
-        if (!row) return;
-
+    async function activate(row: Promotion) {
+        if (!isChainAdmin || busy || row.status !== "DRAFT") return;
         setSaving(true);
         try {
-            await setPromotionStatus(
-                row.id,
-                row.version,
-                row.status === "active" || row.status === "scheduled"
-                    ? "ended"
-                    : "active",
-            );
+            await activatePromotion(row);
+            toast.success("Đã kích hoạt chương trình.");
             reload();
-            toast.success("Đã cập nhật trạng thái.");
         } catch (error) {
-            toast.error(
-                error instanceof Error ? error.message : "Không cập nhật được trạng thái.",
-            );
+            toast.error(promotionError(error));
+            if (error instanceof ApiError && [404, 409].includes(error.status)) reload();
         } finally {
             setSaving(false);
         }
     }
+
     const candidateStart = parseVietnameseDate(form.startDate);
     const candidateEnd = parseVietnameseDate(form.endDate);
+    const conflictCodes = isCreateOpen && !readOnly && candidateStart && candidateEnd ? conflictCodesFor({
+        id: editing?.id ?? "", startsOn: candidateStart, endsOn: candidateEnd,
+        hourFrom: form.hourFrom, hourTo: form.hourTo, channels: channels[form.channel],
+        branchMode: form.branchMode.toUpperCase() as PromotionFields["branchMode"],
+        branches: form.branchIds.map(id => ({ id })),
+        product: form.productId ? { id: form.productId } : null,
+        category: form.productCategory ? { id: form.productCategory } : null,
+    }, rows, branchIds, promotionProducts) : [];
 
-    const conflictCandidate: Promotion | null =
-        candidateStart && candidateEnd
-            ? {
-                id: editing?.id ?? "__new__",
-                code: form.code,
-                name: form.name,
-                version: editing?.version ?? 1,
-                branchMode: form.branchMode,
-                branchIds: form.branchIds,
-                channel: form.channel,
-                shift: form.shift,
-                startDate: candidateStart,
-                endDate: candidateEnd,
-                hourFrom: form.hourFrom,
-                hourTo: form.hourTo,
-                productId: form.productId || null,
-                productCategory: form.productCategory || null,
-                budget: Number(form.budget) || 0,
-                budgetUsed: editing?.budgetUsed ?? 0,
-                usageLimit: Number(form.usageLimit) || 1,
-                usageCount: editing?.usageCount ?? 0,
-                usageScope: form.usageScope,
-                oncePerMember: form.oncePerMember,
-                branchUsage: editing?.branchUsage ?? {},
-                status: editing?.status ?? "draft",
-                description: form.description,
-                minQuantity: Number(form.minQuantity) || 1,
-                benefit: form.benefit || null,
-                giftProductId: form.giftProductId || null,
-                stackable: form.stackable,
-                naturalRuleText: form.naturalRuleText,
-                stackWithMemberTier: form.stackWithMemberTier,
-                stackWithOtherPromo: form.stackable ? "stackable" : "exclusive",
-                priority: Number(form.priority) || 1,
-                terminationRule: "whichever_first",
-                discountType: form.discountType,
-                discountValue: Number(form.discountValue) || 0,
-                buyQuantity: Number(form.buyQuantity) || 2,
-                giftQuantity: Number(form.giftQuantity) || 1,
-            }
-            : null;
-
-    let conflictCodes: string[] = [];
-    if (conflictCandidate && !dataError) {
-        try {
-            conflictCodes = findPromotionConflicts(conflictCandidate, rows)
-                .map(row => row.code);
-        } catch {
-            // Lỗi danh mục đã được hiển thị tại phần dữ liệu trang.
-        }
-    }
-
-    const runningCount = rows.filter(row =>
-        getPromotionStatus(row) === "active"
-    ).length;
-    const totalBudgetUsed = rows.reduce((total, row) => total + row.budgetUsed, 0);
-    const totalUsage = rows.reduce((total, row) => total + row.usageCount, 0);
+    const runningCount = rows.filter(row => row.effectiveStatus === "ACTIVE").length;
+    const totalBudgetUsed = rows.reduce((total, row) => total + (row.usage.budgetUsedVnd ?? 0), 0);
+    const totalUsage = rows.reduce((total, row) => total + row.usage.count, 0);
     return (
         <div className="promotions-page">
             <div className="page-header mb-6">
@@ -534,31 +446,25 @@ export default function PromotionsPage() {
                 </div>
 
                 {isChainAdmin && (
-                    <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={!!dataError}
-                        onClick={() => {
-                            setEditing(null);
-                            setForm(createForm());
-                            setIsCreateOpen(true);
-                        }}
-                    >
-                        + Tạo chương trình
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <PromotionActions programs={rows} reload={reload} disabled={busy} />
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={busy}
+                            onClick={() => void openForm()}
+                        >
+                            + Tạo chương trình
+                        </button>
+                    </div>
                 )}
             </div>
 
+            {ending && <ActionDialog action="end" initialId={ending} programs={rows} reload={reload} close={() => setEnding("")} />}
+
             {dataError && (
                 <div role="alert" className="card mb-3 text-rose-700">
-                    {dataError}
-                    <button
-                        type="button"
-                        className="btn btn-secondary ml-3"
-                        onClick={reload}
-                    >
-                        Tải lại
-                    </button>
+                    {dataError} Nhấn Lọc để thử lại.
                 </div>
             )}
 
@@ -577,6 +483,7 @@ export default function PromotionsPage() {
                     className="data-list-toolbar"
                     onSubmit={event => {
                         event.preventDefault();
+                        if (dataError) retryFailed();
                         setFilters({ ...draftFilters });
                     }}
                 >
@@ -593,7 +500,7 @@ export default function PromotionsPage() {
                         <span>
                             Đã dùng{" "}
                             <strong className="numeric">
-                                {formatCurrency(totalBudgetUsed)}
+                                {isChainAdmin ? formatCurrency(totalBudgetUsed) : "—"}
                             </strong>
                         </span>
 
@@ -722,41 +629,30 @@ export default function PromotionsPage() {
                                         colSpan={isChainAdmin ? 6 : 5}
                                         className="table-empty"
                                     >
-                                        Không có chương trình phù hợp.
+                                        {campaigns.loading ? "Đang tải…" : "Không có chương trình phù hợp."}
                                     </td>
                                 </tr>
                             )}
 
                             {visibleRows.map(row => {
-                                const status = getPromotionStatus(row);
-                                const forecast = getPromotionForecast(row);
-                                const capacity = promotionUsageCapacity(row);
-                                let relatedCodes: string[] = [];
-                                let relationError = false;
-                                try {
-                                    relatedCodes = findPromotionConflicts(row, rows).map(other => other.code);
-                                } catch {
-                                    relationError = true;
-                                }
-                                const startsAt = Date.parse(`${row.startDate}T${row.hourFrom}:00+07:00`);
-                                const endsAt = Date.parse(`${row.endDate}T${row.hourTo}:00+07:00`);
+                                const status = row.effectiveStatus.toLowerCase() as PromotionStatus;
+                                const capacity = usageCapacity(row, branchIds);
+                                const relatedCodes = relatedById.get(row.id) ?? [];
+                                const startsAt = Date.parse(`${row.startsOn}T${row.hourFrom}:00+07:00`);
+                                const endsAt = Date.parse(`${row.endsOn}T${row.hourTo}:00+07:00`);
                                 const timePercent = endsAt > startsAt
                                     ? Math.max(0, Math.min(100, (Date.now() - startsAt) / (endsAt - startsAt) * 100))
                                     : 0;
 
                                 const usagePercent = capacity
-                                    ? Math.min(100, row.usageCount / capacity * 100)
+                                    ? Math.min(100, row.usage.count / capacity * 100)
                                     : 0;
 
-                                const budgetPercent = row.budget
-                                    ? Math.min(100, row.budgetUsed / row.budget * 100)
+                                const budgetPercent = row.budgetVnd
+                                    ? Math.min(100, (row.usage.budgetUsedVnd ?? 0) / row.budgetVnd * 100)
                                     : 100;
 
-                                const forecastTitle = {
-                                    budget: "Chạm trần ngân sách trước",
-                                    usage: "Chạm trần số lượt trước",
-                                    time: "Chạm trần thời gian trước",
-                                }[forecast.predictedBindingLimit];
+                                const shift = shiftFor(row.hourFrom, row.hourTo);
 
                                 const isEnabled =
                                     status === "active" ||
@@ -764,7 +660,13 @@ export default function PromotionsPage() {
 
                                 return (
                                     <tr key={row.id}>
-                                        <td>
+                                        <td tabIndex={busy ? -1 : 0} onClick={() => void openForm(row, true)}
+                                            onKeyDown={event => {
+                                                if (event.key === "Enter" || event.key === " ") {
+                                                    event.preventDefault();
+                                                    void openForm(row, true);
+                                                }
+                                            }}>
                                             <div className="table-item-title">
                                                 {row.name}
                                             </div>
@@ -783,7 +685,7 @@ export default function PromotionsPage() {
                                             </div>
 
                                             <p className="table-item-rule">
-                                                {row.naturalRuleText}
+                                                {row.naturalRuleText ?? ruleText(row.usageLimit, row.usageScope, row.oncePerMember)}
                                             </p>
 
                                             {row.description && (
@@ -796,37 +698,35 @@ export default function PromotionsPage() {
                                         <td>
                                             <span
                                                 className={
-                                                    row.discountType === "buy_x_get_y"
+                                                    row.discountType === "BUY_X_GET_Y"
                                                         ? "benefit-value benefit-value--text"
                                                         : "benefit-value"
                                                 }
                                             >
-                                                {row.discountType === "percent"
+                                                {row.discountType === "PERCENT"
                                                     ? `−${row.discountValue}%`
-                                                    : row.discountType === "fixed"
+                                                    : row.discountType === "FIXED"
                                                         ? `−${formatCurrency(row.discountValue)}`
-                                                        : row.discountType === "buy_x_get_y"
+                                                        : row.discountType === "BUY_X_GET_Y"
                                                             ? `Mua ${row.buyQuantity} tặng ${row.giftQuantity}`
                                                             : "Chưa cấu hình"}
                                             </span>
 
                                             <p className="table-item-line">
-                                                {row.productId
-                                                    ? `SKU ${row.productId}`
-                                                    : row.productCategory
-                                                        ? `Nhóm ${row.productCategory}`
+                                                {row.product?.code
+                                                    ? `Mã món ${row.product?.code}`
+                                                    : row.category?.name
+                                                        ? `Nhóm ${row.category?.name}`
                                                         : "Tất cả món"}
                                             </p>
 
                                             <p className="table-item-description">
-                                                Tối thiểu {row.minQuantity ?? 1} ly
+                                                Tối thiểu {row.discountType === "BUY_X_GET_Y"
+                                                    ? Math.max(row.minQuantity, (row.buyQuantity ?? 0) + (row.giftQuantity ?? 0))
+                                                    : row.minQuantity} ly
                                             </p>
+                                            {row.benefit && <p className="table-item-description">{row.benefit}</p>}
 
-                                            {row.benefit && (
-                                                <p className="table-item-description">
-                                                    {row.benefit}
-                                                </p>
-                                            )}
                                         </td>
 
                                         <td>
@@ -834,13 +734,13 @@ export default function PromotionsPage() {
                                                 <span>Tổng đã dùng</span>
 
                                                 <strong className="numeric">
-                                                    {row.usageCount.toLocaleString("vi-VN")} lượt
+                                                    {row.usage.count.toLocaleString("vi-VN")} lượt
                                                 </strong>
 
                                                 <span aria-hidden="true">·</span>
 
                                                 <strong className="numeric">
-                                                    {formatCurrency(row.budgetUsed)}
+                                                    {row.usage.budgetUsedVnd == null ? "—" : formatCurrency(row.usage.budgetUsedVnd)}
                                                 </strong>
                                             </div>
 
@@ -849,7 +749,7 @@ export default function PromotionsPage() {
                                                     <span>Số lượng</span>
 
                                                     <strong className="numeric">
-                                                        {row.usageCount.toLocaleString("vi-VN")}
+                                                        {row.usage.count.toLocaleString("vi-VN")}
                                                         <span className="table-metric-limit">
                                                             {" / "}
                                                             {capacity.toLocaleString("vi-VN")} lượt
@@ -862,12 +762,12 @@ export default function PromotionsPage() {
                                                     value={usagePercent}
                                                     variant="info"
                                                     valueText={
-                                                        `${row.usageCount.toLocaleString("vi-VN")}` +
+                                                        `${row.usage.count.toLocaleString("vi-VN")}` +
                                                         ` trên ${capacity.toLocaleString("vi-VN")} lượt`
                                                     }
                                                 />
 
-                                                {row.usageScope === "branch" && (
+                                                {row.usageScope === "BRANCH" && (
                                                     <p className="table-item-description">
                                                         Trần {row.usageLimit} lượt / chi nhánh
                                                     </p>
@@ -879,10 +779,10 @@ export default function PromotionsPage() {
                                                     <span>Ngân sách</span>
 
                                                     <strong className="numeric">
-                                                        {formatCurrency(row.budgetUsed)}
+                                                        {row.usage.budgetUsedVnd == null ? "—" : formatCurrency(row.usage.budgetUsedVnd)}
                                                         <span className="table-metric-limit">
                                                             {" / "}
-                                                            {formatCurrency(row.budget)}
+                                                            {formatCurrency(row.budgetVnd)}
                                                         </span>
                                                     </strong>
                                                 </div>
@@ -892,31 +792,21 @@ export default function PromotionsPage() {
                                                     value={budgetPercent}
                                                     variant="success"
                                                     valueText={
-                                                        `${formatCurrency(row.budgetUsed)}` +
-                                                        ` trên ${formatCurrency(row.budget)}`
+                                                        `${row.usage.budgetUsedVnd == null ? "—" : formatCurrency(row.usage.budgetUsedVnd)}` +
+                                                        ` trên ${formatCurrency(row.budgetVnd)}`
                                                     }
                                                 />
                                             </div>
 
                                             <div className="table-notice table-notice--warning">
-                                                <PromotionIcon
-                                                    name={
-                                                        forecast.predictedBindingLimit === "time"
-                                                            ? "clock"
-                                                            : "alert"
-                                                    }
-                                                />
-
-                                                <div>
-                                                    <strong>{forecastTitle}</strong>
-                                                    <p>{forecast.bindingLimitNote}</p>
-                                                </div>
+                                                <PromotionIcon name="clock" />
+                                                <div><strong>—</strong></div>
                                             </div>
                                         </td>
 
                                         <td>
                                             <p className="table-item-emphasis">
-                                                {row.stackWithOtherPromo === "exclusive"
+                                                {row.stacking === "EXCLUSIVE"
                                                     ? "Độc quyền một mã"
                                                     : "Cho phép gộp mã"}
                                             </p>
@@ -938,9 +828,8 @@ export default function PromotionsPage() {
                                                 Trùng phạm vi áp dụng với: <strong>{relatedCodes.join(", ")}</strong>.
                                                 Kiểm tra quy tắc cộng dồn và thứ tự ưu tiên khi áp dụng.
                                             </p>}
-                                            {relationError && <p className="table-item-description">Chưa đọc được các chương trình liên quan.</p>}
                                             {row.oncePerMember && <p className="table-item-description">Tối đa 1 lượt / SĐT hội viên.</p>}
-                                            {row.usageScope === "daily" && <p className="table-item-description">Giới hạn {row.usageLimit} lượt mỗi ngày.</p>}
+                                            {row.usageScope === "DAILY" && <p className="table-item-description">Giới hạn {row.usageLimit} lượt mỗi ngày.</p>}
 
                                             <p className="table-end-rule">
                                                 Dừng ngay khi hết thời gian, đủ lượt
@@ -950,9 +839,9 @@ export default function PromotionsPage() {
 
                                         <td>
                                             <div className="table-date-range">
-                                                <p>{formatDate(row.startDate)}</p>
+                                                <p>{formatDate(row.startsOn)}</p>
                                                 <p className="text-muted">
-                                                    → {formatDate(row.endDate)}
+                                                    → {formatDate(row.endsOn)}
                                                 </p>
                                             </div>
 
@@ -965,21 +854,17 @@ export default function PromotionsPage() {
 
                                             <div className="table-scope">
                                                 <p className="table-item-emphasis">
-                                                    {row.branchMode === "all"
+                                                    {row.branchMode === "ALL" || (row.branchMode === "EXCLUDE" && !row.branches.length)
                                                         ? "Toàn chuỗi"
-                                                        : `${row.branchMode === "exclude" ? "Trừ " : ""}${row.branchIds.join(", ") || "Không có CN"}`}
+                                                        : `${row.branchMode === "EXCLUDE" ? "Trừ " : ""}${row.branches.map(branch => branch.code).join(", ") || "Không có CN"}`}
                                                 </p>
 
                                                 <p>
-                                                    {row.channel === "all"
-                                                        ? "Mọi kênh"
-                                                        : channelLabels[row.channel]}
+                                                    {channelText(row.channels)}
                                                 </p>
 
                                                 <p>
-                                                    {row.shift === "all"
-                                                        ? "Mọi ca"
-                                                        : shiftLabels[row.shift]}
+                                                    {shift === "all" ? "Mọi ca" : shift === "custom" ? "Theo khung giờ" : shiftLabels[shift]}
                                                 </p>
                                             </div>
                                         </td>
@@ -992,8 +877,8 @@ export default function PromotionsPage() {
                                                         className="btn btn-secondary btn-icon table-action-button"
                                                         title={`Sửa ${row.code}`}
                                                         aria-label={`Sửa ${row.code}`}
-                                                        disabled={saving}
-                                                        onClick={() => openEdit(row)}
+                                                        disabled={busy || row.status === "ENDED"}
+                                                        onClick={() => void openForm(row)}
                                                     >
                                                         <PromotionIcon name="edit" />
                                                     </button>
@@ -1001,19 +886,10 @@ export default function PromotionsPage() {
                                                     <button
                                                         type="button"
                                                         className="btn btn-secondary btn-icon table-action-button"
-                                                        title={
-                                                            isEnabled
-                                                                ? "Dừng chương trình"
-                                                                : "Kích hoạt chương trình"
-                                                        }
-                                                        aria-label={
-                                                            `${isEnabled ? "Dừng" : "Kích hoạt"}` +
-                                                            ` chương trình ${row.code}`
-                                                        }
-                                                        disabled={saving}
-                                                        onClick={() => {
-                                                            void togglePromotionStatus(row.id);
-                                                        }}
+                                                        title={isEnabled ? "Kết thúc vĩnh viễn" : status === "draft" ? "Kích hoạt chương trình" : "Đã kết thúc"}
+                                                        aria-label={`${isEnabled ? "Kết thúc vĩnh viễn" : status === "draft" ? "Kích hoạt" : "Đã kết thúc"} chương trình ${row.code}`}
+                                                        disabled={busy || status === "ended"}
+                                                        onClick={() => isEnabled ? setEnding(row.id) : void activate(row)}
                                                     >
                                                         <PromotionIcon
                                                             name={isEnabled ? "pause" : "play"}
@@ -1033,15 +909,16 @@ export default function PromotionsPage() {
             {/* Modal Tạo chương trình khuyến mãi mới */}
             <Modal
                 open={isCreateOpen}
-                onClose={() => setIsCreateOpen(false)}
-                title={editing ? "Sửa chương trình khuyến mãi" : "Tạo chương trình khuyến mãi mới"}
+                onClose={() => { if (!saving) setIsCreateOpen(false); }}
+                title={readOnly ? "Chi tiết chương trình khuyến mãi" : editing ? "Sửa chương trình khuyến mãi" : "Tạo chương trình khuyến mãi mới"}
                 size="2xl"
-                footer={
+                footer={readOnly ? undefined :
                     <div className="flex items-center justify-between w-full flex-wrap gap-2">
                         <button
                             type="button"
                             className="btn btn-secondary h-10 text-xs"
-                            onClick={() => setForm(createForm())}
+                            disabled={saving}
+                            onClick={() => setForm(editing ? formFor(editing) : createForm())}
                         >
                             Nhập lại dữ liệu
                         </button>
@@ -1049,13 +926,14 @@ export default function PromotionsPage() {
                             <button
                                 type="button"
                                 className="btn btn-ghost h-10 text-xs"
+                                disabled={saving}
                                 onClick={() => setIsCreateOpen(false)}
                             >
                                 Hủy bỏ
                             </button>
                             <button
                                 type="submit"
-                                disabled={saving || !isChainAdmin || !!dataError}
+                                disabled={busy || !isChainAdmin}
                                 form="promotion-create-form"
                                 className="btn btn-primary h-10 text-xs"
                             >
@@ -1065,7 +943,8 @@ export default function PromotionsPage() {
                     </div>
                 }
             >
-                <form id="promotion-create-form" onSubmit={saveDraft} className="promotion-form space-y-4">
+                <form id="promotion-create-form" onSubmit={saveDraft} className="promotion-form">
+                    <fieldset className="space-y-4 min-w-0" disabled={readOnly || saving}>
                     {/* Phần 1: Thông tin & Thời gian */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="form-panel">
@@ -1083,12 +962,13 @@ export default function PromotionsPage() {
                                 />
                                 <PromotionInput
                                     id="promo-code"
+                                    readOnly={locked} maxLength={30}
                                     label="Mã chương trình"
                                     placeholder="Ví dụ: KM-004"
                                     value={form.code}
                                     onChange={(event) => updateForm("code", event.target.value)}
                                 />
-                                <PromotionInput id="promo-version" label="Phiên bản" value={String(editing?.version ?? 1)} readOnly />
+                                <PromotionInput id="promo-version" label="Phiên bản" value={String(editing?.lockVersion ?? 0)} readOnly />
                                 <div className="sm:col-span-2">
                                     <label className="form-label" htmlFor="promo-description">
                                         Mô tả và điều kiện áp dụng
@@ -1096,7 +976,7 @@ export default function PromotionsPage() {
                                     <textarea
                                         id="promo-description"
                                         className="form-input form-textarea w-full text-xs"
-                                        rows={2}
+                                        rows={2} maxLength={1000}
                                         placeholder="Điều kiện chi tiết, ghi chú phục vụ cho thu ngân và pha chế..."
                                         value={form.description}
                                         onChange={(event) => updateForm("description", event.target.value)}
@@ -1162,14 +1042,11 @@ export default function PromotionsPage() {
                                     className="form-input form-select w-full h-10 text-xs"
                                     value={form.channel}
                                     onChange={(event) => {
-                                        if (isChannel(event.target.value)) {
-                                            updateForm("channel", event.target.value);
-                                        }
+                                        updateForm("channel", event.target.value as PromotionChannel);
                                     }}
                                 >
-                                    <option value="all">Tất cả kênh</option>
-                                    {Object.entries(channelLabels).map(([value, label]) => (
-                                        <option key={value} value={value}>{label}</option>
+                                    {(Object.keys(channels) as PromotionChannel[]).map(value => (
+                                        <option key={value} value={value}>{value === "all" ? "Tất cả kênh" : channelText(channels[value])}</option>
                                     ))}
                                 </select>
                             </div>
@@ -1179,14 +1056,16 @@ export default function PromotionsPage() {
                                 <select
                                     id="promo-shift"
                                     className="form-input form-select w-full h-10 text-xs"
-                                    value={form.shift}
-                                    onChange={(event) => {
-                                        if (isShift(event.target.value)) {
-                                            updateForm("shift", event.target.value);
-                                        }
+                                    value={shiftFor(form.hourFrom, form.hourTo)}
+                                    onChange={event => {
+                                        if (event.target.value === "custom") return;
+                                        const [hourFrom, hourTo] = shiftHours[event.target.value as PromotionShift];
+                                        setForm(current => ({ ...current, hourFrom, hourTo }));
                                     }}
                                 >
                                     <option value="all">Tất cả ca</option>
+                                    {shiftFor(form.hourFrom, form.hourTo) === "custom" &&
+                                        <option value="custom" disabled>Theo khung giờ</option>}
                                     {Object.entries(shiftLabels).map(([value, label]) => (
                                         <option key={value} value={value}>{label}</option>
                                     ))}
@@ -1216,7 +1095,7 @@ export default function PromotionsPage() {
                         <div>
                             <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                                 <span className="text-xs font-semibold text-[var(--text)]">
-                                    Chi nhánh áp dụng ({form.branchIds.length}/{branches.length})
+                                    Chi nhánh áp dụng ({appliedCount}/{branches.length})
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                     <button
@@ -1250,7 +1129,7 @@ export default function PromotionsPage() {
                                             checked={form.branchMode === "all" || form.branchIds.includes(branch.id)}
                                             onChange={() => toggleBranch(branch.id)}
                                         />
-                                        <span className="truncate">{branch.id} · {branch.name}</span>
+                                        <span className="truncate">{branch.code} · {branch.name}</span>
                                     </label>
                                 ))}
                             </div>
@@ -1270,14 +1149,16 @@ export default function PromotionsPage() {
                                     onChange={(event) => updateForm("productId", event.target.value)}
                                 >
                                     <option value="">Tất cả món trong phạm vi nhóm đã chọn</option>
+                                    {editing?.product && !promotionProducts.some(item => item.id === editing.product?.id) &&
+                                        <option value={editing.product.id}>{editing.product.name}</option>}
                                     {promotionProducts.map((product) => (
-                                        <option key={product.id} value={product.id}>{product.name}</option>
+                                        <option key={product.id} value={product.id}>{product.code} · {product.name}</option>
                                     ))}
                                 </select>
                             </div>
 
                             <PromotionInput
-                                id="promo-min-quantity"
+                                id="promo-min-quantity" max={99}
                                 label="Số ly tối thiểu *"
                                 type="number"
                                 min="1"
@@ -1292,7 +1173,7 @@ export default function PromotionsPage() {
                                 label="Nội dung ưu đãi"
                                 placeholder="Ví dụ: Tặng 1 phần trân châu hoàng kim"
                                 value={form.benefit}
-                                onChange={(event) => updateForm("benefit", event.target.value)}
+                                onChange={event => updateForm("benefit", event.target.value)}
                             />
 
                             <PromotionInput
@@ -1300,22 +1181,22 @@ export default function PromotionsPage() {
                                 label="SKU quà cũ (xóa để kích hoạt ưu đãi có cấu trúc)"
                                 placeholder="Mã topping hoặc món phụ"
                                 value={form.giftProductId}
-                                onChange={(event) => updateForm("giftProductId", event.target.value)}
+                                onChange={event => updateForm("giftProductId", event.target.value)}
                             />
 
                             <PromotionInput
                                 id="promo-budget"
                                 label="Ngân sách tối đa (đ) *"
                                 type="number"
-                                min="0"
-                                step="1000"
+                                min="1" max="1000000000"
+                                step="1"
                                 required
                                 value={form.budget}
                                 onChange={(event) => updateForm("budget", event.target.value)}
                             />
 
                             <PromotionInput
-                                id="promo-limit"
+                                id="promo-limit" max={1000000}
                                 label="Giới hạn lượt sử dụng *"
                                 type="number"
                                 min="1"
@@ -1335,10 +1216,10 @@ export default function PromotionsPage() {
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
-                                    onClick={() => {
-                                        updateForm("naturalRuleText", "Áp dụng cho 100 lượt đến trước mỗi ngày");
+                                    disabled={locked} onClick={() => {
                                         updateForm("usageLimit", "100");
                                         updateForm("usageScope", "daily");
+                                        updateForm("naturalRuleText", "Áp dụng cho 100 lượt đến trước mỗi ngày");
                                     }}
                                 >
                                     100 lượt đến trước mỗi ngày
@@ -1347,10 +1228,10 @@ export default function PromotionsPage() {
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
-                                    onClick={() => {
-                                        updateForm("naturalRuleText", "50 lượt đầu tiên tại mỗi chi nhánh");
+                                    disabled={locked} onClick={() => {
                                         updateForm("usageLimit", "50");
                                         updateForm("usageScope", "branch");
+                                        updateForm("naturalRuleText", "50 lượt đầu tiên tại mỗi chi nhánh");
                                     }}
                                 >
                                     50 lượt mỗi chi nhánh
@@ -1359,23 +1240,23 @@ export default function PromotionsPage() {
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
-                                    onClick={() => {
-                                        updateForm("naturalRuleText", "Giới hạn 200 lượt trong khung giờ vàng của chương trình");
+                                    disabled={locked} onClick={() => {
                                         updateForm("usageLimit", "200");
                                         updateForm("usageScope", "chain");
+                                        updateForm("naturalRuleText", "Giới hạn 200 lượt trong khung giờ vàng của chương trình");
                                     }}
                                 >
                                     200 lượt giờ vàng
                                 </button>
-                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+                                <button type="button" className="btn btn-secondary btn-sm" disabled={locked} onClick={() => {
                                     updateForm("oncePerMember", true);
                                     updateForm("naturalRuleText", "Tối đa một lượt mỗi SĐT hội viên");
                                 }}>1 lượt mỗi SĐT hội viên</button>
-                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+                                <button type="button" className="btn btn-secondary btn-sm" disabled={locked} onClick={() => {
                                     updateForm("budget", "10000000");
+                                    updateForm("naturalRuleText", "Dừng khi hết 10.000.000 ₫ hoặc đủ 200 lượt");
                                     updateForm("usageLimit", "200");
                                     updateForm("usageScope", "chain");
-                                    updateForm("naturalRuleText", "Dừng khi hết 10.000.000 ₫ hoặc đủ 200 lượt");
                                 }}>10 triệu ₫ hoặc 200 lượt</button>
                             </div>
 
@@ -1383,7 +1264,7 @@ export default function PromotionsPage() {
                                 id="promo-natural-rule"
                                 label="Quy định dễ hiểu *"
                                 required
-                                value={form.naturalRuleText}
+                                value={form.naturalRuleText ?? (form.usageLimit ? ruleText(Number(form.usageLimit), form.usageScope.toUpperCase() as PromotionFields["usageScope"], form.oncePerMember) : "")}
                                 onChange={event => updateForm("naturalRuleText", event.target.value)}
                             />
 
@@ -1397,7 +1278,7 @@ export default function PromotionsPage() {
                                     Loại ưu đãi
                                     <select
                                         className="form-input form-select w-full"
-                                        value={form.discountType}
+                                        value={form.discountType} disabled={locked}
                                         onChange={event => {
                                             const value = event.target.value;
                                             if (
@@ -1423,7 +1304,7 @@ export default function PromotionsPage() {
                                     max={form.discountType === "percent" ? "100" : undefined}
                                     step="1"
                                     disabled={form.discountType === "buy_x_get_y"}
-                                    value={form.discountValue}
+                                    value={form.discountType === "buy_x_get_y" ? "0" : form.discountValue}
                                     onChange={event => updateForm("discountValue", event.target.value)}
                                 />
 
@@ -1435,8 +1316,10 @@ export default function PromotionsPage() {
                                         onChange={event => updateForm("productCategory", event.target.value)}
                                     >
                                         <option value="">Tất cả nhóm</option>
-                                        {[...new Set(products.map(product => product.category))].map(category => (
-                                            <option key={category} value={category}>{category}</option>
+                                        {editing?.category && !categories?.some(item => item.id === editing.category?.id) &&
+                                            <option value={editing.category.id}>{editing.category.name}</option>}
+                                        {categories?.map(category => (
+                                            <option key={category.id} value={category.id}>{category.name}</option>
                                         ))}
                                     </select>
                                 </label>
@@ -1449,7 +1332,7 @@ export default function PromotionsPage() {
                                             type="number"
                                             min="1"
                                             step="1"
-                                            value={form.buyQuantity}
+                                            value={form.buyQuantity} max={20} required
                                             onChange={event => updateForm("buyQuantity", event.target.value)}
                                         />
                                         <PromotionInput
@@ -1458,7 +1341,7 @@ export default function PromotionsPage() {
                                             type="number"
                                             min="1"
                                             step="1"
-                                            value={form.giftQuantity}
+                                            value={form.giftQuantity} max={20} required
                                             onChange={event => updateForm("giftQuantity", event.target.value)}
                                         />
                                     </>
@@ -1468,7 +1351,7 @@ export default function PromotionsPage() {
                                     Phạm vi trần lượt
                                     <select
                                         className="form-input form-select w-full"
-                                        value={form.usageScope}
+                                        value={form.usageScope} disabled={locked}
                                         onChange={event => {
                                             const value = event.target.value;
                                             if (value === "chain" || value === "branch" || value === "daily") {
@@ -1483,7 +1366,7 @@ export default function PromotionsPage() {
                                 </label>
 
                                 <label className="form-label">
-                                    <input type="checkbox" checked={form.oncePerMember}
+                                    <input type="checkbox" checked={form.oncePerMember} disabled={locked}
                                         onChange={event => updateForm("oncePerMember", event.target.checked)} />
                                     {" "}Tối đa một lượt mỗi SĐT hội viên
                                 </label>
@@ -1494,6 +1377,7 @@ export default function PromotionsPage() {
                                     min="1"
                                     max="5"
                                     step="1"
+                                    required
                                     value={form.priority}
                                     onChange={event => updateForm("priority", event.target.value)}
                                 />
@@ -1530,6 +1414,7 @@ export default function PromotionsPage() {
                             <span>Cho phép áp dụng cộng dồn với mã giảm giá/voucher khác</span>
                         </label>
                     </div>
+                    </fieldset>
                 </form>
             </Modal>
         </div>

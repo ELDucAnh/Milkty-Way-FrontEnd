@@ -1,96 +1,31 @@
-import { useEffect, useState } from "react";
-import { can, checkLogin, scopedBranch } from "../../utils/auth";
-import { getSalesBranches } from "../../data/sales/branches";
+import { useState } from "react";
+import { scopedBranch } from "../../utils/auth";
 import { useToast } from "../../components/common/useToast";
+import { usePromotionData } from "./usePromotionData";
+import { canOperate } from "../shared/operations-api";
 import { formatCurrency, SalesPageHeader } from "./sales-support";
-import {
-    listScopedPromotions,
-    promotionAppliesAtBranch,
-    promotionUsageCapacity,
-    getPromotionStatus,
-    setBranchPromotions,
-    PROMOTIONS_CHANGED,
-    STORAGE_PROMOTIONS,
-    type Promotion,
-} from "../shared/promotions-store";
+import { appliesAtBranch, promotionError, setBranchScope, usageCapacity, type Promotion } from "./promotions-api";
 
 export default function BranchPromotionsPage() {
     const toast = useToast();
     const [branchSearch, setBranchSearch] = useState("");
-    const isChainAdmin = checkLogin() === "owner" && can("promotion.manage");
+    const isChainAdmin = canOperate("promotions.manage");
     const userBranch = scopedBranch();
-    const [promotions, setPromotions] = useState<Promotion[]>([]);
-    const [branches, setBranches] = useState<ReturnType<typeof getSalesBranches>>([]);
-    const [dataError, setDataError] = useState("");
+    const { campaigns, locations, branches, branchIds, dataError, retryFailed } = usePromotionData();
+    const promotions = campaigns.data ?? [];
     const [saving, setSaving] = useState(false);
+    const busy = saving || campaigns.loading || locations.loading || !!dataError;
 
-    function reload() {
-        try {
-            const allBranches = getSalesBranches();
-            setBranches(isChainAdmin
-                ? allBranches
-                : allBranches.filter(branch => branch.id === userBranch));
-            setPromotions(listScopedPromotions());
-            setDataError("");
-        } catch (error) {
-            setDataError(
-                error instanceof Error ? error.message : "Không đọc được dữ liệu.",
-            );
-        }
-    }
-
-    useEffect(() => {
-        reload();
-        const refresh = () => reload();
-        const storage = (event: StorageEvent) => {
-            if (event.key === STORAGE_PROMOTIONS || event.key === null) reload();
-        };
-        window.addEventListener(PROMOTIONS_CHANGED, refresh);
-        window.addEventListener("storage", storage);
-        return () => {
-            window.removeEventListener(PROMOTIONS_CHANGED, refresh);
-            window.removeEventListener("storage", storage);
-        };
-    }, [userBranch, isChainAdmin]);
-    async function togglePromotionForBranch(promoId: string, branchId: string) {
-        if (!isChainAdmin || saving) return;
-
-        const promotion = promotions.find(row => row.id === promoId);
-        if (!promotion) return;
-
+    async function updateScope(branchId: string, enabled: boolean, rows: Promotion[]) {
+        if (!isChainAdmin || busy) return;
         setSaving(true);
         try {
-            await setBranchPromotions(
-                branchId,
-                !promotionAppliesAtBranch(promotion, branchId),
-                promoId,
-            );
-            reload();
+            await setBranchScope(branchId, enabled, rows);
             toast.success("Đã cập nhật phạm vi chi nhánh.");
         } catch (error) {
-            toast.error(
-                error instanceof Error ? error.message : "Không cập nhật được phạm vi.",
-            );
+            toast.error(promotionError(error));
         } finally {
-            setSaving(false);
-        }
-    }
-
-    async function toggleAllForBranch(branchId: string, enable: boolean) {
-        if (!isChainAdmin || saving) return;
-
-        setSaving(true);
-        try {
-            await setBranchPromotions(branchId, enable);
-            reload();
-            toast.success(
-                enable ? "Đã bật phân bổ tại chi nhánh." : "Đã tắt phân bổ tại chi nhánh.",
-            );
-        } catch (error) {
-            toast.error(
-                error instanceof Error ? error.message : "Không cập nhật được phạm vi.",
-            );
-        } finally {
+            campaigns.reload();
             setSaving(false);
         }
     }
@@ -115,7 +50,7 @@ export default function BranchPromotionsPage() {
 
             {dataError && (
                 <div className="card mb-4 text-rose-700" role="alert">
-                    {dataError}
+                    {dataError} Nhấn Enter trong ô tìm chi nhánh để thử lại.
                 </div>
             )}
             <section className="space-y-6" aria-label="Ma trận khuyến mãi theo chi nhánh">
@@ -128,7 +63,7 @@ export default function BranchPromotionsPage() {
                         <div className="stat-card-body">
                             <div className="stat-label">Chi nhánh áp dụng</div>
                             <div className="stat-value">
-                                {branches.filter((b) => promotions.some(p => promotionAppliesAtBranch(p, b.id))).length} / {branches.length}
+                                {branches.filter((b) => promotions.some(p => appliesAtBranch(p, b.id))).length} / {branches.length}
                             </div>
                             <div className="stat-sub-label">{userBranch ? `Phạm vi ${userBranch}` : "Toàn chuỗi TP.HCM"}</div>
                         </div>
@@ -140,7 +75,7 @@ export default function BranchPromotionsPage() {
                         <div className="stat-card-body">
                             <div className="stat-label">Chương trình đang chạy</div>
                             <div className="stat-value text-emerald-600">
-                                {promotions.filter(r => getPromotionStatus(r) === "active").length}
+                                {promotions.filter(r => r.effectiveStatus === "ACTIVE").length}
                             </div>
                             <div className="stat-sub-label">Áp dụng trực tiếp tại quầy &amp; app</div>
                         </div>
@@ -152,7 +87,7 @@ export default function BranchPromotionsPage() {
                         <div className="stat-card-body">
                             <div className="stat-label">Tổng ngân sách Marketing</div>
                             <div className="stat-value text-amber-600">
-                                {formatCurrency(promotions.reduce((sum, r) => sum + r.budget, 0))}
+                                {formatCurrency(promotions.reduce((sum, r) => sum + r.budgetVnd, 0))}
                             </div>
                             <div className="stat-sub-label">{userBranch ? `Ngân sách CT tại ${userBranch}` : "Hạn mức toàn chuỗi tháng này"}</div>
                         </div>
@@ -164,7 +99,7 @@ export default function BranchPromotionsPage() {
                         <div className="stat-card-body">
                             <div className="stat-label">Lượt sử dụng tối đa</div>
                             <div className="stat-value text-blue-600">
-                                {promotions.reduce((sum, r) => sum + (promotionUsageCapacity(r) ?? r.usageLimit), 0).toLocaleString("vi-VN")}
+                                {promotions.reduce((sum, r) => sum + (usageCapacity(r, branchIds)), 0).toLocaleString("vi-VN")}
                             </div>
                             <div className="stat-sub-label">Giới hạn chống lạm thu</div>
                         </div>
@@ -188,6 +123,7 @@ export default function BranchPromotionsPage() {
                                 className="form-input w-full h-10 text-xs"
                                 placeholder="Tìm mã hoặc tên chi nhánh..."
                                 value={branchSearch}
+                                onKeyDown={event => { if (event.key === "Enter" && dataError) retryFailed(); }}
                                 onChange={(e) => setBranchSearch(e.target.value)}
                             />
                         </div>
@@ -206,16 +142,16 @@ export default function BranchPromotionsPage() {
                             </thead>
                             <tbody>
                                 {branches
-                                    .filter((b) => !branchSearch || `${b.id} ${b.name}`.toLowerCase().includes(branchSearch.toLowerCase()))
+                                    .filter((b) => !branchSearch || `${b.code} ${b.name}`.toLowerCase().includes(branchSearch.toLowerCase()))
                                     .map((branch) => {
                                         const activePromos = promotions.filter(promotion =>
-                                            promotionAppliesAtBranch(promotion, branch.id) &&
-                                            getPromotionStatus(promotion) === "active"
+                                            appliesAtBranch(promotion, branch.id) &&
+                                            promotion.effectiveStatus === "ACTIVE"
                                         );
                                         return (
                                             <tr key={branch.id}>
                                                 <td className="font-mono font-bold text-[var(--primary)] whitespace-nowrap">
-                                                    {branch.id}
+                                                    {branch.code}
                                                 </td>
                                                 <td>
                                                     <div className="font-semibold text-sm">{branch.name}</div>
@@ -224,18 +160,18 @@ export default function BranchPromotionsPage() {
                                                 <td>
                                                     <div className="flex flex-wrap gap-2 py-1">
                                                         {promotions.map((promo) => {
-                                                            const isEnabled = promotionAppliesAtBranch(promo, branch.id);
+                                                            const isEnabled = appliesAtBranch(promo, branch.id);
                                                             return (
                                                                 <button
                                                                     key={promo.id}
                                                                     type="button"
-                                                                    disabled={!isChainAdmin || saving || !!dataError}
-                                                                    onClick={() => togglePromotionForBranch(promo.id, branch.id)}
+                                                                    disabled={!isChainAdmin || busy || promo.status === "ENDED"}
+                                                                    onClick={() => updateScope(branch.id, !isEnabled, [promo])}
                                                                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${isEnabled
                                                                         ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
                                                                         : "bg-gray-50 text-gray-400 border-gray-200 line-through hover:bg-gray-100"
                                                                         }`}
-                                                                    title={`Nhấp để ${isEnabled ? "tắt" : "bật"} ${promo.name} tại ${branch.id}`}
+                                                                    title={`Nhấp để ${isEnabled ? "tắt" : "bật"} ${promo.name} tại ${branch.code}`}
                                                                 >
                                                                     <span className={`w-2 h-2 rounded-full ${isEnabled ? "bg-emerald-500" : "bg-gray-300"}`}></span>
                                                                     {promo.code}: {promo.name}
@@ -255,8 +191,9 @@ export default function BranchPromotionsPage() {
                                                         <button
                                                             type="button"
                                                             className="btn btn-secondary btn-sm text-xs disabled:opacity-60 disabled:cursor-not-allowed"
-                                                            disabled={!isChainAdmin || saving || !!dataError}
-                                                            onClick={() => toggleAllForBranch(branch.id, true)}
+                                                            disabled={!isChainAdmin || busy || !promotions.some(row =>
+                                                                row.status !== "ENDED" && !appliesAtBranch(row, branch.id))}
+                                                            onClick={() => updateScope(branch.id, true, promotions)}
                                                             title="Bật toàn bộ ưu đãi cho chi nhánh này"
                                                         >
                                                             Bật tất cả
@@ -264,8 +201,9 @@ export default function BranchPromotionsPage() {
                                                         <button
                                                             type="button"
                                                             className="btn btn-secondary btn-sm text-xs disabled:opacity-60 disabled:cursor-not-allowed text-rose-600 hover:bg-rose-50"
-                                                            disabled={!isChainAdmin || saving || !!dataError}
-                                                            onClick={() => toggleAllForBranch(branch.id, false)}
+                                                            disabled={!isChainAdmin || busy || !promotions.some(row =>
+                                                                row.status !== "ENDED" && appliesAtBranch(row, branch.id))}
+                                                            onClick={() => updateScope(branch.id, false, promotions)}
                                                             title="Tạm ngưng ưu đãi tại chi nhánh này khi quá tải quầy bar"
                                                         >
                                                             Tắt tất cả

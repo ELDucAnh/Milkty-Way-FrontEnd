@@ -4,9 +4,10 @@ import { getBackendStaff } from "../../utils/backend-auth";
 import {
     can, isCashier, scopedBranch, currentStaff,
 } from "../../utils/auth";
-import { listBranches, listManagedBranches } from "../inventory/inventory-api";
+import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
+import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { allOperationRows, canOperate, inBranchScope, listTerminals, operationPage, readOperation, type Terminal } from "../shared/operations-api";
+import { allOperationRows, canOperate, inBranchScope, listShiftTerminals, operationPage, readOperation, type Terminal } from "../shared/operations-api";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
@@ -36,13 +37,14 @@ type ShiftRecord = {
 };
 
 async function loadShiftSnapshot() {
-  const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listBranches())).filter(({ id }) => inBranchScope(id));
+  const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listScopedBranches())).filter(({ id }) => inBranchScope(id));
   const data = await Promise.all(branches.map(async ({ id, code }) => {
     const [terminals, shifts] = await Promise.all([
-      listTerminals(id),
+      listShiftTerminals(id),
       allOperationRows<ShiftRecord>((page, size) => operationPage("/cash-shifts", page, { branchId: id }, size)),
     ]);
-    return { code, terminals, shifts };
+    const primary = branchTerminal(id, terminals) ?? terminals[0];
+    return { code, terminals: primary ? [primary] : [], shifts };
   }));
   return {
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),

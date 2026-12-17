@@ -19,7 +19,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
   const navigate = useNavigate();
   const user = sessionUser();
   const [fullName, setFullName] = useState(staff.name);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(() => getBackendStaff()?.phone ?? "");
   const [address, setAddress] = useState("");
   const employeeCode = getBackendStaff()?.employeeCode ?? staff.staffId;
   const [newPassword, setNewPassword] = useState("");
@@ -122,7 +122,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
             </div>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-[var(--text)]">Hotline:</span>
-              {phone}
+              {phone || "—"}
             </div>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-[var(--text)]">Gia nhập:</span>

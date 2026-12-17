@@ -1,4 +1,7 @@
 import { setBackendSession, type Role } from "./auth";
+import { branchTerminal } from "./branch-terminal";
+import type { Branch } from "../pages/inventory/inventory-api";
+import type { Terminal } from "../pages/shared/operations-api";
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "http://localhost:3000/api/v1").replace(/\/+$/, "");
 const roles = {
@@ -18,6 +21,7 @@ export type BackendStaff = {
   id: string;
   employeeCode: string;
   email: string;
+  phone?: string | null;
   fullName: string;
   role: keyof typeof roles;
   status: "ACTIVE" | "LOCKED";
@@ -34,8 +38,6 @@ export type BackendStaff = {
 
 type Credentials = { accessToken: string; expiresIn: number };
 type SessionStatus = "loading" | "ready" | "error";
-type Branch = { id: string; code: string };
-type Terminal = { id: string; code: string };
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code?: string, message?: string, readonly details?: Record<string, unknown>) {
@@ -78,6 +80,9 @@ function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
 let credentials: Credentials | null = null;
 let staff: BackendStaff | null = null;
 let activeBranchId: string | null = null;
+let scopeBranches: Branch[] = [];
+let scopeTerminals: Terminal[] | undefined;
+let scopeExpiresAt = 0;
 let activeTerminalId: string | null = null;
 let status: SessionStatus = "loading";
 let restoring: Promise<void> | undefined;
@@ -87,6 +92,10 @@ if (typeof window !== "undefined") setBackendSession(null);
 
 export const getBackendStaff = () => staff;
 export const getBackendBranchId = () => activeBranchId;
+// Reuse only complete results from this session's recent /auth/me bootstrap.
+export const getScopeBranches = () => Date.now() < scopeExpiresAt ? scopeBranches : [];
+export const getScopeTerminals = (branchId: string) =>
+  Date.now() < scopeExpiresAt && activeBranchId === branchId ? scopeTerminals : undefined;
 export const getBackendTerminalId = () => activeTerminalId;
 export const getSessionStatus = () => status;
 
@@ -123,13 +132,16 @@ function clearSession(nextStatus: SessionStatus) {
   credentials = null;
   staff = null;
   activeBranchId = null;
+  scopeBranches = [];
+  scopeTerminals = undefined;
+  scopeExpiresAt = 0;
   activeTerminalId = null;
   status = nextStatus;
   setBackendSession(null);
 }
 
 async function readAssignment(profile: BackendStaff, accessToken: string) {
-  const unassigned = { branchId: null, branchCode: null, counterCode: null, terminalId: null };
+  const unassigned = { branchId: null, branchCode: null, counterCode: null, terminalId: null, scoped: [] as Branch[], terminals: undefined };
   const assignedBranches = new Set(profile.scopes.flatMap(
     (scope) => scope.kind === "BRANCH" ? scope.branchIds : [],
   ));
@@ -140,7 +152,7 @@ async function readAssignment(profile: BackendStaff, accessToken: string) {
     const endpoint = "/branches?pageSize=100";
     const first = await requestResult<Branch[]>(endpoint);
     const branches = first.data;
-    if (first.meta && !branches.some(({ id }) => assignedBranches.has(id))) {
+    if (first.meta && branches.filter(({ id }) => assignedBranches.has(id)).length < assignedBranches.size) {
       const remaining = await Promise.all(Array.from(
         { length: Math.ceil(first.meta.total / first.meta.pageSize) - 1 },
         (_, index) => request<Branch[]>(`${endpoint}&page=${index + 2}`),
@@ -154,13 +166,22 @@ async function readAssignment(profile: BackendStaff, accessToken: string) {
     const branch = branches.find((entry) => entry.id === assignment?.branchId);
     if (!branch) return unassigned;
 
-    const counter = assignment?.terminalId
-      ? await request<Terminal[]>(`/pos-terminals?branchId=${branch.id}&pageSize=100`, {
-          headers: bearer(accessToken),
-        }).then((terminals) => terminals.find((terminal) => terminal.id === assignment.terminalId))
-          .catch(() => undefined)
-      : undefined;
-    return { branchId: branch.id, branchCode: branch.code, counterCode: counter?.code ?? null, terminalId: counter?.id ?? null };
+    const scoped = branches.filter(({ id }) => assignedBranches.has(id));
+    let terminals: Terminal[] | undefined;
+    if (profile.role === "POS_STAFF" || assignment?.terminalId) {
+      const url = `/pos-terminals?branchId=${branch.id}&pageSize=100`;
+      const options = { headers: bearer(accessToken) };
+      try {
+        const result = await requestResult<Terminal[]>(url, options);
+        const pages = result.meta ? Math.ceil(result.meta.total / result.meta.pageSize) : 1;
+        const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) },
+          (_, index) => request<Terminal[]>(`${url}&page=${index + 2}`, options)));
+        terminals = result.data.concat(...rest);
+      } catch { /* Keep the branch but never assume access to a terminal. */ }
+    }
+    const counter = branchTerminal(branch.id, terminals ?? [], assignment?.terminalId);
+    return { branchId: branch.id, branchCode: branch.code, counterCode: counter?.code ?? null,
+      terminalId: counter?.id ?? null, terminals, scoped: scoped.length === assignedBranches.size ? scoped : [] };
   } catch {
     return unassigned;
   }
@@ -173,7 +194,10 @@ async function loadSession(next: Credentials): Promise<void> {
     throw new ApiError(401);
   }
   const role = roles[profile.role];
-  const { branchId, branchCode, counterCode, terminalId } = await readAssignment(profile, next.accessToken);
+  const { branchId, branchCode, counterCode, terminalId, scoped, terminals } = await readAssignment(profile, next.accessToken);
+  scopeBranches = scoped;
+  scopeTerminals = terminals;
+  scopeExpiresAt = Date.now() + 30_000;
   credentials = next;
   staff = profile;
   activeBranchId = branchId;

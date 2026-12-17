@@ -3,11 +3,12 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { getBackendStaff } from "../../utils/backend-auth";
-import { listBranches, listManagedBranches } from "../inventory/inventory-api";
+import { getBackendStaff, getBackendTerminalId } from "../../utils/backend-auth";
+import { branchTerminal } from "../../utils/branch-terminal";
+import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { formatCurrency } from "../shared/formatters";
-import { canOperate, inBranchScope, listTerminals, operationPage, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listShiftTerminals, operationPage, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
 import { fieldText, operationDate, OperationsPager, submitForm } from "../shared/operations-ui";
 
 type CashShift = {
@@ -19,7 +20,7 @@ type Panel = { kind: "terminal" | "open" } | { kind: "close" | "summary"; shift:
 
 export default function CashOperationsPage() {
   const isAdmin = getBackendStaff()?.role === "ADMIN";
-  const branchQuery = useInventoryQuery(isAdmin ? listManagedBranches : listBranches);
+  const branchQuery = useInventoryQuery(isAdmin ? listManagedBranches : listScopedBranches);
   const branches = branchQuery.data?.filter(({ id }) => inBranchScope(id)) ?? [];
   const [selectedBranch, setSelectedBranch] = useState("");
   const branch = branches.find(({ id }) => id === selectedBranch) ?? branches[0];
@@ -28,11 +29,13 @@ export default function CashOperationsPage() {
   const [status, setStatus] = useState("");
   const [panel, setPanel] = useState<Panel>();
   const toast = useToast();
-  const loadTerminals = useCallback(() => branchId ? listTerminals(branchId) : Promise.resolve([]), [branchId]);
+  const loadTerminals = useCallback(() => branchId ? listShiftTerminals(branchId) : Promise.resolve([]), [branchId]);
   const loadShifts = useCallback(() => branchId
     ? operationPage<CashShift>("/cash-shifts", page, { branchId, status })
     : Promise.resolve({ data: [], meta: undefined }), [branchId, page, status]);
   const terminals = useInventoryQuery(loadTerminals);
+  const terminal = branchTerminal(branchId, terminals.data ?? [], getBackendTerminalId());
+  const displayedTerminal = terminal ?? terminals.data?.[0];
   const shifts = useInventoryQuery(loadShifts);
   const canOpen = canOperate("shifts.open");
   const canClose = canOperate("shifts.close");
@@ -40,16 +43,16 @@ export default function CashOperationsPage() {
   const close = () => setPanel(undefined);
   function saved(message: string) {
     close();
-    terminals.reload();
-    shifts.reload();
+    if (panel?.kind === "terminal") terminals.reload();
+    else shifts.reload();
     toast.success(message);
   }
 
   return <div className="space-y-5">
     <InventoryHeader title="Quầy và ca bán" subtitle="Ghi nhận ca và số tiền mặt đếm tại quầy.">
       <div className="flex flex-wrap gap-2">
-        {canOperate("terminals.create") && <button className="btn btn-secondary" disabled={!branch?.isActive} onClick={() => setPanel({ kind: "terminal" })}>Thêm quầy</button>}
-        {canOpen && <button className="btn btn-primary" disabled={!branch?.isActive || !terminals.data?.some(({ isActive }) => isActive)} onClick={() => setPanel({ kind: "open" })}>Mở ca</button>}
+        {canOperate("terminals.create") && <button className="btn btn-secondary" disabled={!branch?.isActive || terminals.data?.length !== 0} onClick={() => setPanel({ kind: "terminal" })}>Thêm quầy</button>}
+        {canOpen && <button className="btn btn-primary" disabled={!branch?.isActive || !terminal} onClick={() => setPanel({ kind: "open" })}>Mở ca</button>}
       </div>
     </InventoryHeader>
     <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
@@ -64,10 +67,10 @@ export default function CashOperationsPage() {
         </label>
         <InventoryError message={terminals.error} retry={terminals.reload} />
         <h2 className="font-semibold">Quầy được phép xem</h2>
-        {terminals.loading ? <p role="status">Đang tải quầy…</p> : terminals.data?.length ?
-          <ul className="flex flex-wrap gap-2">{terminals.data.map((item) => <li key={item.id}>
-            <Badge variant={item.isActive ? "success" : "gray"}>{item.code}{item.isActive ? "" : " · Tạm ngừng"}</Badge>
-          </li>)}</ul> : <p className="text-sm text-[var(--muted)]">Chưa có quầy.</p>}
+        {terminals.loading ? <p role="status">Đang tải quầy…</p> : displayedTerminal ?
+          <ul className="flex flex-wrap gap-2"><li>
+            <Badge variant={displayedTerminal.isActive ? "success" : "gray"}>{displayedTerminal.code}{displayedTerminal.isActive ? "" : " · Tạm ngừng"}</Badge>
+          </li></ul> : <p className="text-sm text-[var(--muted)]">Chưa có quầy.</p>}
       </section>
       <InventoryError message={shifts.error} retry={shifts.reload} />
       <section className="card overflow-hidden">
@@ -93,14 +96,14 @@ export default function CashOperationsPage() {
         {shifts.data?.meta && <OperationsPager page={page} total={shifts.data.meta.total} onChange={setPage} />}
       </section>
       {panel?.kind === "summary" && <ShiftSummary shiftId={panel.shift.id} onClose={close} />}
-      {panel && panel.kind !== "summary" && <ShiftWriteDialog key={panel.kind} panel={panel} branchId={branchId} terminals={terminals.data ?? []} onClose={close} onSaved={saved} />}
+      {panel && panel.kind !== "summary" && <ShiftWriteDialog key={panel.kind} panel={panel} branchId={branchId} terminal={terminal} onClose={close} onSaved={saved} />}
     </>}
   </div>;
 }
 
-function ShiftWriteDialog({ panel, branchId, terminals, onClose, onSaved }: {
+function ShiftWriteDialog({ panel, branchId, terminal, onClose, onSaved }: {
   panel: Exclude<Panel, { kind: "summary" }>;
-  branchId: string; terminals: Terminal[]; onClose: () => void; onSaved: (message: string) => void;
+  branchId: string; terminal: Terminal | null; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const { saving, error, run } = useInventorySave();
   const title = panel.kind === "terminal" ? "Thêm quầy" : panel.kind === "open" ? "Mở ca" : "Đóng ca";
@@ -110,7 +113,8 @@ function ShiftWriteDialog({ panel, branchId, terminals, onClose, onSaved }: {
         await writeOperation("/pos-terminals", "POST", { code: fieldText(form, "code"), branchId });
         onSaved("Đã tạo quầy.");
       } else if (panel.kind === "open") {
-        await writeOperation("/cash-shifts/open", "POST", { terminalId: fieldText(form, "terminal"), openingCashVnd: Number(fieldText(form, "cash")) });
+        if (!terminal) return;
+        await writeOperation("/cash-shifts/open", "POST", { terminalId: terminal.id, openingCashVnd: Number(fieldText(form, "cash")) });
         onSaved("Đã mở ca.");
       } else if ("shift" in panel && panel.kind === "close") {
         await writeOperation(`/cash-shifts/${panel.shift.id}/close`, "POST", { closingCashVnd: Number(fieldText(form, "cash")), note: fieldText(form, "note") || null });
@@ -120,8 +124,8 @@ function ShiftWriteDialog({ panel, branchId, terminals, onClose, onSaved }: {
       <fieldset disabled={saving} className="grid gap-3">
         {panel.kind === "terminal" ? <label className="form-label">Mã quầy<input className="form-input" name="code" required maxLength={40} pattern="[A-Za-z0-9_\-]+" /></label> : <>
           {panel.kind === "open" && <label className="form-label">Quầy
-            <select aria-label="Quầy" className="form-input form-select" name="terminal" required>
-              {terminals.filter(({ isActive }) => isActive).map(({ id, code }) => <option value={id} key={id}>{code}</option>)}
+            <select aria-label="Quầy" className="form-input form-select" name="terminal" disabled>
+              {terminal && <option value={terminal.id}>{terminal.code}</option>}
             </select>
           </label>}
           {panel.kind === "close" && <p>Quầy <strong>{panel.shift.terminalCode}</strong></p>}

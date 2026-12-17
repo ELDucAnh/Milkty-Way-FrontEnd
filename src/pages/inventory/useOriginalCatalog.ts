@@ -115,7 +115,7 @@ export function useOriginalCatalog(mode: "branches" | "categories" | "products" 
     ]);
     const scope = branches.filter((branch) => inBranchScope(branch.id));
     const counts = new Map(await Promise.all(mode === "branches" ? scope.map(async (branch) =>
-      [branch.id, (await listTerminals(branch.id)).length] as const,
+      [branch.id, (await listTerminals(branch.id)).length ? 1 : 0] as const,
     ) : []));
     const [availability, { recipes, ingredients, recipeDetails, recipeHistory }] = await Promise.all([
       detail ? loadAvailability(branches) : emptyAvailability,

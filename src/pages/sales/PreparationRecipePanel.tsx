@@ -1,6 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { getPreparationRequirements, preparationRequirementsBody, type KdsOrder, type PreparationGroup } from "./preparation-api";
+
+const ingredientKinds = { RAW: "F0", PREPARED: "F1", PACKAGING: "Bao bì" } as const;
 
 export interface PreparationSelection {
   orderId: string;
@@ -230,12 +232,33 @@ export default function PreparationRecipePanel({ order, group, selection }: {
     group: PreparationGroup;
     selection: PreparationSelection;
 }) {
+    const guide = group.item.recipe;
+    // The server rounds after scaling, so a batch needs its own totals.
+    const cup = selection.quantity === 1 ? guide : undefined;
     const body = preparationRequirementsBody(order.branchId, group.item, selection.quantity);
-    const load = useCallback(() => getPreparationRequirements(body), [body]);
-    const { data: recipe, error, loading, reload } = useInventoryQuery(load);
-    const warnings = [...new Set(recipe?.lines.flatMap(line => line.errors.map(item => item.message)))];
-    const steps = recipe?.lines[0]?.steps ?? [];
-    const sku = recipe?.lines[0]?.sku;
+    const variantId = group.item.variantId;
+    // Only /catalog/requirements returns the SKU shown in the existing panel header.
+    const skus = useRef(new Map<string, string>());
+    const hasCup = !!cup;
+    // Queue polling recreates objects even when the recipe is unchanged.
+    const batchRecipe = selection.quantity > 1 ? JSON.stringify(guide) : undefined;
+    const load = useCallback(async () => {
+        const cachedSku = skus.current.get(variantId);
+        if (hasCup && cachedSku) return { sku: cachedSku, requirements: null };
+        const requirements = await getPreparationRequirements(body);
+        const sku = requirements.lines[0]?.sku;
+        if (sku) skus.current.set(variantId, sku);
+        return { sku, requirements };
+    }, [body, hasCup, variantId, batchRecipe]);
+    const { data: result, error, loading, reload } = useInventoryQuery(load);
+    const data = result?.requirements;
+    const totals = cup?.perCup ?? data?.totals;
+    const warnings = [...new Set(data?.lines.flatMap(line => line.errors.map(item => item.message)))];
+    if (guide?.complete === false && !warnings.length) {
+        warnings.push("Món hoặc topping chưa có đủ công thức đã duyệt.");
+    }
+    const steps = cup?.steps ?? data?.lines[0]?.steps ?? guide?.steps ?? [];
+    const sku = result?.sku;
 
     return (
         <aside className="min-w-0 space-y-4" aria-labelledby="kds-recipe-title">
@@ -252,14 +275,14 @@ export default function PreparationRecipePanel({ order, group, selection }: {
                 </p>}
             </div>
             <InventoryError message={error} retry={reload} />
-            {loading && <p role="status">Đang tải định lượng…</p>}
+            {loading && !cup && <p role="status">Đang tải định lượng…</p>}
             {warnings.length > 0 && (
                 <div role="status" className="rounded bg-amber-50 p-3 text-sm text-amber-800">
                     <strong>Chưa đủ dữ liệu công thức</strong>
                     <ul className="mt-1 list-disc space-y-1 pl-5">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
                 </div>
             )}
-            {recipe && recipe.totals.length > 0 && (
+            {totals && totals.length > 0 && (
                 <div className="overflow-x-auto">
                     <table className="data-table kds-recipe-table">
                         <caption className="pb-2 text-left font-semibold">Định mức nguyên liệu</caption>
@@ -269,10 +292,10 @@ export default function PreparationRecipePanel({ order, group, selection }: {
                             <th scope="col" className="py-2 pr-2 text-right">Chuẩn M/ly</th>
                             <th scope="col" className="py-2 text-right">Cần đong {selection.quantity} ly</th>
                         </tr></thead>
-                        <tbody>{recipe.totals.map(row => (
+                        <tbody>{totals.map(row => (
                             <tr key={row.inventoryItemId} className="border-b border-[var(--border)]">
                                 <td className="py-2 pr-2">{row.name}</td>
-                                <td className="py-2 pr-2">—</td>
+                                <td className="py-2 pr-2">{row.kind ? ingredientKinds[row.kind] ?? "—" : "—"}</td>
                                 <td className="whitespace-nowrap py-2 pr-2 text-right">—</td>
                                 <td className="whitespace-nowrap py-2 text-right font-semibold text-emerald-700">
                                     {formatAmount(row.quantity)} {row.unitCode}
@@ -290,7 +313,7 @@ export default function PreparationRecipePanel({ order, group, selection }: {
                     </ol>
                 </section>
             )}
-            {recipe && !warnings.length && !recipe.totals.length && !steps.length &&
+            {totals && !warnings.length && !totals.length && !steps.length &&
                 <p className="text-sm text-[var(--muted)]">Món này chưa có định lượng hoặc bước pha từ BE.</p>}
         </aside>
     );
