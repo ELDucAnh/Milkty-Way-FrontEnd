@@ -108,35 +108,11 @@ const defaultPermissions: { section: string; rows: PermissionRow[] }[] = permiss
 
 export default function RolesPage() {
   const toast = useToast();
-  const [permissions, setPermissions] = useState(defaultPermissions);
+  const permissions = defaultPermissions;
 
-  function togglePermission(
-    sectionIdx: number,
-    rowIdx: number,
-    role: "manager" | "cashier" | "warehouse"
-  ) {
-    if (isManager() && (role === "manager" || !permissions[sectionIdx].rows[rowIdx].manager)) {
-      toast.warning("Quản lý chi nhánh chỉ phân quyền cho Thu ngân / Nhân viên kho trong phạm vi quyền của mình.");
-      return;
-    }
-    setPermissions((prev) => {
-      const cloned = JSON.parse(JSON.stringify(prev));
-      cloned[sectionIdx].rows[rowIdx][role] = !cloned[sectionIdx].rows[rowIdx][role];
-      return cloned;
-    });
-  }
-
-  function handleResetDefault() {
-    setPermissions(defaultPermissions);
-    toast.info("Đã hoàn tác về cấu hình mặc định ban đầu", { title: "Hoàn Tác" });
-  }
-
-  function handleSave() {
-    toast.success("Đã cập nhật chính sách phân quyền cho toàn hệ thống chuỗi!", {
-      title: "Đã Lưu Phân Quyền",
-    });
-  }
-
+  function togglePermission() { toast.warning("Backend chưa có API sửa ma trận quyền."); }
+  function handleResetDefault() { toast.info("Ma trận đang hiển thị để tham khảo."); }
+  function handleSave() { toast.warning("Backend chưa có API lưu ma trận quyền."); }
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -265,14 +241,14 @@ export default function RolesPage() {
                 </tr>
               </thead>
               <tbody>
-                {permissions.map((sec, secIdx) => (
+                {permissions.map((sec) => (
                   <Fragment key={sec.section}>
                     <tr className="bg-[var(--background)]">
                       <td colSpan={5} className="font-extrabold text-[var(--text)] text-xs uppercase tracking-wide">
                         {sec.section}
                       </td>
                     </tr>
-                    {sec.rows.map((row, rowIdx) => (
+                    {sec.rows.map((row) => (
                       <tr key={row.id}>
                         <td className="pl-6 font-medium text-[var(--text)]">{row.name}</td>
                         <td className="text-center">
@@ -289,7 +265,7 @@ export default function RolesPage() {
                             type="checkbox"
                             checked={row.manager}
                             disabled={isManager()}
-                            onChange={() => togglePermission(secIdx, rowIdx, "manager")}
+                            onChange={() => togglePermission()}
                             className="accent-[#22B573] cursor-pointer disabled:cursor-not-allowed"
                             aria-label={`Quyền ${row.name} cho Quản lý chi nhánh`}
                           />
@@ -304,7 +280,7 @@ export default function RolesPage() {
                             type="checkbox"
                             checked={row.cashier}
                             disabled={isManager() && !row.manager}
-                            onChange={() => togglePermission(secIdx, rowIdx, "cashier")}
+                            onChange={() => togglePermission()}
                             className="accent-[#22B573] cursor-pointer disabled:cursor-not-allowed"
                             aria-label={`Quyền ${row.name} cho Thu ngân`}
                           />
@@ -314,7 +290,7 @@ export default function RolesPage() {
                             type="checkbox"
                             checked={row.warehouse}
                             disabled={isManager() && !row.manager}
-                            onChange={() => togglePermission(secIdx, rowIdx, "warehouse")}
+                            onChange={() => togglePermission()}
                             className="accent-[#22B573] cursor-pointer disabled:cursor-not-allowed"
                             aria-label={`Quyền ${row.name} cho Nhân viên kho`}
                           />

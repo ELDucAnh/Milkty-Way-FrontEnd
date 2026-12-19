@@ -1,10 +1,15 @@
+import { branchTerminal } from "../../utils/branch-terminal";
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { can, homePath, scopedBranch } from "../../utils/auth";
+import { allOperationRows, canOperate, operationPage, readOperation, writeOperation, type StaffRow } from "../shared/operations-api";
+import { fieldText, submitForm } from "../shared/operations-ui";
+import { listScopedBranches } from "../inventory/inventory-api";
+import { InventoryError, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
+import { homePath, scopedBranch } from "../../utils/auth";
 
 interface UserEmployee {
   id: string;
@@ -23,142 +28,152 @@ interface UserEmployee {
   avatarBg: string;
 }
 
-const mockEmployees: UserEmployee[] = [
-  {
-    id: "EMP-01",
-    name: "Nguyễn Hoàng Long",
-    email: "long.nh@MilktyWay.vn",
-    code: "NV-ADMIN-01",
-    role: "Chủ Doanh Nghiệp",
-    roleTone: "purple",
-    branch: "Trụ Sở Chính — Toàn Quyền",
-    branchBadge: "purple",
-    phone: "0903 123 456",
-    shiftStatus: "Online (Đang làm việc)",
-    shiftTone: "success",
-    lastLogin: "28/10/2026 20:45 (Thiết bị Web HQ)",
-    initials: "NL",
-    avatarBg: "bg-emerald-600",
-  },
-  {
-    id: "EMP-02",
-    name: "Trần Thu Hà",
-    email: "ha.tt@MilktyWay.vn",
-    code: "NV-QL-CN05",
-    role: "Quản Lý Chi Nhánh",
-    roleTone: "info",
-    branch: "CN05 — Sư Vạn Hạnh (Q.10)",
-    branchBadge: "info",
-    phone: "0912 888 999",
-    shiftStatus: "Đang Trực Ca 2",
-    shiftTone: "success",
-    lastLogin: "28/10/2026 19:15 (Máy POS Quầy 1)",
-    initials: "TH",
-    avatarBg: "bg-blue-600",
-  },
-  {
-    id: "EMP-03",
-    name: "Lê Quốc Tuấn Anh",
-    email: "anh.lqt@MilktyWay.vn",
-    code: "NV-POS-01",
-    role: "Thu Ngân Quầy POS",
-    roleTone: "warning",
-    branch: "CN01 — Máy POS 1 (Nguyễn Huệ)",
-    branchBadge: "info",
-    phone: "0938 111 222",
-    shiftStatus: "Đang Mở Ca Bán",
-    shiftTone: "success",
-    lastLogin: "28/10/2026 14:02 (POS Cảm ứng)",
-    initials: "LA",
-    avatarBg: "bg-amber-600",
-  },
-  {
-    id: "EMP-04",
-    name: "Vũ Minh Khoa",
-    email: "khoa.vm@MilktyWay.vn",
-    code: "NV-KHO-01",
-    role: "Nhân Viên Kho Chi Nhánh",
-    roleTone: "gray",
-    branch: "Kho Tổng Trung Tâm (Bình Tân) — Điều phối CN",
-    branchBadge: "info",
-    phone: "0977 333 444",
-    shiftStatus: "Nghỉ Giữa Ca",
-    shiftTone: "gray",
-    lastLogin: "28/10/2026 17:30 (Máy quét mã vạch)",
-    initials: "VK",
-    avatarBg: "bg-slate-600",
-  },
-  {
-    id: "EMP-05",
-    name: "Phạm Gia Bảo",
-    email: "bao.pg@MilktyWay.vn",
-    code: "NV-TN-0501",
-    role: "Thu Ngân Quầy POS",
-    roleTone: "warning",
-    branch: "CN05 — Máy POS 1 (Sư Vạn Hạnh)",
-    branchBadge: "info",
-    phone: "0938 555 666",
-    shiftStatus: "Đang Mở Ca Bán",
-    shiftTone: "success",
-    lastLogin: "28/10/2026 14:00 (POS Cảm ứng)",
-    initials: "PB",
-    avatarBg: "bg-amber-600",
-  },
-  {
-    id: "EMP-06",
-    name: "Ngô Thị Mai",
-    email: "mai.nt@MilktyWay.vn",
-    code: "NV-KHO-0501",
-    role: "Nhân Viên Kho Chi Nhánh",
-    roleTone: "gray",
-    branch: "CN05 — Kho quầy Sư Vạn Hạnh",
-    branchBadge: "info",
-    phone: "0977 777 888",
-    shiftStatus: "Đang Trực Ca 2",
-    shiftTone: "success",
-    lastLogin: "28/10/2026 13:45 (Máy quét mã vạch)",
-    initials: "NM",
-    avatarBg: "bg-slate-600",
-  },
-];
+const legacyRoles = {
+  ADMIN: ["Chủ Doanh Nghiệp", "purple"],
+  BRANCH_MANAGER: ["Quản Lý Chi Nhánh", "info"],
+  POS_STAFF: ["Thu Ngân Quầy POS", "warning"],
+  INVENTORY_STAFF: ["Nhân Viên Kho Chi Nhánh", "gray"],
+} as const;
 
-const BRANCH_OPTIONS = [
-  "CN01 — Bến Nghé (Quận 1)",
-  "CN02 — Bàn Cờ (Quận 3)",
-  "CN03 — Chợ Lớn (Quận 5)",
-  "CN04 — Tân Hưng (Quận 7)",
-  "CN05 — Hàng Xanh (Bình Thạnh)",
-  "CN06 — Làng Đại Học (Thủ Đức)",
-  "CN07 — Bảy Hiền (Tân Bình)",
-  "CN08 — Cityland (Gò Vấp)",
-  "CN09 — Phan Xích Long (Phú Nhuận)",
-  "CN10 — Thảo Điền (TP. Thủ Đức)",
-  "CN11 — Celadon (Tân Phú)",
-  "CN12 — Sư Vạn Hạnh (Quận 10)",
-  "Kho Tổng Trung Tâm (Bình Tân)",
-  "Trụ Sở Chính (Văn Phòng Điều Hành)",
-];
+const loadEmployees = () => allOperationRows<StaffRow>((page, size) => operationPage("/users", page, {}, size));
 
-const STORAGE_USERS_KEY = "milktyway.users.extra.v1";
+function employeeList(staff: StaffRow[], branches: CreationOptions["branches"]) {
+  const branchNames = new Map(branches.map(({ id, code, name }) => [id, code + " — " + name]));
+  const employees = staff.map((row): UserEmployee => {
+    const [role, roleTone] = legacyRoles[row.role];
+    return { id: row.id, name: row.fullName, email: row.email, code: row.employeeCode, role, roleTone,
+      branch: row.role === "ADMIN" ? "Toàn chuỗi" : [...new Set(row.assignments.map(({ branchId }) => branchId ? branchNames.get(branchId) ?? branchId : "Kho được phân công"))].join(", ") || "Chưa phân công",
+      branchBadge: row.role === "ADMIN" ? "purple" : "info", phone: row.phone ?? "—",
+      shiftStatus: "—", shiftTone: "gray", lastLogin: "—",
+      initials: row.fullName.trim().split(/\s+/).slice(-2).map((part) => part.charAt(0)).join("").toUpperCase(),
+      avatarBg: row.role === "ADMIN" ? "bg-purple-600" : "bg-slate-600",
+    };
+  });
+  return { employees, branchOptions: Array.from(branchNames.values()) };
+}
 
-function loadStoredUsers(): UserEmployee[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_USERS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return [...parsed, ...mockEmployees];
-    }
-  } catch {
-    // ignore
-  }
-  return mockEmployees;
+type CreationOptions = {
+  roles: Array<Exclude<StaffRow["role"], "ADMIN">>;
+  branches: Array<{ id: string; code: string; name: string }>;
+  warehouses: Array<{ id: string; code: string; name: string; branchId: string | null }>;
+  terminals: Array<{ id: string; code: string; branchId: string }>;
+};
+
+const loadCreationOptions = () => readOperation<CreationOptions>("/users/creation-options");
+
+function AddEmployeeModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const options = useInventoryQuery(loadCreationOptions);
+  const { saving, error, run } = useInventorySave();
+  const [role, setRole] = useState("POS_STAFF");
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const isWarehouse = role === "INVENTORY_STAFF";
+  const isCashier = role === "POS_STAFF";
+  const branches = options.data?.branches ?? [];
+  const central = isWarehouse && options.data?.warehouses.some(warehouse => warehouse.branchId === null);
+  const branch = selectedBranch || branches[0]?.id || (central ? "central" : "");
+  const branchId = branch === "central" ? null : branch;
+  const terminal = isCashier ? branchTerminal(branchId, options.data?.terminals ?? []) : null;
+  const missingTerminal = isCashier && !!branchId && !terminal;
+  const warehouses = options.data?.warehouses.filter(item => item.branchId === branchId) ?? [];
+  const close = () => { if (!saving) onClose(); };
+
+  const handleAddUser = submitForm(form => {
+    if (saving || !options.data || !branch || missingTerminal) return;
+    void run(async () => {
+      await writeOperation("/users", "POST", {
+        fullName: fieldText(form, "fullName"),
+        employeeCode: fieldText(form, "employeeCode"),
+        email: fieldText(form, "email"),
+        phone: fieldText(form, "phone") || null,
+        password: form.get("password"),
+        role,
+        branchId,
+        warehouseId: isWarehouse ? fieldText(form, "warehouseId") : null,
+        terminalId: terminal?.id ?? null,
+      });
+      onSaved();
+    });
+  });
+
+  return (
+    <Modal open onClose={close} title="Thêm Nhân Viên &amp; Gán Chi Nhánh Mới" size="lg">
+      <form onSubmit={handleAddUser} className="space-y-4">
+        <InventoryError message={options.error} retry={options.reload} />
+        <fieldset className="space-y-4 min-w-0" disabled={saving || !options.data}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="form-label" htmlFor="staff-name">Họ và Tên Nhân Viên <span className="text-red-500">*</span></label>
+              <input id="staff-name" name="fullName" className="form-input" placeholder="Nguyễn Văn A..." maxLength={120} required />
+            </div>
+            <div>
+              <label className="form-label" htmlFor="staff-code">Mã Nhân Sự <span className="text-red-500">*</span></label>
+              <input id="staff-code" name="employeeCode" className="form-input" maxLength={40} pattern="[A-Za-z0-9_\-]+" required />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="form-label" htmlFor="staff-email">Email Đăng Nhập <span className="text-red-500">*</span></label>
+              <input id="staff-email" type="email" name="email" className="form-input" placeholder="ten@MilktyWay.vn" maxLength={254} required />
+            </div>
+            <div>
+              <label className="form-label" htmlFor="staff-phone">Số Điện Thoại <span className="text-red-500">*</span></label>
+              <input id="staff-phone" type="tel" name="phone" className="form-input" placeholder="09xxxxxxxx" pattern="0[0-9]{9}" required />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="form-label" htmlFor="staff-role">Vai Trò Nghiệp Vụ <span className="text-red-500">*</span></label>
+              <select id="staff-role" className="form-input form-select" value={role} required
+                onChange={event => {
+                  setRole(event.target.value);
+                  if (selectedBranch === "central") setSelectedBranch("");
+                }}>
+                {options.data?.roles.map(value => <option key={value} value={value}>{legacyRoles[value][0]}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="form-label" htmlFor="staff-branch">Gán Chi Nhánh Công Tác <span className="text-red-500">*</span></label>
+              <select id="staff-branch" className="form-input form-select" value={branch} required
+                disabled={branches.length === 1 && !central} onChange={event => setSelectedBranch(event.target.value)}>
+                {branches.map(item => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
+                {central && <option value="central">Kho tổng</option>}
+              </select>
+            </div>
+            {isWarehouse && <div>
+              <label className="form-label" htmlFor="staff-warehouse">Kho <span className="text-red-500">*</span></label>
+              <select key={branch} id="staff-warehouse" name="warehouseId" className="form-input form-select" defaultValue="" required>
+                <option value="">{warehouses.length ? "Chọn kho" : "Chưa có kho hoạt động"}</option>
+                {warehouses.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+              </select>
+            </div>}
+          </div>
+          <div>
+            <label className="form-label" htmlFor="staff-password">Mật Khẩu Ban Đầu (Mặc định)</label>
+            <input id="staff-password" type="password" name="password" defaultValue="MilktyWay@2026" className="form-input" autoComplete="new-password" minLength={12} maxLength={256} required />
+            <p className="text-xs text-[var(--muted)] mt-1">Mật khẩu cần ít nhất 12 ký tự.</p>
+          </div>
+        </fieldset>
+        <InventoryError message={missingTerminal ? "Chi nhánh chưa có quầy hoạt động." : error} />
+        <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border)]">
+          <button type="button" className="btn btn-secondary" onClick={close} disabled={saving}>Hủy Bỏ</button>
+          <button type="submit" className="btn btn-primary" disabled={saving || !options.data || !branch || missingTerminal || (isWarehouse && !warehouses.length)}>
+            {saving ? "Đang lưu…" : "Tạo Tài Khoản"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }
 
 export default function UsersPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const branchScope = scopedBranch();
-  const [employees, setEmployees] = useState<UserEmployee[]>(loadStoredUsers);
+  const query = useInventoryQuery(loadEmployees);
+  const locations = useInventoryQuery(listScopedBranches);
+  const { employees, branchOptions: BRANCH_OPTIONS } = useMemo(
+    () => employeeList(query.data ?? [], locations.data ?? []), [query.data, locations.data],
+  );
   const [search, setSearch] = useState("");
   const [selectedBranch, setSelectedBranch] = useState("");
   const [selectedRole, setSelectedRole] = useState("");
@@ -166,22 +181,7 @@ export default function UsersPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<UserEmployee | null>(null);
 
-  const defaultBranchForScope =
-    (branchScope
-      ? BRANCH_OPTIONS.find((opt) => opt.startsWith(`${branchScope} `)) ?? branchScope
-      : BRANCH_OPTIONS[0]);
-
-  // Form states
-  const [formName, setFormName] = useState("");
-  const [formCode, setFormCode] = useState("NV-TN-0104");
-  const [formEmail, setFormEmail] = useState("");
-  const [formPhone, setFormPhone] = useState("");
-  const [formRole, setFormRole] = useState("Thu Ngân Quầy POS");
-  const [formBranch, setFormBranch] = useState(defaultBranchForScope);
-  const canAddEmployee = can("user.manageBranch");
-  const assignableRoles = branchScope
-    ? ["Thu Ngân Quầy POS", "Nhân Viên Kho Chi Nhánh"]
-    : ["Quản Lý Chi Nhánh", "Thu Ngân Quầy POS", "Nhân Viên Kho Chi Nhánh", "Chủ Doanh Nghiệp (Admin)"];
+  const canAddEmployee = canOperate("users.create");
 
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
@@ -205,71 +205,6 @@ export default function UsersPage() {
       return matchSearch && matchBranch && matchRole && matchShift;
     });
   }, [employees, search, selectedBranch, selectedRole, selectedShift, branchScope]);
-
-  function handleAddUser(e: React.FormEvent) {
-    e.preventDefault();
-    if (!canAddEmployee) return;
-    if (!assignableRoles.includes(formRole)) {
-      toast.warning("Quản lý chi nhánh chỉ được tạo tài khoản Thu ngân hoặc Nhân viên kho.");
-      return;
-    }
-    const targetBranch = branchScope ? defaultBranchForScope : formBranch;
-    if (branchScope && !targetBranch.includes(branchScope)) {
-      toast.warning(`Chỉ được phân công nhân viên vào chi nhánh ${branchScope}.`);
-      return;
-    }
-    if (!formName.trim() || !formEmail.trim() || !formPhone.trim()) {
-      toast.warning("Vui lòng điền đầy đủ các thông tin bắt buộc!");
-      return;
-    }
-
-    const nextIndex = employees.length + 1;
-    const newEmp: UserEmployee = {
-      id: `EMP-${String(nextIndex).padStart(2, "0")}`,
-      name: formName.trim(),
-      email: formEmail.trim(),
-      code: formCode.trim() || `NV-TN-01${String(nextIndex).padStart(2, "0")}`,
-      role: formRole,
-      roleTone:
-        formRole.includes("Chủ")
-          ? "purple"
-          : formRole.includes("Quản Lý")
-            ? "info"
-            : formRole.includes("Thu Ngân")
-              ? "warning"
-              : "gray",
-      branch: targetBranch,
-      branchBadge: targetBranch.includes("Trụ Sở") ? "purple" : "info",
-      phone: formPhone.trim(),
-      shiftStatus: "Mới tạo (Chưa vào ca)",
-      shiftTone: "gray",
-      lastLogin: "Chưa từng đăng nhập",
-      initials: formName
-        .split(" ")
-        .slice(-2)
-        .map((w) => w[0]?.toUpperCase())
-        .join("") || "NV",
-      avatarBg: "bg-teal-600",
-    };
-
-    const next = [...employees, newEmp];
-    setEmployees(next);
-    try {
-      const mockIds = new Set(mockEmployees.map((m) => m.id));
-      localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(next.filter((e) => !mockIds.has(e.id))));
-    } catch {
-      // ignore storage error
-    }
-    setShowAddModal(false);
-    setFormName("");
-    setFormCode(`NV-TN-01${String(nextIndex + 1).padStart(2, "0")}`);
-    setFormEmail("");
-    setFormPhone("");
-
-    toast.success("Đã thêm nhân viên và kích hoạt phân quyền chi nhánh!", {
-      title: "Thành Công",
-    });
-  }
 
   return (
     <div className="space-y-6">
@@ -310,12 +245,14 @@ export default function UsersPage() {
       </div>
 
       {/* Stats Grid */}
+      <InventoryError message={query.error} retry={query.reload} />
+      <InventoryError message={locations.error} retry={locations.reload} />
       {!branchScope && (<section aria-label="Thống kê nhân sự">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           <StatCard
             label="Tổng Nhân Sự Chuỗi"
-            value="64 Nhân viên"
-            subLabel="Hoạt động tại 12 chi nhánh & VP"
+            value={employees.length + " Nhân viên"}
+            subLabel="Trong phạm vi tài khoản"
             tone="info"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -328,9 +265,9 @@ export default function UsersPage() {
           />
           <StatCard
             label="Đang Trong Ca Làm Việc"
-            value="38 Nhân viên"
+            value="—"
             valueClassName="text-[var(--primary)]"
-            subLabel="Ca chiều (14:00 - 22:30)"
+            subLabel="Chưa có dữ liệu ca theo nhân viên"
             tone="primary"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -341,7 +278,7 @@ export default function UsersPage() {
           />
           <StatCard
             label="Quản Lý Chi Nhánh"
-            value="12 Quản lý"
+            value={employees.filter((person) => person.role === legacyRoles.BRANCH_MANAGER[0]).length + " Quản lý"}
             subLabel="Phụ trách đối soát ca & hủy hỏng"
             tone="purple"
             icon={
@@ -352,7 +289,7 @@ export default function UsersPage() {
           />
           <StatCard
             label="Thu Ngân & Barista"
-            value="42 Nhân viên"
+            value={employees.filter((person) => person.role === legacyRoles.POS_STAFF[0]).length + " Nhân viên"}
             valueClassName="text-[var(--warning)]"
             subLabel="Vận hành máy POS & Quầy bar"
             tone="warning"
@@ -502,7 +439,7 @@ export default function UsersPage() {
           {/* Pagination */}
           <div className="flex items-center justify-between px-5 py-3 border-t border-[var(--border)] text-xs text-[var(--muted)]">
             <div>
-              Hiển thị 1 - {filteredEmployees.length} trong tổng số {branchScope ? `${filteredEmployees.length} nhân viên chi nhánh ${branchScope}` : "64 nhân viên chuỗi 12 chi nhánh"}
+              Hiển thị 1 - {filteredEmployees.length} trong tổng số {branchScope ? `${filteredEmployees.length} nhân viên chi nhánh ${branchScope}` : employees.length + " nhân viên"}
             </div>
             <div className="flex gap-1">
               <button type="button" className="btn btn-secondary btn-sm" disabled>
@@ -525,127 +462,14 @@ export default function UsersPage() {
         </div>
       </section>
 
-      {/* Add Employee Modal */}
-      <Modal
-        open={showAddModal}
+      {showAddModal && <AddEmployeeModal
         onClose={() => setShowAddModal(false)}
-        title="Thêm Nhân Viên &amp; Gán Chi Nhánh Mới"
-        size="lg"
-      >
-        <form onSubmit={handleAddUser} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="form-label">
-                Họ và Tên Nhân Viên <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="Nguyễn Văn A..."
-                value={formName}
-                onChange={(e) => setFormName(e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label className="form-label">Mã Nhân Sự</label>
-              <input
-                type="text"
-                className="form-input"
-                value={formCode}
-                onChange={(e) => setFormCode(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="form-label">
-                Email Đăng Nhập <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="email"
-                className="form-input"
-                placeholder="ten@MilktyWay.vn"
-                value={formEmail}
-                onChange={(e) => setFormEmail(e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label className="form-label">
-                Số Điện Thoại <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="tel"
-                className="form-input"
-                placeholder="09xxxxxxxx"
-                value={formPhone}
-                onChange={(e) => setFormPhone(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="form-label">
-                Vai Trò Nghiệp Vụ <span className="text-red-500">*</span>
-              </label>
-              <select
-                className="form-input form-select"
-                value={formRole}
-                onChange={(e) => setFormRole(e.target.value)}
-                required
-              >
-                {assignableRoles.map((role) => (
-                  <option key={role}>{role}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="form-label">
-                Gán Chi Nhánh Công Tác <span className="text-red-500">*</span>
-              </label>
-              <select
-                className="form-input form-select"
-                value={branchScope ? defaultBranchForScope : formBranch}
-                disabled={!!branchScope}
-                onChange={(e) => setFormBranch(e.target.value)}
-                required
-              >
-                {BRANCH_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="form-label">Mật Khẩu Ban Đầu (Mặc định)</label>
-            <input
-              type="password"
-              className="form-input"
-              defaultValue="MilktyWay@2026"
-            />
-            <p className="text-xs text-[var(--muted)] mt-1">
-              Nhân viên sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.
-            </p>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border)]">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setShowAddModal(false)}
-            >
-              Hủy Bỏ
-            </button>
-            <button type="submit" className="btn btn-primary">
-              Tạo Tài Khoản
-            </button>
-          </div>
-        </form>
-      </Modal>
+        onSaved={() => {
+          setShowAddModal(false);
+          query.reload();
+          toast.success("Đã tạo tài khoản nhân viên.");
+        }}
+      />}
 
       {/* Employee Details Modal */}
       <Modal

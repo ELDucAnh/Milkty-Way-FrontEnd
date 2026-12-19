@@ -1,23 +1,14 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 
 export default function ForgotPasswordPage() {
   const toast = useToast();
-  const navigate = useNavigate();
   const [email, setEmail] = useState("");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email) return;
-
-    toast.success("Đã gửi mã xác thực khôi phục mật khẩu vào hòm thư nội bộ!", {
-      title: "Đã Gửi Thư",
-    });
-
-    setTimeout(() => {
-      navigate("/reset-password");
-    }, 1000);
+    toast.warning("Backend chưa hỗ trợ khôi phục mật khẩu nhân viên.");
   }
 
   return (

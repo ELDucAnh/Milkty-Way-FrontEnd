@@ -1,355 +1,152 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import Modal from "../common/Modal";
-import { findPosMember } from "../../data/sales/members";
-import { checkLogin } from "../../utils/auth";
-import { useEffect, useRef, useState, type ReactNode } from "react";
 import ConfirmDialog from "../common/ConfirmDialog";
 import { useToast } from "../common/useToast";
 import { formatCurrency } from "../../utils/format";
-import {
-  assertPosCheckoutEditable,
-  createPosOrderExclusive,
-} from "../../pages/shared/sales-orders-store";
-import {
-  parsePromotionCodes,
-  quotePromotionCheckout,
-  PROMOTIONS_CHANGED,
-  STORAGE_PROMOTIONS,
-  type PromotionQuote,
-} from "../../pages/shared/promotions-store";
+import { MAX_LINE_QUANTITY, type CartLine } from "../../pages/sales/pos-catalog-api";
+import { MAX_POS_MONEY, posOrderResultLabel, promotionNotice, type CartQuote, type PosPayment } from "../../pages/sales/pos-order-api";
+import { orderDiscountVnd, orderPaymentMethods, type OrderDetail } from "../../pages/sales/order-api";
 
-import { parsePercentage as validPercentage, type PosLine } from "../../pages/shared/sales-pricing";
-import { savePosDraft, listPosDrafts, restorePosDraft, type PosDraft } from "../../pages/shared/pos-drafts-store";
-export type PosCartItem = PosLine;
+const paymentMethods = ["CASH", "BANK_TRANSFER", "CARD"] as const;
 
-export interface PosCartProps {
-    items: readonly PosCartItem[];
-    onRemove: (id: string) => void;
-    onClear: () => void;
-    branchId: string;
-    staffId: string;
-    counterId: string;
-    shiftId: string;
-    customizer: ReactNode;
-    onQuantity: (id: string, quantity: number) => void;
-    onRestore: (items: PosCartItem[]) => void;
-}
-
-export default function PosCart({ items, onRemove, onClear, branchId, staffId, counterId, shiftId, onRestore, customizer, onQuantity }: PosCartProps) {
+export default function PosCart({ items, quote, quoteError, busy, branchId, counterId, onChange, pendingTakeaway,
+    customerPhone, onMemberLookup, promotionCodes, onApplyCodes, checkoutError, checkingOut, pending, checkoutBlocked, activeShift, shiftLoading,
+    onReloadShift, needsPriceReview, onAcceptPrices, onCheckout, lastOrder }: {
+  items: CartLine[]; quote: CartQuote | null; quoteError: string; busy: boolean;
+  branchId: string; counterId: string; onChange: (items: CartLine[]) => void;
+  pendingTakeaway: boolean;
+  customerPhone: string; onMemberLookup: (phone: string) => Promise<string | undefined>;
+  promotionCodes: string[]; onApplyCodes: (codes: string[]) => Promise<string | undefined>;
+  checkoutError: string; checkingOut: boolean; pending: boolean; checkoutBlocked: boolean;
+  activeShift: boolean; shiftLoading: boolean; onReloadShift: () => void;
+  needsPriceReview: boolean; onAcceptPrices: () => void;
+  onCheckout: (payment?: PosPayment, note?: string) => Promise<void>;
+  lastOrder?: OrderDetail;
+}) {
     const toast = useToast();
     const [panel, setPanel] = useState<"member" | "voucher" | "drafts" | null>(null);
-    const [channel, setChannel] = useState<"counter" | "takeaway">("counter");
-    const [orderNote, setOrderNote] = useState("");
     const [clearOpen, setClearOpen] = useState(false);
-    const [paymentMethod, setPaymentMethod] = useState("cash");
-    const [phone, setPhone] = useState("");
-    const [memberInfo, setMemberInfo] = useState<string | null>(null);
-    const [memberName, setMemberName] = useState<string>("");
-    const [voucher, setVoucher] = useState("");
-    const [promotionCodes, setPromotionCodes] = useState<string[]>([]);
-    const [, refreshPromotions] = useState(0);
-
-    useEffect(() => {
-        const refresh = () => refreshPromotions(value => value + 1);
-        const storage = (event: StorageEvent) => {
-            if (event.key === STORAGE_PROMOTIONS || event.key === null) refresh();
-        };
-        const timer = window.setInterval(refresh, 30000);
-        window.addEventListener(PROMOTIONS_CHANGED, refresh);
-        window.addEventListener("storage", storage);
-
-        return () => {
-            window.clearInterval(timer);
-            window.removeEventListener(PROMOTIONS_CHANGED, refresh);
-            window.removeEventListener("storage", storage);
-        };
-    }, []);
-    const [discountInput, setDiscountInput] = useState("");
-    const [flatDiscount, setFlatDiscount] = useState(0);
-    const [taxInput, setTaxInput] = useState("10");
+    const [confirmPayment, setConfirmPayment] = useState<Exclude<PosPayment["method"], "CASH">>();
+    const [selectedMethod, setPaymentMethod] = useState<PosPayment["method"]>("CASH");
     const [paidInput, setPaidInput] = useState("");
+    const [note, setNote] = useState("");
+    const [memberPhone, setMemberPhone] = useState("");
+    const [memberError, setMemberError] = useState("");
+    const [codeInput, setCodeInput] = useState("");
+    const codes = [...new Set(codeInput.toUpperCase().split(/[,;\s]+/).filter(Boolean))];
+    const codeError = codes.length > 5 ? "Chỉ được dùng tối đa 5 mã." :
+        codes.some(code => code.length > 30) ? "Mỗi mã tối đa 30 ký tự." : "";
+    const codesChanged = codes.join(",") !== promotionCodes.join(",");
+    const total = quote?.isValid && !quoteError ? quote.totalVnd : null;
+    const freeOrder = total === 0;
+    const paymentMethod = freeOrder ? "CASH" : selectedMethod;
+    const tendered = freeOrder ? 0 : Number(paidInput);
+    const validTender = freeOrder || (!!paidInput && Number.isSafeInteger(tendered) && tendered >= 0 && tendered <= MAX_POS_MONEY);
+    const canPay = !busy && items.length > 0 && activeShift && !needsPriceReview &&
+        total !== null && total <= MAX_POS_MONEY && (paymentMethod !== "CASH" || (validTender && tendered >= total));
+    const checkoutDisabled = checkingOut || checkoutBlocked || (!pending && !canPay);
+    const receipt = items.length === 0 ? lastOrder : undefined;
+    const cashPayment = receipt?.status !== "CANCELLED" && receipt?.paymentStatus === "PAID"
+        ? receipt.payments.find(payment => payment.method === "CASH" && payment.status === "SUCCEEDED") : undefined;
+    const change = cashPayment?.changeVnd ?? (total !== null && !freeOrder && validTender ? Math.max(0, tendered - total) : null);
+    const unavailable = (action: string) => toast.warning("Chưa có API " + action + ".");
+    const startCheckout = useCallback(() => {
+        if (checkoutDisabled) return;
+        if (pending) { void onCheckout(); return; }
+        if (paymentMethod === "CASH") void onCheckout({ method: "CASH", tenderedVnd: tendered }, note.trim());
+        else setConfirmPayment(paymentMethod);
+    }, [checkoutDisabled, pending, onCheckout, paymentMethod, tendered, note]);
 
-    const discountRate = validPercentage(discountInput);
-    const taxRate = validPercentage(taxInput);
-    let pricingError = "";
-    let amounts: PromotionQuote = {
-        subtotal: 0,
-        discount: 0,
-        tax: 0,
-        total: 0,
-        memberDiscount: 0,
-        memberSuppressed: false,
-        appliedPromotions: [],
-        ignoredCodes: [],
-        lineAmounts: [],
-    };
-
-    try {
-        amounts = quotePromotionCheckout({
-            items,
-            branchId,
-            channel,
-            discountRate: discountRate ?? 0,
-            flatDiscount,
-            taxRate: taxRate ?? 0,
-            promotionCodes, customerPhone: phone,
-        });
-    } catch (error) {
-        pricingError = error instanceof Error
-            ? error.message
-            : "Giá không hợp lệ.";
-    }
-    const { subtotal, discount, tax, total } = amounts;
-    const context = { staffId, branchId, counterId, shiftId };
-    const submitting = useRef(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const checkout = useRef({ id: crypto.randomUUID() as string, fingerprint: "" });
-    const [drafts, setDrafts] = useState<PosDraft[]>(() => {
-        try { return listPosDrafts(context); } catch { return []; }
-    });
-    const [draftId, setDraftId] = useState("");
-    const [draftSearch, setDraftSearch] = useState("");
     useEffect(() => {
-        try { setDrafts(listPosDrafts({ staffId, branchId, counterId, shiftId })); }
-        catch { setDrafts([]); }
-    }, [staffId, branchId, counterId, shiftId]);
-    const matchingDrafts = drafts.filter(d => `${d.id} ${d.createdAt} ${d.phone} ${d.memberName} ${d.items.map(item => item.name).join(" ")}`.toLocaleLowerCase("vi-VN").includes(draftSearch.trim().toLocaleLowerCase("vi-VN")));
-    function holdSale() {
-        if (submitting.current) return;
-      try {
-        const id = checkout.current.id;
-        savePosDraft({ ...context, version: 1, id, checkoutId: id, createdAt: new Date().toISOString(), items: [...items], phone, memberName, memberInfo, voucher, discountInput, taxInput, paidInput, paymentMethod, flatDiscount, channel, orderNote, promotionCodes: [...promotionCodes] });
-        onClear(); setPhone(""); setMemberName(""); setMemberInfo(null); setVoucher(""); setPromotionCodes([]); setDiscountInput(""); setFlatDiscount(0); setPaidInput(""); setOrderNote(""); setChannel("counter");
-        checkout.current = { id: crypto.randomUUID(), fingerprint: "" };
-        setDrafts(listPosDrafts(context));
-        toast.success("Đã giữ đơn.");
-      } catch (error) { toast.error(error instanceof Error ? error.message : "Không giữ được đơn."); }
-    }
-    function restoreSale() {
-      try {
-        if (items.length) throw new Error("Hãy giữ hoặc xóa giỏ hiện tại trước khi khôi phục.");
-        const draft = restorePosDraft(draftId, context);
-        onRestore(draft.items); setPhone(draft.phone); setMemberName(draft.memberName); setMemberInfo(draft.memberInfo);
-        setChannel(draft.channel ?? "counter"); setOrderNote(draft.orderNote ?? ""); setVoucher(draft.voucher);
-        setPromotionCodes(draft.promotionCodes ?? []);
-
-        if (draft.voucher && !draft.promotionCodes?.length) {
-            toast.info(
-                "Đơn giữ cũ có nội dung voucher nhưng chưa xác nhận bằng store. " +
-                "Hãy áp dụng lại mã trước khi thanh toán.",
-            );
+        if (items.length === 0) {
+            setPaidInput("");
+            setNote("");
+            setPaymentMethod("CASH");
         }
- setDiscountInput(draft.discountInput); setFlatDiscount(draft.flatDiscount ?? 0); setTaxInput(draft.taxInput); setPaidInput(draft.paidInput); setPaymentMethod(draft.paymentMethod);
-        checkout.current = { id: draft.checkoutId, fingerprint: "" };
-        setPanel(null);
-        toast.success("Đã khôi phục đơn giữ.");
-      } catch (error) { toast.error(error instanceof Error ? error.message : "Không khôi phục được đơn."); }
-    }
-    const paid = paidInput.trim() ? Number(paidInput) : 0;
-    const paidValid = Number.isSafeInteger(paid) && paid >= 0;
-    const change = paidValid ? Math.max(0, paid - total) : 0;
+    }, [items.length]);
 
-    function handleLookupMember() {
-        const cleanPhone = phone.trim();
-        if (!cleanPhone) {
-            toast.warning("Vui lòng nhập số điện thoại để tra cứu.");
-            return;
-        }
-
-        const found = findPosMember(cleanPhone);
-        setFlatDiscount(found?.tier.includes("Bạc") ? 5000 : found?.tier.includes("Thành Viên") ? 2000 : 0);
-        setDiscountInput(String(found?.discount ?? 0));
-        if (found && checkLogin() === "cashier") {
-            setMemberName(found.name);
-            setMemberInfo(found.name);
-            setDiscountInput(String(found.discount));
-            toast.success("Đã áp dụng ưu đãi hiện có của khách hàng.");
-        } else if (found) {
-            setMemberName(found.name);
-            setMemberInfo(`${found.name} · ${found.tier} (${found.points.toLocaleString()} điểm · ${found.nextProgression})`);
-            if (found.discount > 0) {
-                setDiscountInput(String(found.discount));
-                toast.success(`Đã nhận diện hội viên ${found.name}! Tự động áp dụng giảm ${found.discount}% (${found.tier}).`, {
-                    title: "Hội Viên Thân Thiết",
-                });
-            } else {
-                toast.info(`Đã tìm thấy hội viên ${found.name} (${found.tier}). ${found.nextProgression}.`, {
-                    title: "Hội Viên",
-                });
-            }
-        } else {
-            setMemberName("Khách Mới");
-            setMemberInfo(`Khách mới: ${cleanPhone}`);
-            toast.info(`Số điện thoại ${cleanPhone} chưa có trên hệ thống, sẽ tích điểm như Khách Mới.`, {
-                title: "Khách Mới",
-            });
-        }
-    }
-
-    function handleApplyVoucher() {
-        try {
-            const codes = parsePromotionCodes(voucher);
-
-            if (!codes.length) {
-                setPromotionCodes([]);
-                toast.info("Đã bỏ mã khuyến mãi.");
-                return;
-            }
-
-            const quote = quotePromotionCheckout({
-                items,
-                branchId,
-                channel,
-                discountRate: discountRate ?? 0,
-                flatDiscount,
-                taxRate: taxRate ?? 0,
-                promotionCodes: codes, customerPhone: phone,
-            });
-
-            setPromotionCodes(codes);
-
-            const applied = quote.appliedPromotions.map(row => row.code).join(", ");
-            toast.success(`Đã áp dụng: ${applied}.`);
-
-            if (quote.memberSuppressed && (discountRate || flatDiscount)) {
-                toast.info("Mã ưu đãi không cộng dồn giảm hạng thành viên.");
-            }
-            if (quote.ignoredCodes.length) {
-                toast.info(
-                    `Không áp dụng ${quote.ignoredCodes.join(", ")} ` +
-                    "do quy tắc độc quyền/ưu tiên.",
-                );
-            }
-        } catch (error) {
-            setPromotionCodes([]);
-            toast.error(
-                error instanceof Error ? error.message : "Không áp dụng được mã.",
-            );
-        }
-    }
-
-    async function completeSale() {
-        if (submitting.current) return;
-        if (pricingError) { toast.error(pricingError); return; }
-        if (!items.length) {
-            toast.warning("Giỏ hàng đang trống.");
-            return;
-        }
-
-        if (discountRate === null || taxRate === null) {
-            toast.warning("Giảm giá và thuế phải nằm trong khoảng 0–100%.");
-            return;
-        }
-
-        if (paymentMethod === "cash" && (!paidValid || paid < total)) {
-            toast.warning("Tiền khách đưa chưa đủ hoặc không hợp lệ.");
-            return;
-        }
-
-        // Xác định hạng thành viên nếu tìm thấy
-        const cleanPhone = phone.trim();
-        const found = cleanPhone ? findPosMember(cleanPhone) : null;
-        const tier = found ? (found.tier.includes("VIP") ? "VIP" : found.tier.includes("Vàng") ? "Gold" : found.tier.includes("Bạc") ? "Silver" : "Member") : (cleanPhone ? "Member" : undefined);
-
-        // Tạo đơn hàng thực tế vào hệ thống chung
-        submitting.current = true; setIsSubmitting(true);
-        try {
-        const payload = { ...context, items, customerPhone: cleanPhone, customerName: memberName, tier, paymentMethod, paidAmount: paymentMethod === "cash" ? paid : total, discountRate, taxRate, flatDiscount, channel, orderNote, promotionCodes, expectedTotal: total };
-        const fingerprint = JSON.stringify(payload);
-        if (checkout.current.fingerprint && checkout.current.fingerprint !== fingerprint) checkout.current.id = crypto.randomUUID();
-        checkout.current.fingerprint = fingerprint;
-        const { order, invoice } = await createPosOrderExclusive({
-            ...context, checkoutId: checkout.current.id,
-            branchId,
-            items: [...items],
-            customerPhone: cleanPhone || undefined,
-            customerName: memberName || undefined,
-            tier,
-            paymentMethod: paymentMethod as "cash" | "transfer" | "card",
-            paidAmount: paymentMethod === "cash" ? paid : total,
-            discountRate: discountRate ?? 0,
-            taxRate: taxRate ?? 10,
-            flatDiscount, channel, orderNote,
-            promotionCodes: [...promotionCodes],
-            expectedTotal: total,
-
-        });
-
-        toast.success(
-            `Đã tạo đơn ${order.id} & Hóa đơn ${invoice.id}! Đã chuyển phiếu KOT sang màn hình pha chế KDS.`,
-            { title: "Bán Hàng Hoàn Tất" }
-        );
-
-        onClear();
-        setPaidInput(""); setOrderNote(""); setChannel("counter");
-        setVoucher(""); setPromotionCodes([]);
-        setDiscountInput(""); setFlatDiscount(0);
-        setPhone("");
-        setMemberInfo(null);
-        setMemberName("");
-        checkout.current = { id: crypto.randomUUID(), fingerprint: "" };
-        try { setDrafts(listPosDrafts(context)); } catch { setDrafts([]); }
-        setDraftId("");
-        } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Không lưu được giao dịch. Giỏ được giữ lại.");
-        } finally { submitting.current = false; setIsSubmitting(false); }
-    }
-
-    const shortcutActions = useRef({ holdSale, completeSale, total, paymentMethod, clearOpen });
-    shortcutActions.current = { holdSale, completeSale, total, paymentMethod, clearOpen };
     useEffect(() => {
-      const handler = (event: KeyboardEvent) => {
-        if (event.repeat || event.isComposing || document.querySelector('[role="dialog"]')) return;
-        const action = shortcutActions.current;
-        if (action.clearOpen) return;
-        if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "h") { event.preventDefault(); action.holdSale(); }
-        else if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "d") { event.preventDefault(); if (action.paymentMethod === "cash") setPaidInput(String(action.total)); }
-        else if (event.ctrlKey && !event.altKey && !event.metaKey && event.key === "Enter") { event.preventDefault(); action.completeSale(); }
-      };
-      window.addEventListener("keydown", handler);
-      return () => window.removeEventListener("keydown", handler);
-    }, []);
+        function shortcuts(event: KeyboardEvent) {
+            if (event.repeat || event.isComposing || event.metaKey || document.querySelector('[role="dialog"]')) return;
+            if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "d" && paymentMethod === "CASH") {
+                event.preventDefault(); if (!busy && total !== null && !freeOrder) setPaidInput(String(total));
+            } else if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "h") {
+                event.preventDefault(); if (items.length) toast.warning("Chưa có API giữ đơn.");
+            } else if (event.ctrlKey && !event.altKey && event.key === "Enter") {
+                event.preventDefault(); startCheckout();
+            }
+        }
+        window.addEventListener("keydown", shortcuts);
+        return () => window.removeEventListener("keydown", shortcuts);
+    }, [busy, total, freeOrder, paymentMethod, items.length, toast, startCheckout]);
     function changeQuantity(id: string, quantity: number) {
-      try { assertPosCheckoutEditable(context, checkout.current.id); if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return; onQuantity(id,quantity); }
-      catch (error) { toast.error(error instanceof Error ? error.message : "Không sửa được giỏ."); }
+        if (quantity < 1 || quantity > MAX_LINE_QUANTITY || busy) return;
+        onChange(items.map((item) => item.id === id ? { ...item, quantity } : item));
+    }
+    async function lookupMember(phone: string) {
+        setMemberError("");
+        const failure = await onMemberLookup(phone);
+        if (failure) setMemberError(failure);
+        else setMemberPhone(phone);
     }
     return (
       <div className="pos-cart-shell">
         <div className="pos-cart-header">
           <div><strong>Đơn hiện tại <span className="pos-cup-count">{items.reduce((n, item) => n + item.quantity, 0)} ly</span></strong>
-            <div className="pos-cart-context">{branchId} · {counterId} · <select aria-label="Loại đơn" value={channel} onChange={e => setChannel(e.target.value as "counter" | "takeaway")}><option value="counter">Bán trực tiếp tại quầy</option><option value="takeaway">Mang đi</option></select></div>
+            <div className="pos-cart-context">{branchId} · {counterId} · {pendingTakeaway ? "Mang đi (yêu cầu đang chờ)" : "Bán trực tiếp tại quầy"}</div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm text-[var(--danger)]" disabled={!items.length || isSubmitting} onClick={() => setClearOpen(true)}>Xóa giỏ</button>
+          <button type="button" className="btn btn-ghost btn-sm text-[var(--danger)]" disabled={!items.length || busy} onClick={() => setClearOpen(true)}>Xóa giỏ</button>
         </div>
-        <div className="pos-cart-scroll pos-line-items">{customizer}
+        <div className="pos-cart-scroll pos-line-items">
           {!items.length && <p className="pos-empty-cart">Chưa có món trong giỏ. Chọn món bên trái để bắt đầu.</p>}
-          {items.map(item => <div key={item.id} className="pos-line-item">
-            <div className="flex justify-between gap-3"><strong>{item.name}</strong><strong className="whitespace-nowrap">{formatCurrency(item.unitPrice * item.quantity)}</strong></div>
-            <p className="pos-line-options">Size {item.size} · {item.sugar} đường · {item.ice}</p>
-            {!!item.toppings.length && <p className="pos-line-options">+ {item.toppings.join(", ")}</p>}
+          {items.map((item, index) => { const line = quote?.lines[index]; return <div key={item.id} className="pos-line-item">
+            <div className="flex justify-between gap-3"><strong>{item.productName}</strong><strong className="whitespace-nowrap">{line?.lineTotalVnd == null ? "—" : formatCurrency(line.lineTotalVnd)}</strong></div>
+            <p className="pos-line-options">{item.variantLabel}</p>
+            {!!item.options.length && <p className="pos-line-options">{item.options.map((option) => option.name + (option.quantity > 1 ? " × " + option.quantity : "")).join(", ")}</p>}
+              {line?.status === "INVALID" && line.errors.map(({ code, message }, errorIndex) => <p className="pos-line-options" role="alert" key={code + errorIndex}>{message}</p>)}
+              {line?.priceChanged && <p className="pos-line-options">Đơn giá đã thay đổi.</p>}
             {item.note && <p className="pos-line-options">{item.note}</p>}
-            <div className="pos-line-bottom"><span>{formatCurrency(item.unitPrice)} / ly</span><div className="pos-line-controls">
-              <div className="pos-quantity-stepper"><button type="button" aria-label={`Giảm ${item.name}`} disabled={item.quantity <= 1} onClick={() => changeQuantity(item.id, item.quantity - 1)}>−</button><strong>{item.quantity}</strong><button type="button" aria-label={`Tăng ${item.name}`} onClick={() => changeQuantity(item.id, item.quantity + 1)}>+</button></div>
-              <button type="button" className="btn btn-ghost btn-sm pos-remove-item" aria-label={`Xóa ${item.name}`} onClick={() => { try { assertPosCheckoutEditable(context, checkout.current.id); onRemove(item.id); } catch(error) { toast.error(error instanceof Error ? error.message : "Không sửa được giỏ."); } }}>×</button>
+            <div className="pos-line-bottom"><span>{line?.snapshot ? formatCurrency(line.snapshot.unitPriceVnd) + " / ly" : "—"}</span><div className="pos-line-controls">
+              <div className="pos-quantity-stepper"><button type="button" aria-label={`Giảm ${item.productName}`} disabled={busy || item.quantity <= 1} onClick={() => changeQuantity(item.id, item.quantity - 1)}>−</button><strong>{item.quantity}</strong><button type="button" aria-label={`Tăng ${item.productName}`} disabled={busy || item.quantity >= MAX_LINE_QUANTITY} onClick={() => changeQuantity(item.id, item.quantity + 1)}>+</button></div>
+              <button type="button" className="btn btn-ghost btn-sm pos-remove-item" aria-label={`Xóa ${item.productName}`} disabled={busy} onClick={() => onChange(items.filter((entry) => entry.id !== item.id))}>×</button>
             </div></div>
-          </div>)}
+          </div>; })}
         </div>
         <div className="pos-cart-extras">
-          <button type="button" className="btn btn-secondary" onClick={() => setPanel("member")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>Hội viên{memberInfo ? " ✓" : ""}</span></button>
-          <button type="button" className="btn btn-secondary" onClick={() => setPanel("voucher")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4Z"/><path d="M13 5v14" strokeDasharray="2 2"/></svg><span>Mã giảm giá{promotionCodes.length ? ` (${promotionCodes.length})` : ""}</span></button>
-          <button type="button" className="btn btn-secondary" onClick={() => { try { setDrafts(listPosDrafts(context)); setPanel("drafts"); } catch(error) { toast.error(error instanceof Error ? error.message : "Không đọc được đơn giữ."); } }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Đơn giữ ({drafts.length})</span></button>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setMemberPhone(customerPhone); setMemberError(""); setPanel("member"); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>Hội viên</span></button>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setCodeInput(promotionCodes.join(", ")); setPanel("voucher"); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4Z"/><path d="M13 5v14" strokeDasharray="2 2"/></svg><span>Mã giảm giá</span></button>
+          <button type="button" className="btn btn-secondary" onClick={() => setPanel("drafts")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Đơn giữ (0)</span></button>
         </div>
         <div className="pos-cart-footer">
-          {pricingError && <p role="alert" className="text-sm text-[var(--danger)]">{pricingError}</p>}
-          <div className="pos-summary-lines"><div><span>Tạm tính</span><span>{formatCurrency(subtotal)}</span></div><div className="text-[var(--primary)]"><span>Ưu đãi / giảm giá</span><span>−{formatCurrency(discount)}</span></div><div><span>VAT ({taxInput || 0}%)</span><span>{formatCurrency(tax)}</span></div></div>
-          <div className="pos-total-line"><strong>Tổng thanh toán</strong><strong>{formatCurrency(total)}</strong></div>
-          <div className="pos-payment-tabs">{[["cash", "Tiền mặt"], ["transfer", "Chuyển khoản"], ["card", "Thẻ ngân hàng"]].map(([value,label]) => <button key={value} type="button" aria-pressed={paymentMethod === value} className={`btn ${paymentMethod === value ? "btn-primary" : "btn-secondary"}`} onClick={() => setPaymentMethod(value)}>{label}</button>)}</div>
-          {paymentMethod === "cash" && <>
-            <div className="pos-cash-row"><label className="form-label" htmlFor="pos-paid-amount">Tiền khách đưa<input id="pos-paid-amount" type="number" min="0" step="1000" className="form-input" placeholder="Nhập số tiền" value={paidInput} onChange={e => setPaidInput(e.target.value)} /></label><div><span>Tiền trả lại</span><output id="pos-change">{formatCurrency(change)}</output></div></div>
-            <div className="pos-quick-cash"><button type="button" className="btn btn-secondary" onClick={() => setPaidInput(String(total))}>Đưa đủ</button>{[50000,100000,200000,500000].map(amount => <button type="button" key={amount} className="btn btn-secondary" onClick={() => setPaidInput(String(amount))}>{amount.toLocaleString("vi-VN")}</button>)}</div>
+          {quoteError && <p role="alert" className="text-sm text-[var(--danger)]">{quoteError} <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onChange(items)}>Thử lại</button></p>}
+          {checkoutError && <p role="alert" className="text-sm text-[var(--danger)]">{checkoutError}</p>}
+          {needsPriceReview && quote?.isValid && !pending && <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span aria-live="polite">Kiểm tra đơn giá và tổng mới trước khi thanh toán.</span>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onAcceptPrices}>Dùng giá mới</button>
+          </div>}
+          {items.length > 0 && !activeShift && !pending && <p className="text-sm text-[var(--muted)]">
+              {shiftLoading ? "Đang kiểm tra ca…" : <>Quầy cần có ca mở để thanh toán. Nếu chi nhánh đã mở ca, hãy nhờ quản lý kiểm tra phân công quầy. <button type="button" className="btn btn-ghost btn-sm" onClick={onReloadShift}>Kiểm tra lại ca</button></>}
+          </p>}
+          {total !== null && total > MAX_POS_MONEY && <p role="alert" className="text-sm text-[var(--danger)]">Tổng tiền vượt giới hạn của BE.</p>}
+          {receipt && <div role="status" className="text-sm">
+              {posOrderResultLabel(receipt)} <Link className="font-semibold underline" to={`/sales?orderId=${encodeURIComponent(receipt.code)}`}>{receipt.code}</Link> · {formatCurrency(receipt.totalVnd)}
+          </div>}
+          <div className="pos-summary-lines"><div><span>Tạm tính</span><span>{quote ? formatCurrency(quote.subtotalVnd) : "—"}</span></div><div className="text-[var(--primary)]"><span>Ưu đãi / giảm giá</span><span>{quote ? formatCurrency(orderDiscountVnd(quote)) : "—"}</span></div><div><span>VAT</span><span>—</span></div></div>
+          <div className="pos-total-line"><strong>Tổng thanh toán</strong><strong>{total === null ? "—" : formatCurrency(total)}</strong></div>
+          <div className="pos-payment-tabs">{paymentMethods.map(method => <button key={method} type="button" disabled={busy || freeOrder} aria-pressed={paymentMethod === method} className={`btn ${paymentMethod === method ? "btn-primary" : "btn-secondary"}`} onClick={() => setPaymentMethod(method)}>{orderPaymentMethods[method]}</button>)}</div>
+          {paymentMethod === "CASH" && <>
+            <div className="pos-cash-row"><label className="form-label" htmlFor="pos-paid-amount">Tiền khách đưa<input id="pos-paid-amount" type="number" min="0" max={MAX_POS_MONEY} step="1" disabled={busy || freeOrder} className="form-input" placeholder="Nhập số tiền" value={freeOrder ? "0" : paidInput} onChange={e => setPaidInput(e.target.value)} /></label><div><span>Tiền trả lại</span><output id="pos-change">{change === null ? "—" : formatCurrency(change)}</output></div></div>
+            {paidInput && total !== null && !pending && (!validTender || tendered < total) && <p className="text-sm text-[var(--danger)]">{validTender ? "Tiền khách đưa chưa đủ." : "Nhập số tiền VND hợp lệ."}</p>}
+            <div className="pos-quick-cash"><button type="button" className="btn btn-secondary" disabled={busy || freeOrder || total === null || total > MAX_POS_MONEY} onClick={() => setPaidInput(String(total))}>Đưa đủ</button>{[50000,100000,200000,500000].map(amount => <button type="button" key={amount} className="btn btn-secondary" disabled={busy || freeOrder} onClick={() => setPaidInput(String(amount))}>{amount.toLocaleString("vi-VN")}</button>)}</div>
           </>}
-          <div className="pos-checkout-actions"><button type="button" className="btn btn-secondary" disabled={!items.length || isSubmitting} onClick={holdSale}><strong>Giữ đơn</strong></button><button id="pos-complete-btn" type="button" className="btn btn-primary" onClick={completeSale} disabled={!items.length || isSubmitting || !!pricingError}><strong>{isSubmitting ? "Đang lưu…" : "Thanh toán"}</strong><span aria-hidden="true">→</span></button></div>
+          <div className="pos-checkout-actions"><button type="button" className="btn btn-secondary" disabled={!items.length || busy} onClick={() => unavailable("giữ đơn")}><strong>Giữ đơn</strong></button><button id="pos-complete-btn" type="button" className="btn btn-primary" onClick={startCheckout} disabled={checkoutDisabled}><strong>{checkingOut ? "Đang xác nhận…" : pending ? "Gửi lại yêu cầu" : "Thanh toán"}</strong><span aria-hidden="true">→</span></button></div>
         </div>
-        <Modal open={panel === "member"} onClose={() => setPanel(null)} title="Hội viên">                <div className="px-5 py-4 border-b border-[var(--border)]">
+        <Modal open={panel === "member"} onClose={() => setPanel(null)} title="Hội viên">
+                <form className="px-5 py-4 border-b border-[var(--border)]" onSubmit={event => {
+                    event.preventDefault();
+                    void lookupMember(memberPhone.trim());
+                }}>
                     <label className="form-label" htmlFor="member-phone">
                         Số điện thoại hội viên
                     </label>
@@ -360,37 +157,35 @@ export default function PosCart({ items, onRemove, onClear, branchId, staffId, c
                             inputMode="tel"
                             className="form-input"
                             placeholder="Ví dụ: 0903 123 456"
-                            value={phone}
-                            onChange={(event) => { setPhone(event.target.value); setMemberName(""); setMemberInfo(null); setFlatDiscount(0); setDiscountInput(""); }}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                                    e.preventDefault();
-                                    handleLookupMember();
-                                }
-                            }}
+                            maxLength={20}
+                            required
+                            value={memberPhone}
+                            disabled={busy}
+                            onChange={event => setMemberPhone(event.target.value)}
                         />
                         <button
-                            type="button"
+                            type="submit"
                             className="btn btn-secondary shrink-0"
-                            onClick={handleLookupMember}
+                            disabled={busy || !items.length || !memberPhone.trim()}
                         >
                             Tra cứu
                         </button>
                     </div>
-                    {memberInfo ? (
-                        <p className="text-xs text-emerald-600 font-semibold mt-2 flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            {memberInfo}
-                        </p>
-                    ) : (
-                        <p className="text-xs text-[var(--muted)] mt-2">
-                            Nhập SĐT để tích điểm và áp dụng ưu đãi hạng thẻ (Thành viên: -2.000đ, Bạc: -5.000đ, Vàng: -5%, VIP: -10%).
-                        </p>
-                    )}
-                </div>
+                    {!items.length && <p className="text-xs text-[var(--muted)] mt-2">Thêm món để tra cứu hội viên và tính ưu đãi.</p>}
+                    {memberError && <p role="alert" className="text-sm text-[var(--danger)]">{memberError}</p>}
+                    {customerPhone && quote && <p role="status" className="text-sm mt-2">{quote.member
+                      ? `${quote.member.name ?? customerPhone} · ${quote.member.tier} · ${quote.member.points} điểm` : "Khách vãng lai"}</p>}
+                    {customerPhone && <button type="button" className="btn btn-ghost btn-sm mt-2" disabled={busy} onClick={() => void lookupMember("")}>Bỏ hội viên</button>}
+                </form>
 
 </Modal>
-        <Modal open={panel === "voucher"} onClose={() => setPanel(null)} title="Ưu đãi và ghi chú">                <div className="mb-4">
+        <Modal open={panel === "voucher"} onClose={() => setPanel(null)} title="Ưu đãi và ghi chú">
+                <form className="mb-4" onSubmit={event => {
+                    event.preventDefault();
+                    if (busy || !items.length || codeError || (!codesChanged && !quoteError)) return;
+                    setCodeInput(codes.join(", "));
+                    void onApplyCodes(codes);
+                }}>
                     <label className="form-label" htmlFor="pos-voucher-code">
                         Mã ưu đãi
                     </label>
@@ -399,40 +194,26 @@ export default function PosCart({ items, onRemove, onClear, branchId, staffId, c
                             id="pos-voucher-code"
                             className="form-input uppercase font-mono"
                             placeholder="Nhập mã; dùng dấu phẩy để nhập nhiều mã"
-                            value={voucher}
-                            onChange={event => { setVoucher(event.target.value); setPromotionCodes([]); }}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                                    e.preventDefault();
-                                    handleApplyVoucher();
-                                }
-                            }}
+                            value={codeInput}
+                            onChange={event => setCodeInput(event.target.value)}
+                            disabled={busy}
                         />
                         <button
-                            type="button"
+                            type="submit"
                             className="btn btn-secondary shrink-0"
-                            onClick={handleApplyVoucher}
+                            disabled={busy || !items.length || !!codeError || (!codesChanged && !quoteError)}
                         >
                             Áp dụng
                         </button>
                     </div>
-{amounts.appliedPromotions.length > 0 && (
-    <div className="space-y-1 mb-3 text-xs text-emerald-700">
-        {amounts.appliedPromotions.map(promotion => (
-            <p key={promotion.campaignId}>
-                {promotion.code}: −{formatCurrency(promotion.discountAmount)}
-            </p>
-        ))}
-        {amounts.memberSuppressed && (
-            <p>Không cộng dồn giảm hạng thành viên.</p>
-        )}
-        {amounts.ignoredCodes.length > 0 && (
-            <p>Không áp dụng: {amounts.ignoredCodes.join(", ")}.</p>
-        )}
-    </div>
-)}
-
-                </div>
+                    <p className="text-xs text-[var(--muted)] mt-2" aria-live="polite">
+                        {!items.length ? "Thêm món để áp dụng mã." : busy ? "Đang báo giá…" : codeError ||
+                            (!codesChanged && quoteError) ||
+                            (!codesChanged && quote && codes.length > 0
+                                ? [`Giảm theo mã ${formatCurrency(quote.promotionDiscountVnd ?? 0)}.`, promotionNotice(quote)].join(" ")
+                                : "Tối đa 5 mã. Để trống rồi bấm Áp dụng để bỏ mã.")}
+                    </p>
+                </form>
 
                 <div className="grid grid-cols-2 gap-3 mb-4">
                     <div>
@@ -445,8 +226,7 @@ export default function PosCart({ items, onRemove, onClear, branchId, staffId, c
                             type="number"
                             min="0"
                             max="100"
-                            value={discountInput}
-                            onChange={(event) => setDiscountInput(event.target.value)}
+                            readOnly
                         />
                     </div>
                     <div>
@@ -459,33 +239,36 @@ export default function PosCart({ items, onRemove, onClear, branchId, staffId, c
                             type="number"
                             min="0"
                             max="100"
-                            value={taxInput}
-                            onChange={(event) => setTaxInput(event.target.value)}
+                            readOnly
                         />
                     </div>
                 </div>
 
-<label className="form-label">Ghi chú đơn<textarea className="form-input" value={orderNote} onChange={e => setOrderNote(e.target.value)} /></label></Modal>
+<label className="form-label">Ghi chú đơn<textarea className="form-input" maxLength={300} disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label></Modal>
         <Modal open={panel === "drafts"} onClose={() => setPanel(null)} title="Đơn đang giữ">
-          <div className="space-y-3"><label className="form-label" htmlFor="pos-draft-search">Tìm đơn giữ</label><input id="pos-draft-search" type="search" className="form-input" placeholder="Tìm mã đơn, tên khách, SĐT hoặc tên món…" value={draftSearch} onChange={e => { setDraftSearch(e.target.value); setDraftId(""); }} />
-          <div className="pos-draft-results">{matchingDrafts.length ? matchingDrafts.map(d => <label key={d.id} className="pos-draft-option"><input type="radio" name="pos-held-order" checked={draftId === d.id} onChange={() => setDraftId(d.id)} /><span><strong>{d.memberName || "Khách lẻ"} · {d.items.reduce((sum,item) => sum + item.quantity, 0)} ly</strong><small>{new Date(d.createdAt).toLocaleString("vi-VN")} · {d.phone || "Không có SĐT"}</small><small>{d.items.map(item => item.name).join(", ")}</small></span></label>) : <p className="text-sm text-[var(--muted)]">{drafts.length ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn giữ tại quầy."}</p>}</div>
-          <button type="button" className="btn btn-primary" onClick={restoreSale} disabled={!draftId || items.length > 0}>Khôi phục</button><p className="text-sm text-[var(--muted)]">Giữ hoặc xóa giỏ hiện tại trước khi khôi phục đơn.</p></div>
+          <div className="space-y-3"><label className="form-label" htmlFor="pos-draft-search">Tìm đơn giữ</label><input id="pos-draft-search" type="search" className="form-input" placeholder="Tìm mã đơn, tên khách, SĐT hoặc tên món…" readOnly />
+          <div className="pos-draft-results"><p className="text-sm text-[var(--muted)]">Chưa có API lưu và khôi phục đơn giữ.</p></div>
+          <button type="button" className="btn btn-primary" disabled>Khôi phục</button><p className="text-sm text-[var(--muted)]">Giữ hoặc xóa giỏ hiện tại trước khi khôi phục đơn.</p></div>
         </Modal>
-            <ConfirmDialog
+        <ConfirmDialog
                 open={clearOpen}
                 title="Xóa toàn bộ giỏ hàng?"
                 message="Các món và tùy chọn trong giỏ hàng hiện tại sẽ bị xóa."
                 confirmText="Xóa giỏ hàng"
                 onCancel={() => setClearOpen(false)}
                 onConfirm={() => {
-                    try {
-                      assertPosCheckoutEditable(context, checkout.current.id);
-                      onClear(); setPhone(""); setMemberName(""); setMemberInfo(null); setVoucher(""); setPromotionCodes([]); setDiscountInput(""); setFlatDiscount(0); setPaidInput(""); setOrderNote(""); setChannel("counter");
-                      checkout.current = { id: crypto.randomUUID(), fingerprint: "" };
-                      setClearOpen(false);
-                    } catch (error) { toast.error(error instanceof Error ? error.message : "Không xóa được giỏ."); }
-                }}
+                  onChange([]); setClearOpen(false);
+              }}
             />
+        <ConfirmDialog open={!!confirmPayment} title="Xác nhận đã nhận thanh toán"
+            message={confirmPayment && total !== null
+                ? `Xác nhận đã nhận ${formatCurrency(total)} bằng ${orderPaymentMethods[confirmPayment].toLocaleLowerCase("vi-VN")}.` : ""}
+            variant="primary" confirmText="Đã nhận tiền"
+            onCancel={() => setConfirmPayment(undefined)}
+            onConfirm={() => {
+                if (confirmPayment && canPay) void onCheckout({ method: confirmPayment }, note.trim());
+                setConfirmPayment(undefined);
+            }} />
       </div>
     );
 }

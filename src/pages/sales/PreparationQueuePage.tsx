@@ -1,189 +1,75 @@
-import { RETURNS_CHANGED } from "../shared/sales-returns-store";
-import { can, homePath, isBranchScoped, scopedBranch, currentStaff, STAFF_SESSION_CHANGED } from "../../utils/auth";
-import { useEffect, useState } from "react";
+import { can, homePath, currentStaff } from "../../utils/auth";
+import { getBackendBranchId } from "../../utils/backend-auth";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import Badge from "../../components/common/Badge";
-import type { BadgeVariant } from "../../components/common/Badge";
+import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import type { DataTableColumn } from "../../components/common/DataTable";
 import { useToast } from "../../components/common/useToast";
-import { salesBranches } from "../../data/sales/branches";
 import { formatDateTime } from "../../utils/format";
-import { loadPreparationQueue, changePreparation, canManagePreparation, type KdsOrder, type PreparationAction } from "../shared/sales-preparation";
-import PreparationQueueWorkspace, {
-    PreparationQueueSummary,
-} from "./PreparationQueueWorkspace";
-import type { PreparationChannel, PreparationStatus } from "../shared/sales-orders-store";
+import { useInventoryQuery } from "../inventory/inventory-ui";
+import { canOperate } from "../shared/operations-api";
+import PreparationQueueWorkspace, { PreparationQueueSummary } from "./PreparationQueueWorkspace";
+import { getPreparationQueue, type KdsOrder } from "./preparation-api";
+import { orderBillPath, orderChannels, orderReadError, orderStatuses, progressOrder, type OrderProgress } from "./order-api";
 
-interface StatusDisplay {
-    label: string;
-    variant: BadgeVariant;
-}
-
-const statusDisplay: Record<PreparationStatus, StatusDisplay> = {
-    waiting: {
-        label: "Chờ pha chế",
-        variant: "warning",
-    },
-    preparing: {
-        label: "Đang pha chế",
-        variant: "info",
-    },
-    ready: {
-        label: "Sẵn sàng",
-        variant: "success",
-    },
-};
-
-const channelDisplay: Record<PreparationChannel, StatusDisplay> = {
-    counter: {
-        label: "Tại quầy",
-        variant: "gray",
-    },
-    takeaway: {
-        label: "Mang đi",
-        variant: "info",
-    },
-    online: {
-        label: "Trực tuyến",
-        variant: "purple",
-    },
-};
+const statusDisplay = {
+    CONFIRMED: { label: "Chờ pha chế", variant: "warning" },
+    PREPARING: { label: "Đang pha chế", variant: "info" },
+    READY: { label: "Sẵn sàng", variant: "success" },
+} satisfies Record<KdsOrder["status"], { label: string; variant: BadgeVariant }>;
+const channelVariants = { COUNTER: "gray", TAKEAWAY: "info", ONLINE: "purple" } as const;
 
 export default function PreparationQueuePage() {
     const toast = useToast();
     const [pageSize, setPageSize] = useState(10);
     const [viewMode, setViewMode] = useState<"table" | "cards">("cards");
-    const [orders, setOrders] = useState<KdsOrder[]>([]);
-    const [loadError, setLoadError] = useState("");
-    // ID tại lần render dùng để phát hiện đổi người đăng nhập trước lúc ghi.
-    const actorStaffId = currentStaff()?.staffId ?? "";
-
-    useEffect(() => {
-        function refresh() {
-            try {
-                setOrders(loadPreparationQueue());
-                setLoadError("");
-            } catch (error) {
-                setOrders([]);
-                setLoadError(
-                    error instanceof Error
-                        ? error.message
-                        : "Không đọc được hàng đợi pha chế.",
-                );
-            }
-        }
-
-        refresh();
-
-        const timer = window.setInterval(refresh, 30000);
-        window.addEventListener("storage", refresh);
-        window.addEventListener("focus", refresh);
-        window.addEventListener(RETURNS_CHANGED, refresh);
-        window.addEventListener(STAFF_SESSION_CHANGED, refresh);
-
-        return () => {
-            window.clearInterval(timer);
-            window.removeEventListener("storage", refresh);
-            window.removeEventListener("focus", refresh);
-            window.removeEventListener(RETURNS_CHANGED, refresh);
-            window.removeEventListener(STAFF_SESSION_CHANGED, refresh);
-        };
-    }, []);
-
-    const [branchFilter, setBranchFilter] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
     const [search, setSearch] = useState("");
-    const activeBranchId = scopedBranch() ?? branchFilter;
-    const branchOrders = orders.filter(order => !activeBranchId || order.branchId === activeBranchId);
+    const [savingOrder, setSavingOrder] = useState("");
+    const inFlight = useRef(false);
+    const branchId = getBackendBranchId();
+    const branchCode = currentStaff()?.branchId ?? "";
+    const load = useCallback(() => branchId ? getPreparationQueue(branchId, branchCode) : Promise.resolve([]), [branchId, branchCode]);
+    const { data, error: loadError, loading, reload } = useInventoryQuery(load, orderReadError, true);
+
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            if (!document.hidden && !inFlight.current) reload();
+        }, 15_000);
+        return () => window.clearInterval(timer);
+    }, [reload]);
+
+    const orders = data ?? [];
     const query = search.trim().toLocaleLowerCase("vi-VN");
-    const visibleOrders = branchOrders.filter(order =>
+    const visibleOrders = orders.filter(order =>
         (!statusFilter || (statusFilter === "overdue" ? order.waitingMinutes > 10 : order.status === statusFilter)) &&
-        (!query || order.id.toLocaleLowerCase("vi-VN").includes(query) || order.groups.some(group => group.item.name.toLocaleLowerCase("vi-VN").includes(query)))
+        (!query || order.code.toLocaleLowerCase("vi-VN").includes(query) ||
+            order.groups.some(group => group.item.productName.toLocaleLowerCase("vi-VN").includes(query)))
     );
     const counters = [
-        { value: "", label: "Tất cả", count: branchOrders.length },
-        ...(["waiting", "preparing", "ready"] as const).map(status => ({ value: status, label: statusDisplay[status].label, count: branchOrders.filter(order => order.status === status).length })),
-        { value: "overdue", label: "Quá 10 phút", count: branchOrders.filter(order => order.waitingMinutes > 10).length },
+        { value: "", label: "Tất cả", count: orders.length },
+        ...(["CONFIRMED", "PREPARING", "READY"] as const).map(status => ({
+            value: status, label: statusDisplay[status].label, count: orders.filter(order => order.status === status).length,
+        })),
+        { value: "overdue", label: "Quá 10 phút", count: orders.filter(order => order.waitingMinutes > 10).length },
     ];
-    function handleRefresh() {
+
+    async function handlePreparationAction(order: KdsOrder, action: OrderProgress) {
+        if (inFlight.current || loading || loadError || !canOperate("orders.kitchen")) return;
+        inFlight.current = true;
+        setSavingOrder(order.id);
         try {
-            setOrders(loadPreparationQueue());
-            setLoadError("");
-            toast.info("Đã đọc lại hàng đợi từ dữ liệu đơn hàng.", {
-                title: "Cập nhật KDS",
-            });
+            const changed = await progressOrder(order.id, action, order.status);
+            toast.success(changed.status === "DELIVERING"
+                ? `Đơn ${order.code} đang giao. Xác nhận giao xong trong chi tiết đơn hàng.`
+                : `Đơn ${order.code} · ${orderStatuses[changed.status]}`, { title: "Pha chế" });
         } catch (error) {
-            const message = error instanceof Error
-                ? error.message
-                : "Không đọc được hàng đợi pha chế.";
-            setLoadError(message);
-            toast.error(message, { title: "KDS" });
+            toast.error(orderReadError(error), { title: "Pha chế" });
+        } finally {
+            reload();
+            inFlight.current = false;
+            setSavingOrder("");
         }
-    }
-    function handlePreparationAction(order: KdsOrder,
-        action: PreparationAction,
-    ) {
-        try {
-            changePreparation({
-                orderId: order.id,
-                branchId: order.branchId,
-                expectedStatus: order.status,
-                actorStaffId,
-                action,
-            });
-        } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : "Không cập nhật được đơn pha chế.",
-                { title: "KDS" },
-            );
-
-            // Đồng bộ trạng thái mới nhất nếu thao tác thất bại do snapshot cũ.
-            try {
-                setOrders(loadPreparationQueue());
-                setLoadError("");
-            } catch (refreshError) {
-                setLoadError(
-                    refreshError instanceof Error
-                        ? refreshError.message
-                        : "Không đọc lại được hàng đợi.",
-                );
-            }
-            return;
-        }
-
-        toast.success(
-            action === "handover"
-                ? `Đã bàn giao đơn ${order.id}.`
-                : `Đã cập nhật đơn ${order.id}: ${statusDisplay[
-                    action === "start" ? "preparing" : "ready"
-                ].label
-                }.`,
-            { title: "Pha chế" },
-        );
-
-        try {
-            setOrders(loadPreparationQueue());
-            setLoadError("");
-        } catch (error) {
-            setLoadError(
-                error instanceof Error
-                    ? error.message
-                    : "Đã lưu nhưng chưa đọc lại được hàng đợi.",
-            );
-        }
-    }
-
-    function handleAdvanceStatus(orderId: string) {
-        const order = orders.find(item => item.id === orderId);
-
-        if (!order || order.status === "ready") return;
-
-        handlePreparationAction(
-            order,
-            order.status === "waiting" ? "start" : "ready",
-        );
     }
 
     const columns: readonly DataTableColumn<KdsOrder>[] = [
@@ -192,9 +78,9 @@ export default function PreparationQueuePage() {
             header: "Đơn hàng",
             render: order => (
                 <div className="min-w-[150px] space-y-1 text-xs">
-                    <Link to={`/invoices/invoice-details?orderId=${encodeURIComponent(order.id)}`} className="font-mono font-bold text-[var(--primary)] hover:underline">{order.id}</Link>
-                    <div>{order.branchId} · <Badge variant={channelDisplay[order.channel].variant}>{channelDisplay[order.channel].label}</Badge></div>
-                    <time dateTime={order.receivedAt}>{formatDateTime(order.receivedAt)}</time>
+                    <Link to={orderBillPath(order.code)} className="font-mono font-bold text-[var(--primary)] hover:underline">{order.code}</Link>
+                    <div>{order.branchCode} · <Badge variant={channelVariants[order.channel]}>{orderChannels[order.channel]}</Badge></div>
+                    <time dateTime={order.confirmedAt}>{formatDateTime(order.confirmedAt)}</time>
                     <div className={order.waitingMinutes > 10 ? "font-bold text-amber-700" : "text-[var(--muted)]"}>{order.waitingMinutes} phút chờ</div>
                 </div>
             ),
@@ -219,59 +105,31 @@ export default function PreparationQueuePage() {
         {
             id: "actions", header: "Thao tác quầy",
             render: (order) => {
-                const editable =
-                    !loadError &&
-                    canManagePreparation(order.branchId, actorStaffId);
+                const editable = !loadError && canOperate("orders.kitchen");
+                const disabled = loading || !!savingOrder;
+                const action = order.status === "CONFIRMED" ? "START" : order.status === "PREPARING" ? "READY"
+                    : order.channel === "ONLINE" ? "DISPATCH" : "COMPLETE";
+                const label = { START: "Pha chế", READY: "Món đã sẵn sàng", DISPATCH: "Giao đi", COMPLETE: "Bàn giao" }[action];
 
                 return (
                     <div className="flex flex-wrap gap-1.5">
-                        {editable && order.status === "waiting" && (
-                            <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                onClick={() => handleAdvanceStatus(order.id)}
-                            >
-                                Pha chế
+                        {editable ? (
+                            <button type="button"
+                                className={action === "READY" ? "btn btn-success btn-sm !bg-emerald-600 !text-white" : "btn btn-primary btn-sm"}
+                                disabled={disabled} onClick={() => void handlePreparationAction(order, action)}>
+                                {savingOrder === order.id ? "Đang lưu…" : label}
                             </button>
-                        )}
-
-                        {editable && order.status === "preparing" && (
-                            <button
-                                type="button"
-                                className="btn btn-success btn-sm !bg-emerald-600 !text-white"
-                                onClick={() => handleAdvanceStatus(order.id)}
-                            >
-                                Món đã sẵn sàng
-                            </button>
-                        )}
-
-                        {editable && order.status === "ready" && (
-                            <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                onClick={() =>
-                                    handlePreparationAction(order, "handover")
-                                }
-                            >
-                                Bàn giao
-                            </button>
-                        )}
-
-                        {!editable && (
-                            <span className="text-xs text-[var(--muted)]">
-                                Chỉ xem
-                            </span>
-                        )}
+                        ) : <span className="text-xs text-[var(--muted)]">Chỉ xem</span>}
 
                         {editable &&
                             can("order.reportShortage") &&
-                            order.status !== "ready" && (
+                            order.status !== "READY" && (
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm !text-rose-600"
                                     onClick={() =>
                                         toast.warning(
-                                            `Đơn ${order.id} tại ${order.branchId}: ` +
+                                            `Đơn ${order.code} tại ${order.branchCode}: ` +
                                             "hãy liên hệ thu ngân/quản lý để xử lý thiếu nguyên liệu. " +
                                             "Ứng dụng chưa có kênh gửi cảnh báo được lưu.",
                                             { title: "Thiếu nguyên liệu" },
@@ -313,7 +171,8 @@ export default function PreparationQueuePage() {
                     <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={handleRefresh}
+                        onClick={reload}
+                        disabled={loading || !!savingOrder}
                     >
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <polyline points="23 4 23 10 17 10" />
@@ -421,18 +280,11 @@ export default function PreparationQueuePage() {
 
                     <select
                         aria-label="Chi nhánh"
-                        disabled={isBranchScoped()}
+                        disabled
                         className="form-input form-select !w-auto max-w-full flex-[1_1_220px] md:flex-none"
-                        value={activeBranchId}
-                        onChange={event => setBranchFilter(event.target.value)}
+                        value={branchId ?? ""}
                     >
-                        <option value="">Tất cả chi nhánh</option>
-
-                        {salesBranches.map(branch => (
-                            <option key={branch.id} value={branch.id}>
-                                {branch.id} — {branch.name}
-                            </option>
-                        ))}
+                        <option value={branchId ?? ""}>{branchCode || "Chưa được phân công chi nhánh"}</option>
                     </select>
 
                     <select
@@ -453,18 +305,18 @@ export default function PreparationQueuePage() {
                 role="alert"
                 className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
             >
-                Không cập nhật được hàng đợi: {loadError}
-                {" "}Dữ liệu đang hiển thị có thể đã cũ. Các nút ghi tạm thời bị khóa.
+                Không cập nhật được hàng đợi. {loadError}
             </div>
             )}
 
+            {loading && !data && <p role="status">Đang tải hàng đợi pha chế…</p>}
             <PreparationQueueWorkspace
                 orders={visibleOrders}
                 columns={columns}
                 viewMode={viewMode}
                 pageSize={pageSize}
                 filterKey={JSON.stringify([
-                    activeBranchId,
+                    branchId,
                     statusFilter,
                     search,
                 ])}

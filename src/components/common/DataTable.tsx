@@ -16,6 +16,7 @@ export interface DataTableProps<T> {
     children?: ReactNode;
     pageSize?: number;
     pagination?: boolean;
+    serverPagination?: { page: number; total: number; onPageChange: (page: number) => void };
     loading?: boolean;
     emptyMessage?: string;
 }
@@ -27,6 +28,7 @@ export default function DataTable<T>({
                                          caption,
                                          pageSize = 10,
                                          pagination = true,
+                                         serverPagination,
                                          loading = false,
                                          children,
                                          emptyMessage = "Không có dữ liệu phù hợp.",
@@ -44,10 +46,12 @@ export default function DataTable<T>({
         ? Math.max(1, Math.floor(pageSize))
         : 10;
 
-    const totalPages = Math.max(1, Math.ceil(tableData.length / size));
-    const currentPage = Math.min(requestedPage, totalPages);
+    const total = serverPagination?.total ?? tableData.length;
+    const totalPages = Math.max(1, Math.ceil(total / size));
+    const currentPage = Math.min(serverPagination?.page ?? requestedPage, totalPages);
+    const changePage = serverPagination?.onPageChange ?? setRequestedPage;
     const start = pagination ? (currentPage - 1) * size : 0;
-    const rows = pagination ? tableData.slice(start, start + size) : tableData;
+    const rows = pagination && !serverPagination ? tableData.slice(start, start + size) : tableData;
 
     const firstPage = Math.max(
         1,
@@ -114,8 +118,8 @@ export default function DataTable<T>({
             {pagination && !loading && (
                 <div className="table-footer">
                     <div className="table-footer-info">
-                        Hiển thị {tableData.length === 0 ? 0 : start + 1}
-                        –{Math.min(start + size, tableData.length)} / {tableData.length}
+                        Hiển thị {total === 0 ? 0 : start + 1}
+                        –{Math.min(start + size, total)} / {total}
                     </div>
 
                     <nav className="pagination" aria-label={`Phân trang ${caption ?? "dữ liệu"}`}>
@@ -124,7 +128,7 @@ export default function DataTable<T>({
                             className="page-btn"
                             disabled={currentPage === 1}
                             aria-label="Trang trước"
-                            onClick={() => setRequestedPage(currentPage - 1)}
+                            onClick={() => changePage(currentPage - 1)}
                         >
                             ‹
                         </button>
@@ -136,7 +140,7 @@ export default function DataTable<T>({
                                 className={`page-btn ${page === currentPage ? "active" : ""}`}
                                 aria-label={`Trang ${page}`}
                                 aria-current={page === currentPage ? "page" : undefined}
-                                onClick={() => setRequestedPage(page)}
+                                onClick={() => changePage(page)}
                             >
                                 {page}
                             </button>
@@ -147,7 +151,7 @@ export default function DataTable<T>({
                             className="page-btn"
                             disabled={currentPage === totalPages}
                             aria-label="Trang sau"
-                            onClick={() => setRequestedPage(currentPage + 1)}
+                            onClick={() => changePage(currentPage + 1)}
                         >
                             ›
                         </button>

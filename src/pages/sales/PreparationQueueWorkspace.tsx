@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
-import type { KdsOrder } from "../shared/sales-preparation";
+import type { KdsOrder } from "./preparation-api";
 import PreparationRecipePanel, {
     PreparationGroupedItems,
     type PreparationSelection,
@@ -32,15 +32,15 @@ export function PreparationQueueSummary({ order }: { order: KdsOrder }) {
             <p
                 className="max-w-[320px] truncate text-xs text-[var(--muted)]"
                 title={order.groups
-                    .map(group => `${group.quantity} × ${group.item.name}`)
+                    .map(group => `${group.quantity} × ${group.item.productName}`)
                     .join(", ")}
             >
                 {order.groups
-                    .map(group => `${group.quantity} × ${group.item.name}`)
+                    .map(group => `${group.quantity} × ${group.item.productName}`)
                     .join(", ")}
             </p>
 
-            {order.orderNote && (
+            {order.note && (
                 <p className="text-xs font-medium text-amber-700">
                     Có ghi chú toàn đơn
                 </p>
@@ -238,7 +238,7 @@ export default function PreparationQueueWorkspace({
                                         <article
                                             key={order.id}
                                             className="flex h-[390px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
-                                            aria-label={`Đơn pha chế ${order.id}`}
+                                            aria-label={`Đơn pha chế ${order.code}`}
                                         >
                                             <div className="flex flex-wrap items-start justify-between gap-2 p-4 pb-3">
                                                 {renderColumn("id", order)}
@@ -260,7 +260,7 @@ export default function PreparationQueueWorkspace({
                                             <div
                                                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3"
                                                 tabIndex={0}
-                                                aria-label={`Danh sách món đơn ${order.id}, cuộn để xem thêm`}
+                                                aria-label={`Danh sách món đơn ${order.code}, cuộn để xem thêm`}
                                             >
                                                 <PreparationGroupedItems
                                                     order={order}
@@ -353,7 +353,7 @@ export default function PreparationQueueWorkspace({
 
             <Modal
                 open={selectedOrder !== null}
-                title={`Công thức pha chế — ${selectedOrder?.id ?? ""}`}
+                title={`Công thức pha chế — ${selectedOrder?.code ?? ""}`}
                 size="lg"
                 className="kds-detail-dialog"
                 onClose={closeDetails}
@@ -361,9 +361,9 @@ export default function PreparationQueueWorkspace({
                     selectedOrder ? (
                         <div className="flex w-full flex-wrap items-center justify-between gap-3">
                             <p className="text-xs text-[var(--muted)]">
-                                {selectedOrder.id}
+                                {selectedOrder.code}
                                 {" · "}
-                                {selectedOrder.branchId}
+                                {selectedOrder.branchCode}
                                 {" · "}
                                 {selectedOrder.waitingMinutes} phút chờ
                             </p>
@@ -447,13 +447,8 @@ export default function PreparationQueueWorkspace({
                                                 value={group.key}
                                             >
                                                 {group.quantity} ×{" "}
-                                                {group.item.name}
-                                                {" · "}
-                                                Size {group.item.size}
-                                                {" · "}
-                                                Đường {group.item.sugar}
-                                                {" · "}
-                                                {group.item.ice}
+                                                {group.item.productName} · Size {group.item.sizeCode}
+                                                {group.item.optionSummary && ` · ${group.item.optionSummary}`}
                                             </option>
                                         ))}
                                     </select>
@@ -470,22 +465,9 @@ export default function PreparationQueueWorkspace({
                                 </label>}
                                 </div>
 
-                                <PreparationRecipePanel
-                                    embedded
-                                    order={selectedOrder}
-                                    group={selectedGroup}
-                                    selection={activeSelection}
-                                    onQuantityChange={quantity => {
-                                        if (!activeSelection) return;
-
-                                        setSelection({
-                                            ...activeSelection,
-                                            quantity,
-                                            cupLabel: undefined,
-                                        });
-                                    }}
-                                    onClose={closeDetails}
-                                />
+                                {selectedGroup && activeSelection && <PreparationRecipePanel
+                                    order={selectedOrder} group={selectedGroup} selection={activeSelection}
+                                />}
                             </div>
                         )}
                     </div>
