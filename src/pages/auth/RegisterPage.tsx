@@ -16,7 +16,7 @@ export default function RegisterPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    toast.warning("Backend chưa hỗ trợ đăng ký tài khoản nhân viên.");
+    toast.warning("Chưa hỗ trợ đăng ký tài khoản nhân viên.");
   }
 
   return (

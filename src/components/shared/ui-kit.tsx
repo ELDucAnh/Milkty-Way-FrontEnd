@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import Modal from "../common/Modal";
 import type { StatTone } from "../common/StatCard";
 import KpiIcon, { type KpiIconKind } from "../../pages/shared/KpiIcon";
 
@@ -370,91 +371,38 @@ export function InfoTip({
 }
 
 /* ============================================================================
- * 5. SideDrawer (Slide-over right panel 440-560px with pinned header & footer)
+ * 5. DetailModal
  * ========================================================================== */
 
-export function SideDrawer({
-  isOpen,
-  onClose,
-  title,
-  subtitle,
-  badge,
-  widthClass = "max-w-[500px]",
-  footer,
-  children,
+export function DetailModal({
+  isOpen, onClose, title, subtitle, badge, size, footer, children,
 }: {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
   badge?: ReactNode;
-  widthClass?: string;
+  size?: "md" | "lg";
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`relative flex h-full w-full ${widthClass} flex-col bg-[var(--surface)] border-l border-[var(--border)] shadow-2xl animate-fadeIn`}
-      >
-        <header className="shrink-0 flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--border)] bg-[var(--surface)]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-semibold text-[var(--heading-color)] truncate">
-                {title}
-              </h2>
-              {badge}
-            </div>
-            {subtitle && (
-              <p className="text-xs text-[var(--muted)] mt-0.5 leading-snug">
-                {subtitle}
-              </p>
-            )}
+    <Modal className="detail-modal" isOpen={isOpen} onClose={onClose} size={size} title={title} footer={footer}>
+      <div className="space-y-4">
+        {(badge || subtitle) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+            {badge}
+            {subtitle}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng panel"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-sm font-semibold text-[var(--muted)] hover:bg-[var(--background)] hover:text-[var(--text)]"
-          >
-            ×
-          </button>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {children}
-        </div>
-
-        {footer && (
-          <footer className="shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border)] bg-[var(--background)]">
-            {footer}
-          </footer>
         )}
+        {children}
       </div>
-    </div>
+    </Modal>
   );
 }
 
 /* ============================================================================
- * 6. SortMenu & SortableTh (Explicit field names shown in sort options)
+ * 6. SortMenu & SortableTh
  * ========================================================================== */
 
 export interface SortOption<T extends string = string> {
@@ -509,7 +457,7 @@ export function SortMenu<T extends string>({
       {open && (
         <div className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
           <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)] border-b border-[var(--border)] mb-1">
-            Chọn tiêu chí &amp; trường dữ liệu
+            Chọn tiêu chí sắp xếp
           </div>
           {options.map((opt) => {
             const active = opt.key === value;
@@ -528,9 +476,6 @@ export function SortMenu<T extends string>({
                 }`}
               >
                 <span>{opt.label}</span>
-                <span className="text-[10px] font-mono text-[var(--muted)] shrink-0">
-                  {opt.fieldLabel}
-                </span>
               </button>
             );
           })}
@@ -570,7 +515,7 @@ export function SortableTh({
       <button
         type="button"
         onClick={() => onSort(next)}
-        title={fieldHint ? `Sắp xếp theo ${fieldHint}` : undefined}
+        title={fieldHint ? `Sắp xếp theo ${label}` : undefined}
         className="inline-flex items-center gap-1 hover:text-[var(--primary)] transition-colors"
       >
         <span>{label}</span>
@@ -1085,7 +1030,6 @@ export interface KpiStripItem {
   delta?: string;
   deltaTone?: "up" | "down" | "neutral";
   valueTone?: "default" | "success" | "warning" | "danger";
-  active?: boolean;
   onClick?: () => void;
   info?: {
     summary: string;
@@ -1163,14 +1107,6 @@ export function KpiStrip({ items }: { items: readonly KpiStripItem[] }) {
                       e.preventDefault();
                       item.onClick?.();
                     }
-                  }
-                : undefined
-            }
-            style={
-              item.active
-                ? {
-                    borderColor: "var(--primary)",
-                    boxShadow: "0 0 0 1px var(--primary)",
                   }
                 : undefined
             }

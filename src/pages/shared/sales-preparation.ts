@@ -235,7 +235,7 @@ export function buildPreparationRecipe(
     !product.prepSteps?.length
   ) {
     result.errors.push(
-      "Món đã có SKU nhưng chưa có recipe mock và bước pha đầy đủ.",
+      "Món này chưa có đầy đủ công thức và các bước pha chế.",
     );
     return result;
   }
@@ -271,15 +271,15 @@ export function buildPreparationRecipe(
     : undefined;
 
   if (sizeFactor === undefined) {
-    result.errors.push(`Chưa có hệ số mock cho size "${item.size}".`);
+    result.errors.push(`Chưa có hệ số cho size "${item.size}".`);
   }
 
   if (sugarFactor === undefined) {
-    result.errors.push(`Chưa có hệ số mock cho đường "${item.sugar}".`);
+    result.errors.push(`Chưa có hệ số cho đường "${item.sugar}".`);
   }
 
   if (iceFactor === undefined) {
-    result.errors.push(`Chưa có hệ số mock cho đá "${item.ice}".`);
+    result.errors.push(`Chưa có hệ số cho đá "${item.ice}".`);
   }
 
   result.steps = [...product.prepSteps];

@@ -9,7 +9,7 @@ import {
   KpiStrip,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -721,13 +721,12 @@ export default function ProfitLossPage() {
         </section>
       )}
 
-      {/* SideDrawer: Branch Cost Breakdown */}
-      <SideDrawer
+      {/* DetailModal: Branch Cost Breakdown */}
+      <DetailModal
         isOpen={!!selectedBranchDetail}
         onClose={() => setSelectedBranchDetail(null)}
         title={`Cơ cấu tài chính · ${selectedBranchDetail?.storeId ?? ""}`}
         subtitle={selectedBranchDetail?.storeName}
-        widthClass="max-w-[460px]"
         footer={
           <div className="flex justify-end">
             <button
@@ -789,7 +788,7 @@ export default function ProfitLossPage() {
             </div>
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }

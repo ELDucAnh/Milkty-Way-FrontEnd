@@ -9,7 +9,7 @@ import {
   KpiStrip,
   MiniProgress,
   ScopeBadge,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -254,8 +254,6 @@ export default function StoreIngredientsPage() {
             subLabel: "Đang theo dõi định mức",
             icon: "box",
             tone: "primary",
-            active: ui.statusFilter === "all",
-            onClick: () => setUi((p) => ({ ...p, statusFilter: "all" })),
           },
           {
             key: "low",
@@ -265,12 +263,6 @@ export default function StoreIngredientsPage() {
             icon: "warning",
             tone: kpiStats.low > 0 ? "danger" : "success",
             valueTone: kpiStats.low > 0 ? "danger" : "default",
-            active: ui.statusFilter === "low",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: p.statusFilter === "low" ? "all" : "low",
-              })),
           },
           {
             key: "expiring",
@@ -280,12 +272,6 @@ export default function StoreIngredientsPage() {
             icon: "clock",
             tone: "warning",
             valueTone: kpiStats.expiring > 0 ? "warning" : "default",
-            active: ui.statusFilter === "expiring",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: p.statusFilter === "expiring" ? "all" : "expiring",
-              })),
           },
           {
             key: "ok",
@@ -295,12 +281,6 @@ export default function StoreIngredientsPage() {
             icon: "document-check",
             tone: "success",
             valueTone: "success",
-            active: ui.statusFilter === "ok",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: p.statusFilter === "ok" ? "all" : "ok",
-              })),
           },
         ]}
       />
@@ -505,7 +485,7 @@ export default function StoreIngredientsPage() {
         )}
       </section>
 
-      <SideDrawer
+      <DetailModal
         isOpen={!!detailRow}
         onClose={() => setDetailRow(null)}
         title={detailRow?.ingredient.name ?? "Chi tiết tồn quầy"}
@@ -514,7 +494,6 @@ export default function StoreIngredientsPage() {
             ? `${detailRow.storeId} · ${getStore(data, detailRow.storeId)?.name ?? ""} · Ngưỡng an toàn: ${formatNumber(detailRow.minimum)} ${detailRow.ingredient.baseUnit}`
             : ""
         }
-        widthClass="max-w-[520px]"
         footer={
           <div className="flex items-center justify-between w-full">
             <Link
@@ -608,7 +587,7 @@ export default function StoreIngredientsPage() {
             </div>
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }

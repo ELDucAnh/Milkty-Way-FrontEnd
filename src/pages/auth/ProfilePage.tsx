@@ -46,7 +46,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
 
   function handleSaveProfile(e?: React.FormEvent) {
     e?.preventDefault();
-    toast.warning("Backend chưa hỗ trợ cập nhật hồ sơ hoặc mật khẩu nhân viên.");
+    toast.warning("Chưa hỗ trợ cập nhật hồ sơ hoặc mật khẩu nhân viên.");
   }
 
   return (

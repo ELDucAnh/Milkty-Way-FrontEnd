@@ -19,7 +19,7 @@ import {
   MiniProgress,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   StatusPill,
   UndoBanner,
   usePageUiState,
@@ -803,7 +803,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Inline Mute Ingredient Popover Drawer */}
-      <SideDrawer
+      <DetailModal
         isOpen={muteTarget !== null}
         onClose={() => setMuteTarget(null)}
         title="Bỏ qua cảnh báo nguyên liệu"
@@ -812,7 +812,6 @@ export default function DashboardPage() {
             ? `${muteTarget.sku} · ${muteTarget.name} (${muteTarget.warehouse})`
             : undefined
         }
-        widthClass="max-w-[440px]"
         footer={
           <>
             <button
@@ -888,15 +887,14 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
 
       {/* Compare Thresholds Across Locations Drawer */}
-      <SideDrawer
+      <DetailModal
         isOpen={compareIngredient !== null}
         onClose={() => setCompareThresholdIngId(null)}
         title={`Ngưỡng theo điểm kho — ${compareIngredient?.name ?? ""}`}
         subtitle="Ngưỡng tối thiểu được hệ thống tính riêng cho quy mô tiêu thụ của từng quầy và Kho Tổng"
-        widthClass="max-w-[480px]"
       >
         {compareIngredient && (
           <div className="space-y-3 text-xs">
@@ -929,15 +927,14 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
 
       {/* Muted Ingredients Drawer (Restore anytime) */}
-      <SideDrawer
+      <DetailModal
         isOpen={mutedListDrawerOpen}
         onClose={() => setMutedListDrawerOpen(false)}
         title={`Nguyên liệu đã bỏ qua (${mutedRules.length})`}
         subtitle="Các nguyên liệu đã khóa cảnh báo thừa — có thể khôi phục bất kỳ lúc nào"
-        widthClass="max-w-[480px]"
       >
         {mutedRules.length === 0 ? (
           <EmptyState title="Chưa có nguyên liệu nào bị khóa cảnh báo." />
@@ -975,15 +972,14 @@ export default function DashboardPage() {
             })}
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
 
       {/* All Low-Stock Drawer */}
-      <SideDrawer
+      <DetailModal
         isOpen={allAlertsDrawerOpen}
         onClose={() => setAllAlertsDrawerOpen(false)}
         title={`Tất cả cảnh báo dưới ngưỡng (${lowStockItems.length})`}
         subtitle={`Điểm kho: ${warehouseKey}`}
-        widthClass="max-w-[520px]"
       >
         {lowStockItems.length === 0 ? (
           <EmptyState title="Không còn cảnh báo tồn kho thấp." />
@@ -1021,10 +1017,10 @@ export default function DashboardPage() {
             ))}
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
 
       {/* Rules & Per-Branch Inspector Drawer */}
-      <SideDrawer
+      <DetailModal
         isOpen={rulesDrawerOpen || kpiDrawerKey !== null}
         onClose={() => {
           setRulesDrawerOpen(false);
@@ -1032,7 +1028,6 @@ export default function DashboardPage() {
         }}
         title="Thuyết minh chỉ số & So sánh chi nhánh"
         subtitle={`Đơn vị đang xem: ${timeMeta.label} · Phạm vi: ${activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch}`}
-        widthClass="max-w-[540px]"
       >
         <div className="space-y-4 text-xs">
           <div className="rounded-xl border border-[var(--border)] p-3 space-y-2">
@@ -1089,7 +1084,7 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
-      </SideDrawer>
+      </DetailModal>
 
       <UndoBanner
         message={

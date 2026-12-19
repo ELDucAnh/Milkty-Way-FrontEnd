@@ -833,6 +833,22 @@ option {
   padding: 24px;
 }
 
+/* Keep the controls of converted panels accessible while their contents scroll. */
+.modal-box.detail-modal {
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-modal > .modal-header,
+.detail-modal > .modal-footer {
+  flex-shrink: 0;
+}
+
+.detail-modal > .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .modal-footer {
   display: flex;
   align-items: center;

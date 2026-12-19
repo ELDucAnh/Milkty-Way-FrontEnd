@@ -16,7 +16,7 @@ function loadDemoState(strict = false): DemoState {
       parsed === null ||
       Array.isArray(parsed)
     ) {
-      if (strict) throw new Error("Dữ liệu demo không hợp lệ.");
+      if (strict) throw new Error("Dữ liệu đã lưu không hợp lệ.");
       return INITIAL_DEMO_STATE;
     }
 

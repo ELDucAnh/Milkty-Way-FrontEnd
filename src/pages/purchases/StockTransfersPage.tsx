@@ -439,7 +439,7 @@ export default function StockTransfersPage() {
         </div>
       </section>
       <section className="card mb-6 border-l-4 border-[var(--info)]">
-        <h2 className="text-sm font-bold mb-1">Quy trình BM14</h2>
+        <h2 className="text-sm font-bold mb-1">Quy trình cấp phát</h2>
         <p className="text-sm text-[var(--muted)]">
           Nháp → Chờ xuất → Đang giao → Đã nhận / Có chênh lệch. Xuất giao trừ
           tồn khu chế biến; chỉ khi cửa hàng xác nhận, lượng thực nhận mới cộng
@@ -671,7 +671,7 @@ export default function StockTransfersPage() {
 
       <Modal
         isOpen={createOpen}
-        title="Tạo phiếu cấp phát theo ca (BM14)"
+        title="Tạo phiếu cấp phát theo ca"
         size="xl"
         onClose={() => setCreateOpen(false)}
       >

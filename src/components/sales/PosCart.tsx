@@ -50,7 +50,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const cashPayment = receipt?.status !== "CANCELLED" && receipt?.paymentStatus === "PAID"
         ? receipt.payments.find(payment => payment.method === "CASH" && payment.status === "SUCCEEDED") : undefined;
     const change = cashPayment?.changeVnd ?? (total !== null && !freeOrder && validTender ? Math.max(0, tendered - total) : null);
-    const unavailable = (action: string) => toast.warning("Chưa có API " + action + ".");
+    const unavailable = (action: string) => toast.warning("Chưa hỗ trợ " + action + ".");
     const startCheckout = useCallback(() => {
         if (checkoutDisabled) return;
         if (pending) { void onCheckout(); return; }
@@ -72,7 +72,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "d" && paymentMethod === "CASH") {
                 event.preventDefault(); if (!busy && total !== null && !freeOrder) setPaidInput(String(total));
             } else if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "h") {
-                event.preventDefault(); if (items.length) toast.warning("Chưa có API giữ đơn.");
+                event.preventDefault(); if (items.length) toast.warning("Chưa hỗ trợ giữ đơn.");
             } else if (event.ctrlKey && !event.altKey && event.key === "Enter") {
                 event.preventDefault(); startCheckout();
             }
@@ -128,7 +128,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
           {items.length > 0 && !activeShift && !pending && <p className="text-sm text-[var(--muted)]">
               {shiftLoading ? "Đang kiểm tra ca…" : <>Quầy cần có ca mở để thanh toán. Nếu chi nhánh đã mở ca, hãy nhờ quản lý kiểm tra phân công quầy. <button type="button" className="btn btn-ghost btn-sm" onClick={onReloadShift}>Kiểm tra lại ca</button></>}
           </p>}
-          {total !== null && total > MAX_POS_MONEY && <p role="alert" className="text-sm text-[var(--danger)]">Tổng tiền vượt giới hạn của BE.</p>}
+          {total !== null && total > MAX_POS_MONEY && <p role="alert" className="text-sm text-[var(--danger)]">Tổng tiền vượt mức cho phép.</p>}
           {receipt && <div role="status" className="text-sm">
               {posOrderResultLabel(receipt)} <Link className="font-semibold underline" to={`/sales?orderId=${encodeURIComponent(receipt.code)}`}>{receipt.code}</Link> · {formatCurrency(receipt.totalVnd)}
           </div>}
@@ -247,7 +247,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
 <label className="form-label">Ghi chú đơn<textarea className="form-input" maxLength={300} disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label></Modal>
         <Modal open={panel === "drafts"} onClose={() => setPanel(null)} title="Đơn đang giữ">
           <div className="space-y-3"><label className="form-label" htmlFor="pos-draft-search">Tìm đơn giữ</label><input id="pos-draft-search" type="search" className="form-input" placeholder="Tìm mã đơn, tên khách, SĐT hoặc tên món…" readOnly />
-          <div className="pos-draft-results"><p className="text-sm text-[var(--muted)]">Chưa có API lưu và khôi phục đơn giữ.</p></div>
+          <div className="pos-draft-results"><p className="text-sm text-[var(--muted)]">Chưa hỗ trợ lưu và khôi phục đơn giữ.</p></div>
           <button type="button" className="btn btn-primary" disabled>Khôi phục</button><p className="text-sm text-[var(--muted)]">Giữ hoặc xóa giỏ hiện tại trước khi khôi phục đơn.</p></div>
         </Modal>
         <ConfirmDialog

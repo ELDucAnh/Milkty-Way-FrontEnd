@@ -263,7 +263,7 @@ export default function ShiftsPage() {
                                         <button
                                             type="button"
                                             className={"btn btn-sm " + (isDisabled ? "btn-primary" : "btn-secondary")}
-                                            onClick={() => toast.warning("Backend chưa có API thay đổi trạng thái quầy.")}
+                                            onClick={() => toast.warning("Chưa hỗ trợ thay đổi trạng thái quầy.")}
                                         >
                                             {isDisabled ? "Kích hoạt" : "Tạm ngưng"}
                                         </button>

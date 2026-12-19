@@ -1,3 +1,7 @@
+import RowActions from "../../components/common/RowActions";
+import Modal from "../../components/common/Modal";
+import { canOperate } from "../shared/operations-api";
+import { InventoryError, useInventorySave } from "./inventory-ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import DataTable from "../../components/common/DataTable";
@@ -11,7 +15,7 @@ import {
   KpiStrip,
   MiniProgress,
   ScopeBadge,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -38,8 +42,8 @@ import {
   getBranchProducibleSummary,
   matchIngredientInProduct,
 } from "../shared/recipe-helpers";
-import { applyOriginalProductLock, approveAndActivateOriginalProduct, useOriginalCatalog } from "./useOriginalCatalog";
-import { inventoryError } from "./inventory-api";
+import { applyOriginalProductLock, approveAndActivateOriginalProduct, approvePendingRecipes, useOriginalCatalog } from "./useOriginalCatalog";
+import { deleteProduct, inventoryError } from "./inventory-api";
 
 type ProductSortKey =
   | "name-asc"
@@ -66,6 +70,8 @@ const STATUS_LABEL: Record<ProductStatus, string> = {
   inactive: "Ngừng bán",
   "pending-recipe": "Chờ duyệt CT",
 };
+
+type ProductAction = "delete" | "approve" | "activate";
 
 const STATUS_TONE: Record<ProductStatus, PillTone> = {
   active: "success",
@@ -111,7 +117,10 @@ export default function ProductsPage() {
     useOriginalCatalog("products", undefined, recipeScope);
   const selected = data.products.find((product) => product.id === picked?.id) ?? picked;
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    product: Product;
+    action: ProductAction;
+  }>();
   // shortcut: the list API omits createdAt, so use date filters only when it returns dates for the whole list.
   const hasCreationDates = records?.data.products.every((product) => !!product.createdAt) ?? false;
   const status = ui.status === "recent30" && !hasCreationDates ? "all" : ui.status;
@@ -287,15 +296,6 @@ export default function ProductsPage() {
     setCheckedIds([]);
   }
 
-  async function approveProductRecipes(product: Product) {
-    if (!canManageProducts) return;
-    try {
-      await approveAndActivateOriginalProduct(product.id);
-      toast.success("Đã duyệt công thức và mở bán.");
-    } catch (error) { toast.error(inventoryError(error)); }
-    finally { reload(); }
-  }
-
   const chips = [
     ...(ui.ingredientId !== "ALL" && selectedIng
       ? [
@@ -353,7 +353,7 @@ export default function ProductsPage() {
     allVisibleIds.length > 0 && allVisibleIds.every((id) => checkedIds.includes(id));
 
   return (
-    <div onClick={() => setOpenMenuId(null)}>
+    <div>
       <div className="page-header !mb-4">
         <div>
           <nav className="breadcrumb" aria-label="Đường dẫn trang">
@@ -414,25 +414,15 @@ export default function ProductsPage() {
             icon: "cup",
             tone: "success",
             valueTone: "success",
-            active: ui.status === "active",
-            onClick: () =>
-              setUi((p) => ({ ...p, status: p.status === "active" ? "all" : "active" })),
           },
           {
             key: "locked",
             label: activeBranch === "ALL" ? "Có CN tạm khóa" : `Tạm khóa (${activeBranch})`,
             value: locksKnownAtScope ? String(kpiCounts.locked) : "—",
-            subLabel: ui.showLocked ? "Đang hiện món khóa" : "Nhấn để hiện món khóa",
+            subLabel: "Tạm khóa theo chi nhánh",
             icon: "warning",
             tone: "warning",
             valueTone: kpiCounts.locked > 0 ? "warning" : "default",
-            active: ui.showLocked,
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                showLocked: !p.showLocked,
-                status: "all",
-              })),
           },
           {
             key: "pending",
@@ -442,26 +432,14 @@ export default function ProductsPage() {
             icon: "clock",
             tone: "info",
             valueTone: kpiCounts.pending > 0 ? "warning" : "default",
-            active: ui.status === "pending-recipe",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "pending-recipe" ? "all" : "pending-recipe",
-              })),
           },
           {
             key: "recent",
             label: "Mới 30 ngày qua",
             value: hasCreationDates ? String(kpiCounts.recent30) : "—",
-            subLabel: hasCreationDates ? `${data.ingredients.length} nguyên liệu F0/F1` : "BE chưa cung cấp ngày tạo",
+            subLabel: hasCreationDates ? `${data.ingredients.length} nguyên liệu F0/F1` : "Chưa có ngày tạo",
             icon: "box",
             tone: "primary",
-            active: status === "recent30",
-            onClick: hasCreationDates ? () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "recent30" ? "all" : "recent30",
-              })) : undefined,
           },
         ]}
       />
@@ -837,73 +815,68 @@ export default function ProductsPage() {
                         className={`px-3 ${rowPadding} text-right relative`}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          aria-label={`Thao tác ${product.name}`}
-                          onClick={() =>
-                            setOpenMenuId((cur) =>
-                              cur === product.id ? null : product.id,
-                            )
-                          }
+                        <RowActions
+                          label={`Thao tác ${product.name}`}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
                         >
-                          ⋯
-                        </button>
-                        {openMenuId === product.id && (
-                          <div className="absolute right-3 top-full mt-1 z-40 w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl text-left text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setSelected(product)}
+                            className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                          >
+                            Xem chi tiết
+                          </button>
+                          {canManageProducts && (
                             <button
                               type="button"
                               onClick={() => {
-                                setOpenMenuId(null);
-                                setSelected(product);
+                                navigate(`/inventory/products/new?edit=${encodeURIComponent(product.id)}`);
                               }}
                               className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
                             >
-                              Xem chi tiết
+                              Chỉnh sửa món
                             </button>
-                            {canManageProducts && (
+                          )}
+                          {(canLockAtBranch || canAdminLock) &&
+                            activeBranch !== "ALL" &&
+                            (product.status === "active" || product.status === "branch-locked") && (
                               <button
                                 type="button"
+                                disabled={!records?.locks.has(activeBranch)}
                                 onClick={() => {
-                                  setOpenMenuId(null);
-                                  navigate(`/inventory/products/new?edit=${encodeURIComponent(product.id)}`);
+                                  toggleBranchLockFor(product, activeBranch);
                                 }}
-                                className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                                className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)] text-amber-700 dark:text-amber-300"
                               >
-                                Chỉnh sửa món
+                                {isLockedAtActive
+                                  ? `Mở bán tại ${activeBranch}`
+                                  : `Khóa bán tại ${activeBranch}`}
                               </button>
                             )}
-                            {(canLockAtBranch || canAdminLock) &&
-                              activeBranch !== "ALL" &&
-                              (product.status === "active" || product.status === "branch-locked") && (
-                                <button
-                                  type="button"
-                                  disabled={!records?.locks.has(activeBranch)}
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    toggleBranchLockFor(product, activeBranch);
-                                  }}
-                                  className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)] text-amber-700 dark:text-amber-300"
-                                >
-                                  {isLockedAtActive
-                                    ? `Mở bán tại ${activeBranch}`
-                                    : `Khóa bán tại ${activeBranch}`}
-                                </button>
-                              )}
-                            {can("product.manage") && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  navigate("/production/recipes");
-                                }}
-                                className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
-                              >
-                                Xem công thức BOM
-                              </button>
-                            )}
-                          </div>
-                        )}
+                          {can("product.manage") && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigate("/production/recipes");
+                              }}
+                              className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                            >
+                              Xem công thức BOM
+                            </button>
+                          )}
+                          {canOperate("catalog.approve") && (
+                            <button type="button" className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                              onClick={() => setConfirmation({ product, action: "approve" })}>
+                              Duyệt công thức
+                            </button>
+                          )}
+                          {canManageProducts && product.status === "pending-recipe" && (
+                            <button type="button" className="w-full rounded-lg px-2.5 py-1.5 text-left text-[var(--danger)] hover:bg-[var(--background)]"
+                              onClick={() => setConfirmation({ product, action: "delete" })}>
+                              Xóa nhanh
+                            </button>
+                          )}
+                        </RowActions>
                       </td>
                     </tr>
                   );
@@ -942,9 +915,21 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {/* Detail Slide-over Drawer */}
-      <SideDrawer
-        isOpen={selected !== null}
+      {confirmation && (
+        <ProductConfirmation {...confirmation}
+          onClose={() => setConfirmation(undefined)}
+          onSaved={() => {
+            setConfirmation(undefined);
+            setSelected(null);
+            setCheckedIds(ids => ids.filter(id => id !== confirmation.product.id));
+            reload();
+          }}
+        />
+      )}
+
+      {/* Chi tiết sản phẩm */}
+      <DetailModal
+        isOpen={selected !== null && !confirmation}
         onClose={() => setSelected(null)}
         title={selected?.name ?? ""}
         subtitle={
@@ -1001,7 +986,7 @@ export default function ProductsPage() {
                       : `Khóa bán tại ${activeBranch}`}
                   </button>
                 )}
-              {canManageProducts &&
+              {canManageProducts && canOperate("catalog.approve") &&
                 (selected.status === "pending-recipe" ||
                   data.recipes.some(
                     (r) => r.productId === selected.id && r.status !== "approved",
@@ -1009,7 +994,7 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => approveProductRecipes(selected)}
+                    onClick={() => setConfirmation({ product: selected, action: "activate" })}
                   >
                     Duyệt công thức &amp; Mở bán
                   </button>
@@ -1145,7 +1130,56 @@ export default function ProductsPage() {
             )}
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
     </div>
+  );
+}
+
+function ProductConfirmation({ product, action, onClose, onSaved }: {
+  product: Product;
+  action: ProductAction;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { saving, error, run } = useInventorySave();
+  const toast = useToast();
+  const deleting = action === "delete";
+  const title = deleting ? "Xóa nhanh" : action === "activate" ? "Duyệt công thức và mở bán" : "Duyệt công thức";
+  function confirm() {
+    void run(async () => {
+      if (deleting) {
+        await deleteProduct(product.id);
+        toast.success("Đã xóa bản nháp.");
+      } else if (action === "activate") {
+        await approveAndActivateOriginalProduct(product.id);
+        toast.success("Đã duyệt công thức và mở bán.");
+      } else {
+        const count = await approvePendingRecipes(product.id);
+        if (!count) {
+          toast.warning("Món này không có công thức đang chờ duyệt.");
+          onClose();
+          return;
+        }
+        toast.success(`Đã duyệt ${count} công thức.`);
+      }
+      onSaved();
+    });
+  }
+  return (
+    <Modal isOpen title={title} size="sm" closeOnBackdrop={false} onClose={() => { if (!saving) onClose(); }}>
+      <div className="space-y-4">
+        <p className="text-sm">
+          {deleting ? "Xóa bản nháp" : action === "activate" ? "Duyệt công thức và mở bán" : "Duyệt tất cả công thức đang chờ của món"}{" "}
+          <strong>{product.name}</strong> ({product.code})?{deleting && " Thao tác này không thể hoàn tác."}
+        </p>
+        <InventoryError message={error} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Hủy</button>
+          <button type="button" className={deleting ? "btn btn-danger" : "btn btn-primary"} disabled={saving} onClick={confirm}>
+            {saving ? "Đang xử lý…" : deleting ? "Xác nhận xóa" : "Xác nhận duyệt"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

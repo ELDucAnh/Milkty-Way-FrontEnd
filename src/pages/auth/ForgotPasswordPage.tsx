@@ -8,7 +8,7 @@ export default function ForgotPasswordPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    toast.warning("Backend chưa hỗ trợ khôi phục mật khẩu nhân viên.");
+    toast.warning("Chưa hỗ trợ khôi phục mật khẩu nhân viên.");
   }
 
   return (

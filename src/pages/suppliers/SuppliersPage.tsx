@@ -9,7 +9,7 @@ import {
   InfoTip,
   KpiStrip,
   ScopeBadge,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -755,8 +755,8 @@ export default function SuppliersPage() {
         )}
       </section>
 
-      {/* SideDrawer 1: Supplier Details */}
-      <SideDrawer
+      {/* DetailModal 1: Supplier Details */}
+      <DetailModal
         isOpen={!!selectedSupplier}
         onClose={() => setSelectedSupplier(null)}
         title={selectedSupplier?.name ?? "Hồ sơ đối tác"}
@@ -765,7 +765,6 @@ export default function SuppliersPage() {
             ? `${selectedSupplier.id} · MST ${selectedSupplier.taxCode} · Đối tác từ ${computeTenure(selectedSupplier.partnerSince, today).monthYear}`
             : ""
         }
-        widthClass="max-w-[540px]"
         footer={
           selectedSupplier && (
             <div className="flex items-center justify-between w-full">
@@ -837,14 +836,13 @@ export default function SuppliersPage() {
             </div>
           );
         })()}
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 2: Add Supplier */}
-      <SideDrawer
+      {/* DetailModal 2: Add Supplier */}
+      <DetailModal
         isOpen={showAddDrawer}
         onClose={() => setShowAddDrawer(false)}
         title="Thêm Nhà Cung Cấp Mới"
-        widthClass="max-w-[500px]"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -958,7 +956,7 @@ export default function SuppliersPage() {
             </div>
           </div>
         </form>
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }

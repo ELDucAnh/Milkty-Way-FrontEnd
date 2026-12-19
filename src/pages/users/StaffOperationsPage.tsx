@@ -17,7 +17,7 @@ const subordinate = (role: StaffRow["role"]) => role === "POS_STAFF" || role ===
 export function StaffPermissionsPage() {
   const staff = getBackendStaff();
   return <div className="space-y-5">
-    <InventoryHeader title="Quyền của tài khoản" subtitle="Quyền hiện hành do backend cấp cho phiên đăng nhập.">
+    <InventoryHeader title="Quyền của tài khoản" subtitle="Các quyền của bạn trong phiên đăng nhập này.">
       <Link className="btn btn-secondary" to="/users">Danh sách nhân viên</Link>
     </InventoryHeader>
     {staff && <section className="card space-y-3 p-4">

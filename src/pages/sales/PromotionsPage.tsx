@@ -63,10 +63,11 @@ const channels = {
 } satisfies Record<string, PromotionFields["channels"]>;
 type PromotionChannel = keyof typeof channels;
 
+const dateText = (date: string) => date.split("-").reverse().join("/");
+
 function formFor(row: Promotion): PromotionForm {
     const channel = (Object.keys(channels) as PromotionChannel[]).find(key =>
         channels[key].length === row.channels.length && channels[key].every(item => row.channels.includes(item)));
-    const dateText = (date: string) => date.split("-").reverse().join("/");
     return {
         name: row.name, code: row.code, description: row.description,
         startDate: dateText(row.startsOn), endDate: dateText(row.endsOn),
@@ -90,11 +91,11 @@ function fieldsFor(form: PromotionForm, editing: Promotion | null): PromotionFie
     const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
     if (!startsOn || !endsOn || startsOn > endsOn || !validTime.test(form.hourFrom) ||
         !validTime.test(form.hourTo) || form.hourFrom >= form.hourTo) {
-        throw new Error("Kiểm tra ngày (dd/MM/yyyy) và khung giờ áp dụng.");
+        throw new Error("Kiểm tra ngày áp dụng. Giờ bắt đầu phải trước giờ kết thúc trong ngày.");
     }
     const priority = Number(form.priority);
     if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Nhập ưu tiên từ 1 đến 5.");
-    if (form.giftProductId.trim()) throw new Error("API chưa hỗ trợ SKU quà riêng. Hãy xóa SKU và cấu hình ưu đãi trước khi lưu.");
+    if (form.giftProductId.trim()) throw new Error("Chưa hỗ trợ SKU quà riêng. Hãy xóa SKU và cấu hình ưu đãi trước khi lưu.");
     const code = form.code.trim().toUpperCase() || editing?.code || `KM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     if (!form.name.trim() || !/^[A-Z0-9-]{3,30}$/.test(code)) {
         throw new Error("Nhập tên và mã từ 3 đến 30 ký tự gồm chữ A–Z, số hoặc dấu gạch ngang.");
@@ -277,6 +278,20 @@ function PromotionIcon({ name }: { name: PromotionIconName }) {
     );
 }
 
+function promotionEnd(row: Promotion) {
+    return Date.parse(`${row.endsOn}T${row.hourTo}:00+07:00`);
+}
+
+function remainingTime(status: PromotionStatus, endsAt: number, now: number) {
+    if (status === "draft") return "Chưa kích hoạt";
+    if (status === "ended" || endsAt <= now) return "Đã kết thúc";
+    const minutes = Math.ceil((endsAt - now) / 60000);
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor(minutes % 1440 / 60);
+    const parts = [days && `${days} ngày`, hours && `${hours} giờ`, minutes % 60 && `${minutes % 60} phút`];
+    return `Còn ${parts.filter(Boolean).join(" ")}`;
+}
+
 export default function PromotionsPage() {
     const toast = useToast();
     const isChainAdmin = canOperate("promotions.manage");
@@ -326,6 +341,22 @@ export default function PromotionsPage() {
     }, [campaigns.data, branchIds, promotionProducts]);
     const locked = !!editing?.hasRedemptions;
     const reload = campaigns.reload;
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const deadlines = (campaigns.data ?? [])
+            .filter(row => row.effectiveStatus === "ACTIVE" || row.effectiveStatus === "SCHEDULED")
+            .map(promotionEnd);
+        let previous = Date.now();
+        const timer = window.setInterval(() => {
+            const current = Date.now();
+            setNow(current);
+            // Refresh the server status only when a countdown reaches its deadline.
+            if (deadlines.some(end => previous < end && end <= current)) reload();
+            previous = current;
+        }, 30000);
+        return () => window.clearInterval(timer);
+    }, [campaigns.data, reload]);
+
     const appliedCount = branchIds.filter(id => form.branchMode === "all" ||
         form.branchIds.includes(id) === (form.branchMode === "include")).length;
 
@@ -357,6 +388,14 @@ export default function PromotionsPage() {
             ...(key === "productId" && value ? { productCategory: "" } : {}),
             ...(key === "productCategory" && value ? { productId: "" } : {}),
         }));
+    }
+
+    function updateDateTime(boundary: "start" | "end", value: string) {
+        // The API takes local calendar dates and daily hours in Vietnam, without UTC conversion.
+        const [date, time] = value.split("T");
+        setForm(current => boundary === "start"
+            ? { ...current, startDate: dateText(date), hourFrom: time || current.hourFrom }
+            : { ...current, endDate: dateText(date), hourTo: time || current.hourTo });
     }
 
     function toggleBranch(id: string) {
@@ -447,7 +486,7 @@ export default function PromotionsPage() {
 
                 {isChainAdmin && (
                     <div className="flex flex-wrap items-center gap-2">
-                        <PromotionActions programs={rows} reload={reload} disabled={busy} />
+                        <PromotionActions programs={rows} branches={branches} reload={reload} disabled={busy} />
                         <button
                             type="button"
                             className="btn btn-primary"
@@ -639,9 +678,9 @@ export default function PromotionsPage() {
                                 const capacity = usageCapacity(row, branchIds);
                                 const relatedCodes = relatedById.get(row.id) ?? [];
                                 const startsAt = Date.parse(`${row.startsOn}T${row.hourFrom}:00+07:00`);
-                                const endsAt = Date.parse(`${row.endsOn}T${row.hourTo}:00+07:00`);
+                                const endsAt = promotionEnd(row);
                                 const timePercent = endsAt > startsAt
-                                    ? Math.max(0, Math.min(100, (Date.now() - startsAt) / (endsAt - startsAt) * 100))
+                                    ? Math.max(0, Math.min(100, (now - startsAt) / (endsAt - startsAt) * 100))
                                     : 0;
 
                                 const usagePercent = capacity
@@ -800,7 +839,7 @@ export default function PromotionsPage() {
 
                                             <div className="table-notice table-notice--warning">
                                                 <PromotionIcon name="clock" />
-                                                <div><strong>—</strong></div>
+                                                <div><strong>{remainingTime(status, endsAt, now)}</strong></div>
                                             </div>
                                         </td>
 
@@ -962,13 +1001,14 @@ export default function PromotionsPage() {
                                 />
                                 <PromotionInput
                                     id="promo-code"
+                                    wrapperClassName={readOnly ? "" : "sm:col-span-2"}
                                     readOnly={locked} maxLength={30}
                                     label="Mã chương trình"
                                     placeholder="Ví dụ: KM-004"
                                     value={form.code}
                                     onChange={(event) => updateForm("code", event.target.value)}
                                 />
-                                <PromotionInput id="promo-version" label="Phiên bản" value={String(editing?.lockVersion ?? 0)} readOnly />
+                                {readOnly && <PromotionInput id="promo-version" label="Phiên bản" value={String(editing?.lockVersion ?? 0)} readOnly />}
                                 <div className="sm:col-span-2">
                                     <label className="form-label" htmlFor="promo-description">
                                         Mô tả và điều kiện áp dụng
@@ -991,42 +1031,31 @@ export default function PromotionsPage() {
                                 <span className="text-xs text-[var(--muted)]">Giờ Việt Nam (UTC+7)</span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <PromotionInput
-                                    id="promo-start"
-                                    label="Ngày bắt đầu *"
-                                    placeholder="dd/MM/yyyy"
-                                    maxLength={10}
-                                    required
-                                    value={form.startDate}
-                                    onChange={(event) => updateForm("startDate", event.target.value)}
-                                />
-                                <PromotionInput
-                                    id="promo-end"
-                                    label="Ngày kết thúc *"
-                                    placeholder="dd/MM/yyyy"
-                                    maxLength={10}
-                                    required
-                                    value={form.endDate}
-                                    onChange={(event) => updateForm("endDate", event.target.value)}
-                                />
-                                <PromotionInput
-                                    id="promo-hour-from"
-                                    label="Từ giờ *"
-                                    placeholder="HH:mm"
-                                    maxLength={5}
-                                    required
-                                    value={form.hourFrom}
-                                    onChange={(event) => updateForm("hourFrom", event.target.value)}
-                                />
-                                <PromotionInput
-                                    id="promo-hour-to"
-                                    label="Đến giờ *"
-                                    placeholder="HH:mm"
-                                    maxLength={5}
-                                    required
-                                    value={form.hourTo}
-                                    onChange={(event) => updateForm("hourTo", event.target.value)}
-                                />
+                                {readOnly ? <>
+                                    <PromotionInput id="promo-start" label="Ngày bắt đầu *" value={form.startDate} readOnly />
+                                    <PromotionInput id="promo-end" label="Ngày kết thúc *" value={form.endDate} readOnly />
+                                    <PromotionInput id="promo-hour-from" label="Từ giờ *" value={form.hourFrom} readOnly />
+                                    <PromotionInput id="promo-hour-to" label="Đến giờ *" value={form.hourTo} readOnly />
+                                </> : <>
+                                    <PromotionInput
+                                        id="promo-start"
+                                        label="Ngày giờ bắt đầu *"
+                                        wrapperClassName="sm:col-span-2"
+                                        type="datetime-local"
+                                        required
+                                        value={candidateStart ? `${candidateStart}T${form.hourFrom}` : ""}
+                                        onChange={event => updateDateTime("start", event.target.value)}
+                                    />
+                                    <PromotionInput
+                                        id="promo-end"
+                                        label="Ngày giờ kết thúc *"
+                                        wrapperClassName="sm:col-span-2"
+                                        type="datetime-local"
+                                        required
+                                        value={candidateEnd ? `${candidateEnd}T${form.hourTo}` : ""}
+                                        onChange={event => updateDateTime("end", event.target.value)}
+                                    />
+                                </>}
                             </div>
                         </div>
                     </div>

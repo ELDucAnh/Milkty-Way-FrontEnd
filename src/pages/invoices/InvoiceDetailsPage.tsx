@@ -13,7 +13,7 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { SalesOrderDialog, canProcessOrder } from "../sales/SalesOrderDetails";
 import { getOrder, orderDiscountVnd, orderPaymentMethods, orderPaymentStatuses, orderReadError, orderStatuses } from "../sales/order-api";
 
-const billPreviewNotice = "Bản xem từ dữ liệu đơn hàng. BE chưa phát hành hóa đơn.";
+const billPreviewNotice = "Bản xem trước từ đơn hàng. Hóa đơn chưa được phát hành.";
 
 export default function InvoiceDetailsPage() {
   const { id } = useParams<{ id: string }>();
@@ -185,7 +185,7 @@ export default function InvoiceDetailsPage() {
   const paymentMethod = backendOrder ? orderPaymentMethods[backendOrder.paymentMethod]
     : matchedInvoice?.paymentMethod || (matchedOrder?.paymentMethod === "cash" ? "Tiền mặt" : "Chuyển khoản QR");
   const staffId = backendOrder?.createdById ?? matchedOrder?.createdByStaffId;
-  const noInvoice = fromBackend ? "BE chưa phát hành hóa đơn cho đơn hàng này" : undefined;
+  const noInvoice = fromBackend ? "Đơn hàng này chưa có hóa đơn" : undefined;
 
   const handlePrint = (format: "k80" | "k57") => {
     setPrintFormat(format);
@@ -256,7 +256,7 @@ export default function InvoiceDetailsPage() {
             type="button"
             className="btn btn-secondary"
             disabled={fromBackend}
-            title={fromBackend ? "Chưa có chức năng in phiếu pha từ dữ liệu BE" : undefined}
+            title={fromBackend ? "Chưa hỗ trợ in phiếu pha cho đơn này" : undefined}
             onClick={() => toast.info(`Đang in phiếu pha chế (KOT) cho đơn ${orderId}...`, { title: "In Phiếu KOT" })}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

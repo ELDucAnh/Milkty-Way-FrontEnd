@@ -110,9 +110,9 @@ export default function RolesPage() {
   const toast = useToast();
   const permissions = defaultPermissions;
 
-  function togglePermission() { toast.warning("Backend chưa có API sửa ma trận quyền."); }
+  function togglePermission() { toast.warning("Chưa hỗ trợ chỉnh sửa ma trận quyền."); }
   function handleResetDefault() { toast.info("Ma trận đang hiển thị để tham khảo."); }
-  function handleSave() { toast.warning("Backend chưa có API lưu ma trận quyền."); }
+  function handleSave() { toast.warning("Chưa hỗ trợ lưu ma trận quyền."); }
   return (
     <div className="space-y-6">
       {/* Page Header */}

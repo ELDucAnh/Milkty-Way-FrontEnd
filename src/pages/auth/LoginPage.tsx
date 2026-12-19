@@ -152,7 +152,7 @@ export default function LoginPage() {
       {/* Demo credentials cho các vai trò */}
       <div className="auth-demo-box mt-4 p-3 bg-white/80 dark:bg-zinc-800/80 rounded-xl border border-[var(--border)] text-xs shadow-sm">
         <div className="font-bold text-[var(--text)] mb-1.5">
-          Chọn nhanh tài khoản mẫu (Tự động nhận diện vai trò &amp; chi nhánh):
+          Chọn nhanh tài khoản
         </div>
         <div className="text-[var(--muted)] space-y-1">
           {[
@@ -170,9 +170,6 @@ export default function LoginPage() {
               • <strong>{acc.role}:</strong> <span className="text-[var(--primary)] underline">{acc.email}</span> ({acc.note})
             </button>
           ))}
-          <div className="text-emerald-600 font-semibold mt-1">
-            Mật khẩu thử nghiệm: <strong>Dùng mật khẩu backend local</strong>
-          </div>
         </div>
       </div>
     </div>

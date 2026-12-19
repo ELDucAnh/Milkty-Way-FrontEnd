@@ -51,7 +51,7 @@ function orderLine({ variantId, quantity, options, clientUnitPriceVnd }: CartLin
 function encodeOrderBody(payload: object) {
   const body = JSON.stringify(payload);
   if (new TextEncoder().encode(body).byteLength > 16 * 1024) {
-    throw new ApiError(413, "POS_BODY_TOO_LARGE", "Giỏ hàng vượt giới hạn gửi của BE. Vui lòng giảm số dòng, tùy chọn hoặc ghi chú.");
+    throw new ApiError(413, "POS_BODY_TOO_LARGE", "Giỏ hàng vượt giới hạn cho phép. Vui lòng giảm số dòng, tùy chọn hoặc ghi chú.");
   }
   return body;
 }
@@ -132,6 +132,6 @@ export function posOrderError(error: unknown) {
   }
   if (error instanceof ApiError && error.code &&
     (error.code.startsWith("OR_") || error.code === "POS_BODY_TOO_LARGE")) return error.message;
-  if (error instanceof ApiError && error.status === 413) return "Giỏ hàng vượt giới hạn gửi của BE.";
+  if (error instanceof ApiError && error.status === 413) return "Giỏ hàng vượt giới hạn cho phép.";
   return posApiError(error);
 }

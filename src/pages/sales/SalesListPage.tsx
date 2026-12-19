@@ -197,13 +197,13 @@ export default function SalesListPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
                     <StatCard label="Tổng đơn hàng" value={orders.data ? total.toLocaleString("vi-VN") : "—"}
                         subLabel="Theo bộ lọc đơn hàng" tone="primary" icon={<KpiIcon kind="clipboard" />} />
-                    <StatCard label="Doanh thu tích lũy" value="—" subLabel="Chưa có số liệu từ BE" tone="info" icon={
+                    <StatCard label="Doanh thu tích lũy" value="—" subLabel="Chưa có số liệu" tone="info" icon={
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <line x1="12" y1="1" x2="12" y2="23" />
                             <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
                         </svg>
                     } />
-                    <StatCard label="Lợi nhuận ròng" value="—" subLabel="Chưa có số liệu từ BE" tone="success" icon={
+                    <StatCard label="Lợi nhuận ròng" value="—" subLabel="Chưa có số liệu" tone="success" icon={
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
                             <polyline points="22 4 12 14.01 9 11.01" />

@@ -9,7 +9,7 @@ import {
   InfoTip,
   KpiStrip,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -129,9 +129,9 @@ const EMPTY_FORM: RecipeForm = {
   changeReason: "",
 };
 
-const EMPTY_LINE = (): DraftLine => ({
+const EMPTY_LINE = (ingredientId: string): DraftLine => ({
   id: makeId("recipe-line"),
-  ingredientId: "ing-tea-base",
+  ingredientId,
   quantity: "100",
   useType: "required",
   note: "",
@@ -165,20 +165,18 @@ export default function RecipesPage() {
     sortBy: "priority-asc",
   });
 
-  const [selectedId, setSelectedId] = useState<string>(
-    data.recipes[0]?.id ?? "",
-  );
+  const [selectedId, setSelectedId] = useState("");
   const [detailTab, setDetailTab] = useState<"ingredients" | "steps" | "history">(
     "ingredients",
   );
   const [expandedF1Ids, setExpandedF1Ids] = useState<Record<string, boolean>>({});
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   // Create/Edit Drawer
   const [formDrawerOpen, setFormDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RecipeVersion | null>(null);
   const [form, setForm] = useState<RecipeForm>(EMPTY_FORM);
-  const [lines, setLines] = useState<DraftLine[]>([EMPTY_LINE()]);
+  const [lines, setLines] = useState<DraftLine[]>([]);
 
   // Bulk Ingredient Replace Drawer (3-step horizontal stepper)
   const [replaceOpen, setReplaceOpen] = useState(false);
@@ -226,6 +224,7 @@ export default function RecipesPage() {
         subLabel: r.size,
         onSelect: () => {
           setSelectedId(r.id);
+          setDetailOpen(true);
           setUi((p) => ({ ...p, search: getRecipeDisplayName(r) }));
         },
       }));
@@ -285,7 +284,7 @@ export default function RecipesPage() {
   }, [data, ui]);
 
   const activeEntry =
-    rowsWithMatch.find((r) => r.recipe.id === selectedId) ?? rowsWithMatch[0] ?? null;
+    rowsWithMatch.find((r) => r.recipe.id === selectedId) ?? null;
   const activeRecipe = activeEntry?.recipe ?? null;
 
   // Auto-expand matched F1 ingredient rows in detail panel
@@ -354,13 +353,13 @@ export default function RecipesPage() {
     setReplaceOpen(true);
   }
 
-  function applyQuickReplace() { toast.warning("Backend chưa có API thay nguyên liệu hàng loạt và cập nhật các mẻ liên quan."); }
-  function updateRecipePriority(_recipe: RecipeVersion, _priority: RecipePriority) { toast.warning("Backend chưa lưu mức ưu tiên công thức."); }
+  function applyQuickReplace() { toast.warning("Chưa hỗ trợ thay nguyên liệu hàng loạt và cập nhật các mẻ liên quan."); }
+  function updateRecipePriority(_recipe: RecipeVersion, _priority: RecipePriority) { toast.warning("Chưa hỗ trợ lưu mức ưu tiên công thức."); }
 
   function openNew() {
     setEditing(null);
     setForm({ ...EMPTY_FORM, productId: data.products[0]?.id ?? "", outputIngredientId: "", effectiveDate: getTodayISO() });
-    setLines([{ ...EMPTY_LINE(), ingredientId: data.ingredients[0]?.id ?? "" }]);
+    setLines([EMPTY_LINE(data.ingredients[0]?.id ?? "")]);
     setFormDrawerOpen(true);
   }
 
@@ -390,13 +389,13 @@ export default function RecipesPage() {
     const draft = records?.recipeDetails.find(({ id }) => id === editing?.id);
     if (!changeReason || !Number.isFinite(Number(form.yieldQuantity)) || Number(form.yieldQuantity) <= 0 || !lines.length ||
       lines.some((line) => !data.ingredients.some(({ id }) => id === line.ingredientId) || !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0)) {
-      toast.warning("Cần lý do thay đổi, sản lượng và nguyên liệu có mã backend hợp lệ.");
+      toast.warning("Cần lý do thay đổi, sản lượng và nguyên liệu có mã hợp lệ.");
       return;
     }
     const product = records?.products.find(({ id }) => id === form.productId);
     const variant = product?.variants.find(({ sizeCode }) => sizeCode === (form.size === "Phần" ? "ONE" : form.size));
     if (!draft && (form.kind === "drink" ? !variant : !form.outputIngredientId)) {
-      toast.warning("Cần chọn size hoặc mã bán thành phẩm từ backend.");
+      toast.warning("Cần chọn size hoặc mã bán thành phẩm.");
       return;
     }
     const fields = {
@@ -478,7 +477,7 @@ export default function RecipesPage() {
       : []),
   ];
 
-  // Detail Panel Body (reused on desktop right pane & mobile Drawer)
+  // Chi tiết công thức
   const renderDetailBody = (recipe: RecipeVersion, matchResult: (typeof rowsWithMatch)[number]["match"]) => (
     <div className="space-y-3 text-[13px]">
       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
@@ -676,7 +675,7 @@ export default function RecipesPage() {
             <h1 className="page-title">Công thức pha chế &amp; bán thành phẩm</h1>
             <InfoTip
               title="Nguyên tắc phiên bản & Thay thế nguyên liệu"
-              summary="Mỗi món giữ bản ghi công thức độc lập. Thay nguyên liệu A trong món X không ảnh hưởng Y, Z — trừ khi A nằm trong Cốt F1 dùng chung (hệ thống sẽ cảnh báo và cho phép tách nhánh F1)."
+              summary="Mỗi món có công thức riêng. Khi thay nguyên liệu trong cốt dùng chung, hãy kiểm tra các món liên quan."
             />
           </div>
           <p className="page-subtitle">
@@ -708,9 +707,6 @@ export default function RecipesPage() {
             subLabel: `${data.recipes.filter((r) => r.kind === "prep").length} cốt F1 · ${data.recipes.filter((r) => r.kind === "drink").length} món`,
             icon: "clipboard",
             tone: "primary",
-            active: ui.approval === "all" && ui.kind === "all",
-            onClick: () =>
-              setUi((p) => ({ ...p, approval: "all", kind: "all" })),
           },
           {
             key: "approved",
@@ -720,12 +716,6 @@ export default function RecipesPage() {
             icon: "document-check",
             tone: "success",
             valueTone: "success",
-            active: ui.approval === "approved",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                approval: p.approval === "approved" ? "all" : "approved",
-              })),
           },
           {
             key: "pending",
@@ -735,12 +725,6 @@ export default function RecipesPage() {
             icon: "clock",
             tone: "warning",
             valueTone: "warning",
-            active: ui.approval === "pending",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                approval: p.approval === "pending" ? "all" : "pending",
-              })),
           },
           {
             key: "prep",
@@ -749,9 +733,6 @@ export default function RecipesPage() {
             subLabel: "Chưa có dữ liệu giá vốn",
             icon: "factory",
             tone: "info",
-            active: ui.kind === "prep",
-            onClick: () =>
-              setUi((p) => ({ ...p, kind: p.kind === "prep" ? "all" : "prep" })),
           },
         ]}
       />
@@ -845,9 +826,7 @@ export default function RecipesPage() {
         </div>
       )}
 
-      {/* Master-Detail Split Layout (7/12 Left Table + 5/12 Right Detail Panel) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
-        <section className="xl:col-span-7 card p-0 overflow-hidden border border-[var(--border)]">
+      <section className="card p-0 overflow-hidden border border-[var(--border)]">
           {rowsWithMatch.length === 0 ? (
             <EmptyState
               title="Không có công thức phù hợp với tiêu chí lọc."
@@ -904,14 +883,14 @@ export default function RecipesPage() {
                 </thead>
                 <tbody>
                   {rowsWithMatch.map(({ recipe, displayName, match }) => {
-                    const isSelected = activeRecipe?.id === recipe.id;
+                    const isSelected = detailOpen && activeRecipe?.id === recipe.id;
                     const pri = (recipe.priority ?? 2) as RecipePriority;
                     return (
                       <tr
                         key={recipe.id}
                         onClick={() => {
                           setSelectedId(recipe.id);
-                          setMobileDetailOpen(true);
+                          setDetailOpen(true);
                         }}
                         className={`border-t border-[var(--border)] cursor-pointer transition-colors ${isSelected
                             ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-l-[3px] border-l-emerald-500"
@@ -965,37 +944,23 @@ export default function RecipesPage() {
               </table>
             </DataTable>
           )}
-        </section>
+      </section>
 
-        {/* Desktop sticky right detail panel */}
-        <aside className="hidden xl:block xl:col-span-5 card p-4 border border-[var(--border)] sticky top-4">
-          {activeRecipe && activeEntry ? (
-            renderDetailBody(activeRecipe, activeEntry.match)
-          ) : (
-            <EmptyState title="Chọn một công thức bên trái để xem định lượng chi tiết." />
-          )}
-        </aside>
-      </div>
+      <DetailModal
+        isOpen={detailOpen && !!activeRecipe && !replaceOpen && !formDrawerOpen}
+        onClose={() => setDetailOpen(false)}
+        title="Chi tiết công thức"
+      >
+        {activeRecipe && activeEntry && renderDetailBody(activeRecipe, activeEntry.match)}
+      </DetailModal>
 
-      {/* Mobile Drawer Detail View (<1280px) */}
-      <div className="xl:hidden">
-        <SideDrawer
-          isOpen={mobileDetailOpen && activeRecipe !== null}
-          onClose={() => setMobileDetailOpen(false)}
-          title={activeRecipe ? getRecipeDisplayName(activeRecipe) : ""}
-          widthClass="max-w-[480px]"
-        >
-          {activeRecipe && activeEntry && renderDetailBody(activeRecipe, activeEntry.match)}
-        </SideDrawer>
-      </div>
-
-      {/* Quick Replace Ingredient 3-Step Drawer */}
-      <SideDrawer
+      {/* Thay thế nguyên liệu */}
+      <DetailModal
         isOpen={replaceOpen}
         onClose={() => setReplaceOpen(false)}
         title="Thay thế nhanh nguyên liệu & Phân tích tác động"
-        subtitle="Kiểm tra ảnh hưởng giữa các món X, Y, Z trước khi áp dụng"
-        widthClass="max-w-[540px]"
+        size="lg"
+        subtitle="Kiểm tra các món bị ảnh hưởng trước khi áp dụng"
         footer={
           <>
             {replaceStep > 1 && (
@@ -1305,14 +1270,13 @@ export default function RecipesPage() {
             </label>
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
 
-      {/* Create / Edit Draft Recipe Drawer */}
-      <SideDrawer
+      {/* Tạo hoặc chỉnh sửa công thức nháp */}
+      <DetailModal
         isOpen={formDrawerOpen}
         onClose={() => setFormDrawerOpen(false)}
         title={editing ? "Chỉnh sửa công thức nháp" : "Tạo công thức mới"}
-        widthClass="max-w-[540px]"
         footer={
           <>
             <button
@@ -1476,7 +1440,7 @@ export default function RecipesPage() {
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setLines((cur) => [...cur, EMPTY_LINE()])}
+                onClick={() => setLines((cur) => [...cur, EMPTY_LINE(data.ingredients[0]?.id ?? "")])}
               >
                 + Thêm dòng
               </button>
@@ -1488,7 +1452,7 @@ export default function RecipesPage() {
               >
                 <select
                   aria-label="Nguyên liệu"
-                  className="col-span-6 form-input form-select text-xs h-8"
+                  className="col-span-12 sm:col-span-6 form-input form-select text-xs min-h-8 !py-1"
                   value={line.ingredientId}
                   onChange={(e) =>
                     setLines((cur) =>
@@ -1509,7 +1473,7 @@ export default function RecipesPage() {
                   type="number"
                   min="0.01"
                   step="0.01"
-                  className="col-span-3 form-input text-xs h-8"
+                  className="col-span-8 sm:col-span-3 form-input text-xs min-h-8 !py-1"
                   value={line.quantity}
                   onChange={(e) =>
                     setLines((cur) =>
@@ -1528,7 +1492,7 @@ export default function RecipesPage() {
                   onClick={() =>
                     setLines((cur) => cur.filter((l) => l.id !== line.id))
                   }
-                  className="col-span-1 text-rose-500 font-bold disabled:opacity-30"
+                  className="col-span-2 sm:col-span-1 text-rose-500 font-bold disabled:opacity-30"
                 >
                   ×
                 </button>
@@ -1536,7 +1500,7 @@ export default function RecipesPage() {
             ))}
           </div>
         </form>
-      </SideDrawer>
+      </DetailModal>
 
       <UndoBanner
         message={undoSnapshot?.label ?? null}

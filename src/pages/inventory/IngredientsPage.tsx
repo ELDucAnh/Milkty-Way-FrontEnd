@@ -119,7 +119,7 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
                 toast.success(`Đã cập nhật ngưỡng an toàn cho ${updated.name}.`);
             }} />}
             <DataTable><table className="w-full text-sm"><thead><tr>{["Lô/mẻ", "Ngày SX", "Hạn dùng", "SL", "Vị trí", "Chất lượng"].map((label) => <th key={label} className="px-2 py-2 text-left">{label}</th>)}</tr></thead>
-                <tbody><tr><td colSpan={6} className="px-2 py-2 text-[var(--muted)]">Chưa có API dữ liệu lô cho nguyên liệu này.</td></tr></tbody>
+                <tbody><tr><td colSpan={6} className="px-2 py-2 text-[var(--muted)]">Chưa có thông tin lô cho nguyên liệu này.</td></tr></tbody>
             </table></DataTable>
         </div>}
     </Modal>;

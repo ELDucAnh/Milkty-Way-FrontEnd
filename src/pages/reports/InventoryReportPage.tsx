@@ -11,7 +11,7 @@ import {
   MiniProgress,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -309,8 +309,6 @@ export default function InventoryReportPage() {
             subLabel: `${categorized.activeItems.length} mã đang theo dõi`,
             icon: "currency",
             tone: "primary",
-            active: ui.tab === "all",
-            onClick: () => setUi((p) => ({ ...p, tab: "all" })),
           },
           {
             key: "low",
@@ -320,8 +318,6 @@ export default function InventoryReportPage() {
             icon: "warning",
             tone: categorized.lowItems.length > 0 ? "danger" : "success",
             valueTone: categorized.lowItems.length > 0 ? "danger" : "default",
-            active: ui.tab === "low",
-            onClick: () => setUi((p) => ({ ...p, tab: "low" })),
           },
           {
             key: "expiring",
@@ -332,8 +328,6 @@ export default function InventoryReportPage() {
             tone: "warning",
             valueTone:
               categorized.expiringSoon.length > 0 ? "warning" : "default",
-            active: ui.tab === "expiring",
-            onClick: () => setUi((p) => ({ ...p, tab: "expiring" })),
           },
           {
             key: "expired",
@@ -344,8 +338,6 @@ export default function InventoryReportPage() {
             tone: categorized.expiredLots.length > 0 ? "danger" : "info",
             valueTone:
               categorized.expiredLots.length > 0 ? "danger" : "default",
-            active: ui.tab === "expired",
-            onClick: () => setUi((p) => ({ ...p, tab: "expired" })),
           },
         ]}
       />
@@ -616,8 +608,8 @@ export default function InventoryReportPage() {
         )}
       </section>
 
-      {/* SideDrawer: Threshold Rule & Multi-Branch Comparison */}
-      <SideDrawer
+      {/* DetailModal: Threshold Rule & Multi-Branch Comparison */}
+      <DetailModal
         isOpen={!!selectedRuleItem}
         onClose={() => setSelectedRuleItem(null)}
         title={`Quy tắc ngưỡng an toàn · ${selectedRuleItem?.name ?? ""}`}
@@ -626,7 +618,6 @@ export default function InventoryReportPage() {
             ? `${selectedRuleItem.sku} · Điểm kiểm tra: ${selectedRuleItem.warehouse}`
             : ""
         }
-        widthClass="max-w-[500px]"
         footer={
           <div className="flex justify-between w-full">
             {(canVisit("/purchases/new") || (activeBranch !== "ALL" && activeBranch !== "Kho Tổng")) && (
@@ -720,7 +711,7 @@ export default function InventoryReportPage() {
             </div>
           );
         })()}
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }

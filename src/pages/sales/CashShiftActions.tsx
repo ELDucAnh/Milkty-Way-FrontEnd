@@ -365,7 +365,7 @@ export function CashShiftHandover({
         <form onSubmit={submit}>
           {shift.openedByStaffId && shift.openedByStaffId !== actorStaffId && (
             <p role="status" className="text-amber-700 mb-3">
-              Backend ghi nhận người đóng ca từ phiên đăng nhập.
+              Tài khoản đang đăng nhập sẽ được ghi nhận là người đóng ca.
             </p>
           )}
 
@@ -581,7 +581,7 @@ export function CashShiftHandover({
 
           {!inventoryState.error && lines.length === 0 && (
             <p role="alert" className="text-amber-700 mt-3">
-              Backend ghi nhận số tiền đếm cuối ca và ghi chú. Quy trình kiểm kê và ký bàn giao đang chờ API.
+              Chỉ ghi nhận số tiền đếm cuối ca và ghi chú. Chưa hỗ trợ kiểm kê và ký bàn giao.
             </p>
           )}
         </form>

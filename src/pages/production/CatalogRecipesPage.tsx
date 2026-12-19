@@ -161,7 +161,7 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
           <label className="form-label">Loại đối tượng<select aria-label="Loại đối tượng" className="form-input form-select" value={type} onChange={(event) => setType(event.target.value as RecipeTarget)}>
             {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          {type === "INVENTORY_ITEM" ? <label className="form-label">UUID bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
+          {type === "INVENTORY_ITEM" ? <label className="form-label">Mã định danh bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
             <datalist id="recipe-prepared-items">{ingredients.data?.filter((item) => item.kind === "PREPARED").map((item) => (
               <option key={item.id} value={item.id} label={item.name} />
             ))}</datalist></label> :
@@ -176,11 +176,11 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
         <label className="form-label">Lý do thay đổi<input className="form-input" name="reason" maxLength={500} defaultValue={edit ? recipe?.changeReason : ""} required /></label>
         {!clone && <>
           <label className="form-label max-w-xs">Sản lượng<input className="form-input" name="yield" inputMode="decimal" pattern={decimalPattern} required defaultValue={edit ? recipe?.yieldQuantity : "1"} /></label>
-          <p className="text-sm text-[var(--muted)]">Chọn nguyên liệu từ gợi ý hoặc nhập UUID nguyên liệu từ backend.</p>
+          <p className="text-sm text-[var(--muted)]">Chọn nguyên liệu từ danh sách gợi ý hoặc nhập mã định danh.</p>
           <InventoryError message={ingredients.error} retry={ingredients.reload} />
           <datalist id="recipe-known-ingredients">{[...references].map(([id, name]) => <option key={id} value={id} label={name} />)}</datalist>
           {items.map((item, index) => <div className="grid gap-2 rounded border border-[var(--border)] p-3 sm:grid-cols-2" key={item.key}>
-            <label className="form-label">UUID nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
+            <label className="form-label">Mã định danh nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
               onChange={(event) => setItem(item.key, { inventoryItemId: event.target.value })} required />
               {references.has(item.inventoryItemId) && <small className="block text-[var(--muted)]">{references.get(item.inventoryItemId)}</small>}
             </label>

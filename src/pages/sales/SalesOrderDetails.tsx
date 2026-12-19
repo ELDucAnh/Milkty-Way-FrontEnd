@@ -157,7 +157,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                             </select>
                         </label>}
                         {(mode === "cancel" || mode === "approveRequest") && order.paymentStatus === "PAID" &&
-                            <p className="text-sm">Khi hủy đơn, BE hủy khoản thu nếu ca thu còn mở.</p>}
+                            <p className="text-sm">Khi hủy đơn, khoản thu sẽ được hủy nếu ca thu còn mở.</p>}
                         <label className="form-label">{noteAction.label}
                             <textarea className="form-input" required={noteAction.required} minLength={noteAction.required ? 3 : undefined} maxLength={500} disabled={disabled}
                                 value={note} onChange={event => setNote(event.target.value)} />

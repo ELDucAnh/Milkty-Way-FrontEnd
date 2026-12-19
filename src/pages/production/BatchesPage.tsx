@@ -1,3 +1,4 @@
+import RowActions from "../../components/common/RowActions";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -10,7 +11,7 @@ import {
   MiniProgress,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -111,7 +112,6 @@ export default function BatchesPage() {
   });
 
   const activeBranch = branchScope ?? ui.branch;
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   // Drawers state
   const [createOpen, setCreateOpen] = useState(false);
@@ -997,8 +997,6 @@ export default function BatchesPage() {
             subLabel: `${kpiCounts.fullyDistributed} mẻ đã chia hết`,
             icon: "factory",
             tone: "primary",
-            active: ui.status === "all",
-            onClick: () => setUi((p) => ({ ...p, status: "all" })),
           },
           {
             key: "processing",
@@ -1008,12 +1006,6 @@ export default function BatchesPage() {
             icon: "clock",
             tone: kpiCounts.processing > 0 ? "warning" : "primary",
             valueTone: kpiCounts.processing > 0 ? "warning" : "default",
-            active: ui.status === "processing",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "processing" ? "all" : "processing",
-              })),
           },
           {
             key: "ready",
@@ -1023,12 +1015,6 @@ export default function BatchesPage() {
             icon: "truck",
             tone: "info",
             valueTone: kpiCounts.readyToDistribute > 0 ? "warning" : "default",
-            active: ui.status === "completed",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "completed" ? "all" : "completed",
-              })),
           },
           {
             key: "held",
@@ -1038,12 +1024,6 @@ export default function BatchesPage() {
             icon: "warning",
             tone: kpiCounts.held > 0 ? "danger" : "success",
             valueTone: kpiCounts.held > 0 ? "danger" : "default",
-            active: ui.status === "held",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "held" ? "all" : "held",
-              })),
           },
         ]}
       />
@@ -1229,7 +1209,7 @@ export default function BatchesPage() {
                                     setTraceBatch(batch);
                                   }}
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] hover:border-sky-400 transition-colors"
-                                  title="Click để truy vết chi tiết cho chi nhánh này"
+                                  title="Truy vết chi tiết cho chi nhánh này"
                                 >
                                   <span
                                     className="w-1.5 h-1.5 rounded-full"
@@ -1319,64 +1299,43 @@ export default function BatchesPage() {
                               </button>
                             )}
 
-                          <button
-                            type="button"
-                            aria-label={`Thêm thao tác cho ${batch.code}`}
-                            className="btn btn-secondary btn-sm px-2"
-                            onClick={() =>
-                              setOpenMenuId((cur) =>
-                                cur === batch.id ? null : batch.id,
-                              )
-                            }
-                          >
-                            ⋯
-                          </button>
-
-                          {openMenuId === batch.id && (
-                            <div
-                              className="absolute right-0 top-full mt-1 z-30 w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-lg py-1 text-left"
-                              onMouseLeave={() => setOpenMenuId(null)}
+                          <RowActions label={`Thêm thao tác cho ${batch.code}`} className="btn btn-secondary btn-sm px-2">
+                            <button
+                              type="button"
+                              className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
+                              onClick={() => {
+                                setTraceDirection("forward");
+                                setTraceSelectedStore("ALL");
+                                setTraceBatch(batch);
+                              }}
                             >
+                              Truy vết 2 chiều
+                            </button>
+                            {hasPendingDist && (
                               <button
                                 type="button"
                                 className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
                                 onClick={() => {
-                                  setOpenMenuId(null);
-                                  setTraceDirection("forward");
-                                  setTraceSelectedStore("ALL");
-                                  setTraceBatch(batch);
+                                  openDistributeDrawer(batch);
                                 }}
                               >
-                                Truy vết 2 chiều
+                                Phân phối về Chi nhánh
                               </button>
-                              {hasPendingDist && (
-                                <button
-                                  type="button"
-                                  className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    openDistributeDrawer(batch);
-                                  }}
-                                >
-                                  Phân phối về Chi nhánh
-                                </button>
-                              )}
-                              {batch.status !== "completed" && canProduce && (
-                                <button
-                                  type="button"
-                                  className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    handleToggleHold(batch);
-                                  }}
-                                >
-                                  {batch.status === "held"
-                                    ? "Mở khóa chế biến"
-                                    : "Tạm giữ mẻ"}
-                                </button>
-                              )}
-                            </div>
-                          )}
+                            )}
+                            {batch.status !== "completed" && canProduce && (
+                              <button
+                                type="button"
+                                className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
+                                onClick={() => {
+                                  handleToggleHold(batch);
+                                }}
+                              >
+                                {batch.status === "held"
+                                  ? "Mở khóa chế biến"
+                                  : "Tạm giữ mẻ"}
+                              </button>
+                            )}
+                          </RowActions>
                         </div>
                       </td>
                     </tr>
@@ -1388,13 +1347,12 @@ export default function BatchesPage() {
         )}
       </section>
 
-      {/* SideDrawer 1: Create Batch */}
-      <SideDrawer
+      {/* DetailModal 1: Create Batch */}
+      <DetailModal
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Tạo mẻ chế biến mới (F0 → F1)"
         subtitle="Chọn công thức bán thành phẩm và tự động giữ chỗ lô F0 theo nguyên tắc FEFO"
-        widthClass="max-w-[540px]"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1534,15 +1492,14 @@ export default function BatchesPage() {
             ))}
           </div>
         </form>
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 2: Complete Batch */}
-      <SideDrawer
+      {/* DetailModal 2: Complete Batch */}
+      <DetailModal
         isOpen={!!completeBatch}
         onClose={() => setCompleteBatch(null)}
         title={`Ghi kết quả mẻ ${completeBatch?.code ?? ""}`}
         subtitle="Ghi nhận sản lượng thực thu, hao hụt và kiểm định QC trước khi phân phối"
-        widthClass="max-w-[500px]"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1658,10 +1615,10 @@ export default function BatchesPage() {
             </p>
           </form>
         )}
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 3: Distribute Batch to Branches */}
-      <SideDrawer
+      {/* DetailModal 3: Distribute Batch to Branches */}
+      <DetailModal
         isOpen={!!distributeBatch}
         onClose={() => setDistributeBatch(null)}
         title={`Phân phối mẻ ${distributeBatch?.code ?? ""} về Chi nhánh`}
@@ -1670,7 +1627,7 @@ export default function BatchesPage() {
             ? `${distContext.metrics?.outputIngredientName} · Còn lại tại bếp: ${formatNumber(distContext.remainingKitchen)} ${distributeBatch?.unit ?? ""}`
             : ""
         }
-        widthClass="max-w-[580px]"
+        size="lg"
         footer={
           distContext && (
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
@@ -1777,15 +1734,15 @@ export default function BatchesPage() {
             </div>
           </form>
         )}
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 4: Bi-directional 4-step Traceability */}
-      <SideDrawer
+      {/* DetailModal 4: Bi-directional 4-step Traceability */}
+      <DetailModal
         isOpen={!!traceContext}
         onClose={() => setTraceBatch(null)}
         title={`Truy vết 2 chiều · ${traceContext?.batch.code ?? ""}`}
         subtitle={`${traceContext?.outputIng?.name ?? "Bán thành phẩm F1"} · ${traceContext?.batch.shift ?? ""}`}
-        widthClass="max-w-[600px]"
+        size="lg"
         footer={
           <div className="flex items-center justify-between w-full">
             <Link
@@ -1991,7 +1948,7 @@ export default function BatchesPage() {
             })()}
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }

@@ -8,7 +8,7 @@ import {
   KpiStrip,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   StatusPill,
   usePageUiState,
   type PillTone,
@@ -745,11 +745,9 @@ export default function DistributionPlanningPage() {
             key: "history",
             label: "Lịch sử phân phối",
             value: String(filteredHistory.length),
-            subLabel: "Nhấn để xem nhật ký",
+            subLabel: "Nhật ký phân phối",
             icon: "clipboard",
             tone: "purple",
-            active: ui.tab === "history",
-            onClick: () => setUi((p) => ({ ...p, tab: "history" })),
           },
         ]}
       />
@@ -1427,13 +1425,12 @@ export default function DistributionPlanningPage() {
         </section>
       )}
 
-      {/* SideDrawer 1: Report Shortage / Add Temporary Override */}
-      <SideDrawer
+      {/* DetailModal 1: Report Shortage / Add Temporary Override */}
+      <DetailModal
         isOpen={tempDrawerOpen}
         onClose={() => setTempDrawerOpen(false)}
         title="Báo thiếu / Điều chỉnh tăng tạm thời"
         subtitle="Chỉ cộng thêm vào khoảng ngày chọn, tự động quay về kế hoạch cố định khi hết hạn"
-        widthClass="max-w-[520px]"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1676,15 +1673,14 @@ export default function DistributionPlanningPage() {
             );
           })()}
         </form>
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 2: Edit Master Fixed Plan */}
-      <SideDrawer
+      {/* DetailModal 2: Edit Master Fixed Plan */}
+      <DetailModal
         isOpen={fixedDrawerOpen}
         onClose={() => setFixedDrawerOpen(false)}
         title="Đặt / Cập nhật Kế hoạch cố định gốc"
         subtitle="Thiết lập định mức phân phối mặc định hằng ngày tại Kho Tổng"
-        widthClass="max-w-[480px]"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1812,14 +1808,13 @@ export default function DistributionPlanningPage() {
             />
           </div>
         </form>
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 3: Create Per-Shift Plan */}
-      <SideDrawer
+      {/* DetailModal 3: Create Per-Shift Plan */}
+      <DetailModal
         isOpen={shiftPlanDrawerOpen}
         onClose={() => setShiftPlanDrawerOpen(false)}
         title="Tạo kế hoạch cấp hàng theo ca"
-        widthClass="max-w-[460px]"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1976,7 +1971,7 @@ export default function DistributionPlanningPage() {
             />
           </div>
         </form>
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }

@@ -185,13 +185,18 @@ export async function applyOriginalProductLock(records: NonNullable<ReturnType<t
   if (!locked && active) await releaseProductLock(active.id);
 }
 
-export async function approveAndActivateOriginalProduct(id: string) {
-  const recipes = await allOperationRows<Recipe>((page, size) => operationPage(recipePath, page, { productId: id }, size));
-  for (const entry of recipes) {
-    if (entry.status === "PENDING_APPROVAL") {
-      await writeOperation(`${recipePath}/${entry.id}/approve`, "POST", {});
-    }
+export async function approvePendingRecipes(id: string) {
+  const recipes = await allOperationRows<Recipe>((page, size) =>
+    operationPage(recipePath, page, { productId: id, status: "PENDING_APPROVAL" }, size));
+  const pending = recipes.filter(entry => entry.status === "PENDING_APPROVAL");
+  for (const entry of pending) {
+    await writeOperation(`${recipePath}/${entry.id}/approve`, "POST", {});
   }
+  return pending.length;
+}
+
+export async function approveAndActivateOriginalProduct(id: string) {
+  await approvePendingRecipes(id);
   const product = await getProduct(id);
   if (product.status !== "ACTIVE") {
     const readiness = await getProductReadiness(id);

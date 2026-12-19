@@ -336,7 +336,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
         onCheckout={checkout} lastOrder={lastOrder} />
       {customizer && menu && <PosProductOptions key={customizer.id} product={customizer} groups={menu.optionGroups}
         busy={busy} onClose={() => setCustomizer(undefined)} onAdd={addToCart}
-        onReportShortage={canAtBranch("order.reportShortage", branchCode) ? () => toast.warning("Chưa có API báo hết nguyên liệu.") : undefined} />}
+        onReportShortage={canAtBranch("order.reportShortage", branchCode) ? () => toast.warning("Chưa hỗ trợ báo hết nguyên liệu.") : undefined} />}
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Phím tắt bán hàng">
         <div className="space-y-4">{[["Tìm món", "/ hoặc Ctrl+K"], ["Hiện khung / Tập trung", "~ hoặc Ctrl+B"], ["Đưa đủ tiền mặt", "Alt+D"], ["Giữ đơn", "Alt+H"], ["Hoàn tất bán hàng", "Ctrl+Enter"]].map(([label, key]) => <div key={key} className="flex justify-between gap-4"><span>{label}</span><kbd>{key}</kbd></div>)}</div>
       </Modal>

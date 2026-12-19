@@ -224,7 +224,7 @@ export default function StockAdjustmentPage() {
             tồn chỉ sau khi duyệt.
           </p>
         </div>
-        <span className="text-xs text-[var(--muted)]">Dữ liệu demo</span>
+
       </div>
       <section className="mb-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

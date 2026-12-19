@@ -469,7 +469,8 @@
   min-height: 76px;
 }
 
-.promotion-form .form-input:read-only {
+/* Enabled selects also match :read-only in browsers. */
+.promotion-form .form-input:read-only:not(:where(#promo-channel, #promo-shift, #promo-branch-mode, #promo-product):enabled) {
   background-color: var(--subtle-bg);
   color: var(--muted);
 }

@@ -11,7 +11,7 @@ import {
   KpiStrip,
   ScopeBadge,
   SegmentedControl,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -115,7 +115,7 @@ export default function ShiftReconciliationPage() {
 
   const activeBranch = branchScope ?? ui.branch;
 
-  // View / Edit / Create SideDrawer state
+  // View / Edit / Create DetailModal state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRec, setEditingRec] = useState<ShiftReconciliation | null>(null);
   const [readOnlyView, setReadOnlyView] = useState(false);
@@ -623,8 +623,6 @@ export default function ShiftReconciliationPage() {
             subLabel: "Trong phạm vi hiển thị",
             icon: "clipboard",
             tone: "primary",
-            active: ui.tab === "all",
-            onClick: () => setUi((p) => ({ ...p, tab: "all" })),
           },
           {
             key: "pending",
@@ -634,12 +632,6 @@ export default function ShiftReconciliationPage() {
             icon: "clock",
             tone: "warning",
             valueTone: tabCounts.pending > 0 ? "warning" : "default",
-            active: ui.tab === "pending",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                tab: p.tab === "pending" ? "all" : "pending",
-              })),
           },
           {
             key: "draft",
@@ -648,12 +640,6 @@ export default function ShiftReconciliationPage() {
             subLabel: "Có thể chỉnh sửa hoặc xóa",
             icon: "balance",
             tone: "info",
-            active: ui.tab === "draft",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                tab: p.tab === "draft" ? "all" : "draft",
-              })),
           },
           {
             key: "approved",
@@ -663,12 +649,6 @@ export default function ShiftReconciliationPage() {
             icon: "document-check",
             tone: "success",
             valueTone: "success",
-            active: ui.tab === "approved",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                tab: p.tab === "approved" ? "all" : "approved",
-              })),
           },
         ]}
       />
@@ -893,8 +873,8 @@ export default function ShiftReconciliationPage() {
         )}
       </section>
 
-      {/* SideDrawer 1: Create / Edit / View Reconciliation */}
-      <SideDrawer
+      {/* DetailModal 1: Create / Edit / View Reconciliation */}
+      <DetailModal
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title={
@@ -909,7 +889,7 @@ export default function ShiftReconciliationPage() {
             ? `Phiếu đã khóa hoặc chế độ giám sát chuỗi · ${formatDate(form.date)} · ${form.shift}`
             : "Nhân sự Mở ca, Đếm ca và Người duyệt được ràng buộc theo đúng nhân viên chi nhánh"
         }
-        widthClass="max-w-[740px]"
+        size="lg"
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="text-xs text-[var(--muted)]">
@@ -1263,15 +1243,15 @@ export default function ShiftReconciliationPage() {
             />
           </div>
         </div>
-      </SideDrawer>
+      </DetailModal>
 
-      {/* SideDrawer 2: Admin Staff Assignment across Branches */}
-      <SideDrawer
+      {/* DetailModal 2: Admin Staff Assignment across Branches */}
+      <DetailModal
         isOpen={staffDrawerOpen}
         onClose={() => setStaffDrawerOpen(false)}
         title="Phân công nhân sự theo chi nhánh"
         subtitle="Quản trị chuỗi phân bổ nhân sự Thu ngân / Pha chế / Ca trưởng để giới hạn danh sách đối soát tại từng cửa hàng"
-        widthClass="max-w-[620px]"
+        size="lg"
         footer={
           <div className="flex justify-end">
             <button
@@ -1405,7 +1385,7 @@ export default function ShiftReconciliationPage() {
               ))}
           </div>
         </div>
-      </SideDrawer>
+      </DetailModal>
     </div>
   );
 }
