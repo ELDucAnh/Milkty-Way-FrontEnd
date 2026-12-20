@@ -1,6 +1,6 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { can, homePath } from "../../utils/auth";
+import { can } from "../../utils/auth";
 import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -48,7 +48,7 @@ export default function IngredientsPage() {
 
     return (
         <div>
-            <div className="page-header"><div><nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu &amp; nguyên liệu</Link><span className="sep">/</span><span className="current">Nguyên liệu</span></nav><h1 className="page-title">Quản lý nguyên liệu</h1><p className="page-subtitle">Danh mục nguyên liệu tách biệt với các lô nhập và lô chế biến.</p></div><span className="text-xs text-[var(--muted)]">Kho tổng &amp; khu chế biến</span></div>
+            <div className="page-header"><div><ManagementBreadcrumb groupTo="/inventory/products" /><h1 className="page-title">Quản lý nguyên liệu</h1><p className="page-subtitle">Danh mục nguyên liệu tách biệt với các lô nhập và lô chế biến.</p></div><span className="text-xs text-[var(--muted)]">Kho tổng &amp; khu chế biến</span></div>
 
             <section className="mb-6"><div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <StatCard label="Danh mục nguyên liệu" value={items.data ? String(items.data.length) : "—"} subLabel="Nguyên liệu và vật tư" tone="primary" icon={<KpiIcon kind="box" />} />

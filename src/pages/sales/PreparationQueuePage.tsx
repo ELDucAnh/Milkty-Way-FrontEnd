@@ -1,4 +1,5 @@
-import { can, homePath, currentStaff } from "../../utils/auth";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { can, currentStaff } from "../../utils/auth";
 import { getBackendBranchId } from "../../utils/backend-auth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -149,13 +150,7 @@ export default function PreparationQueuePage() {
         <div className="space-y-6">
             <div className="page-header">
                 <div>
-                    <nav className="breadcrumb" aria-label="Đường dẫn trang">
-                        <Link to={homePath()}>Trang chủ</Link>
-                        <span className="sep">/</span>
-                        <Link to="/sales">Bán hàng</Link>
-                        <span className="sep">/</span>
-                        <span className="current">Hàng đợi pha chế (KDS)</span>
-                    </nav>
+                    <ManagementBreadcrumb groupTo="/sales" />
                     <div className="flex items-center gap-3 mt-1">
                         <h1 className="page-title mb-0">Hàng Đợi Pha Chế (KDS - Kitchen Display System)</h1>
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">

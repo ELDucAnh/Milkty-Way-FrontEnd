@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -9,7 +10,7 @@ import { allOperationRows, canOperate, operationPage, readOperation, writeOperat
 import { fieldText, submitForm } from "../shared/operations-ui";
 import { listScopedBranches } from "../inventory/inventory-api";
 import { InventoryError, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
-import { homePath, scopedBranch } from "../../utils/auth";
+import { scopedBranch } from "../../utils/auth";
 
 interface UserEmployee {
   id: string;
@@ -211,13 +212,7 @@ export default function UsersPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/users">Người dùng</Link>
-            <span className="sep">/</span>
-            <span className="current">Tất cả người dùng</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/users" />
           <h1 className="page-title">Nhân Viên &amp; Điều Phối Ca Chi Nhánh</h1>
           <p className="page-subtitle">
             Quản lý danh sách nhân sự, phân công chi nhánh và theo dõi trạng thái ca làm việc.

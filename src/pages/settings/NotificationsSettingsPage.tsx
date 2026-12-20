@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useToast } from "../../components/common/useToast";
 
 export default function NotificationsSettingsPage() {
@@ -16,13 +16,7 @@ export default function NotificationsSettingsPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/settings/general">Cài đặt</Link>
-            <span className="sep">/</span>
-            <span className="current">Thông báo</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Cấu Hình Cảnh Báo Tự Động &amp; Kịch Bản Sự Cố</h1>
           <p className="page-subtitle">
             Cấu hình kênh cảnh báo tự động cho sự cố kết nối, tồn kho và điểm hòa vốn.

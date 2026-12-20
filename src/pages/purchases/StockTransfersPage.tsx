@@ -1,6 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { canVisit, homePath } from "../../utils/auth";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -377,17 +376,7 @@ export default function StockTransfersPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            {canVisit("/distribution/planning") ? (
-              <Link to="/distribution/planning">Kế hoạch cấp phát</Link>
-            ) : (
-              <span>Kế hoạch cấp phát</span>
-            )}
-            <span className="sep">/</span>
-            <span className="current">Phiếu cấp phát</span>
-          </nav>
+          <ManagementBreadcrumb parent={{ label: "Kế hoạch phân phối", to: "/distribution/planning" }} />
           <h1 className="page-title">Cấp phát nguyên liệu theo ca</h1>
           <p className="page-subtitle">
             Thay cho nghiệp vụ chuyển kho liên chi nhánh: khu chế biến giao đến

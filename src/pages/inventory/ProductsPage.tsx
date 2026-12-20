@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
 import Modal from "../../components/common/Modal";
 import { canOperate } from "../shared/operations-api";
@@ -28,7 +29,6 @@ import {
 import {
   can,
   canAtBranch,
-  homePath,
   isCashier,
   isManager,
   isWarehouse,
@@ -124,7 +124,10 @@ export default function ProductsPage() {
   // shortcut: the list API omits createdAt, so use date filters only when it returns dates for the whole list.
   const hasCreationDates = records?.data.products.every((product) => !!product.createdAt) ?? false;
   const status = ui.status === "recent30" && !hasCreationDates ? "all" : ui.status;
-  const sortBy = !hasCreationDates && (ui.sortBy === "newest" || ui.sortBy === "oldest") ? "name-asc" : ui.sortBy;
+  const sortBy = SORT_OPTIONS.some(option => option.key === ui.sortBy) &&
+    (hasCreationDates || (ui.sortBy !== "newest" && ui.sortBy !== "oldest"))
+    ? ui.sortBy
+    : "name-asc";
   const locksKnownAtScope = locksComplete || (activeBranch !== "ALL" && !!records?.locks.has(activeBranch));
 
   const canManageProducts = !isCashier() && !isWarehouse() && can("product.manage");
@@ -336,11 +339,11 @@ export default function ProductsPage() {
         },
       ]
       : []),
-    ...(ui.sortBy !== "name-asc"
+    ...(sortBy !== "name-asc"
       ? [
         {
           id: "sort",
-          label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === ui.sortBy)?.label ?? ui.sortBy}`,
+          label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === sortBy)?.label ?? sortBy}`,
           onRemove: () => setUi((p) => ({ ...p, sortBy: "name-asc" })),
         },
       ]
@@ -356,13 +359,7 @@ export default function ProductsPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Kho hàng</span>
-            <span className="sep">/</span>
-            <span className="current">Sản phẩm</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Danh mục sản phẩm theo chi nhánh</h1>
           <p className="page-subtitle">
             Kiểm soát danh mục mở bán, định mức nguyên liệu F0/F1 và số ly có thể pha tại quầy từng chi nhánh.
@@ -642,7 +639,7 @@ export default function ProductsPage() {
                     fieldHint="product.name / product.code"
                     ascKey="name-asc"
                     descKey="name-desc"
-                    currentSort={ui.sortBy}
+                    currentSort={sortBy}
                     onSort={(k) => setUi((p) => ({ ...p, sortBy: k as ProductSortKey }))}
                   />
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Nhóm</th>

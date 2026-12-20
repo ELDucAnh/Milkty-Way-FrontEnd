@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
@@ -59,13 +59,7 @@ export default function PurchaseReportPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/reports">Báo cáo</Link>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo nhập hàng</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/reports" />
           <h1 className="page-title">Báo Cáo Thu Mua &amp; Nhập Hàng F&amp;B</h1>
           <p className="page-subtitle">
             Tổng hợp chi phí thu mua nguyên vật liệu và quản lý công nợ nhà cung cấp.

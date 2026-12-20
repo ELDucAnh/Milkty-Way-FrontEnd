@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import Modal from "../common/Modal";
+import InfoTip from "../common/HoverInfo";
 import type { StatTone } from "../common/StatCard";
 import KpiIcon, { type KpiIconKind } from "../../pages/shared/KpiIcon";
 
@@ -237,138 +238,7 @@ export function ScopeBadge({
   );
 }
 
-/* ============================================================================
- * 4. InfoTip (Hover tooltip 1-2 lines + Click Popover for rule details)
- * ========================================================================== */
-
-export function InfoTip({
-  label,
-  summary,
-  title,
-  details,
-  footerAction,
-  align = "right",
-  children,
-}: {
-  label?: string;
-  summary: string;
-  title?: string;
-  details?: readonly { label: string; value: string }[];
-  footerAction?: { label: string; onClick: () => void };
-  align?: "left" | "right";
-  children?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div
-      ref={ref}
-      className="relative inline-flex items-center"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      <button
-        type="button"
-        aria-label={label ?? title ?? "Xem thuyết minh"}
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((prev) => !prev);
-        }}
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--background)] text-[10px] font-bold text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition-colors"
-      >
-        i
-      </button>
-
-      {/* Lightweight hover tooltip when popover is closed */}
-      {hovered && !open && (
-        <div
-          role="tooltip"
-          className={`pointer-events-none absolute bottom-full mb-1.5 z-50 w-56 rounded-lg border border-[var(--border)] bg-slate-900 text-white px-2.5 py-1.5 text-[11px] leading-snug shadow-lg ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
-        >
-          {summary}
-        </div>
-      )}
-
-      {/* Rich click popover */}
-      {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl text-left ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
-        >
-          {title && (
-            <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[var(--border)]">
-              <span className="text-xs font-semibold text-[var(--heading-color)]">
-                {title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="text-xs text-[var(--muted)] hover:text-[var(--text)]"
-                aria-label="Đóng"
-              >
-                ×
-              </button>
-            </div>
-          )}
-          <p className="text-xs text-[var(--muted)] leading-relaxed">{summary}</p>
-          {details && details.length > 0 && (
-            <dl className="mt-2.5 space-y-1.5 rounded-lg bg-[var(--background)] p-2 text-xs border border-[var(--border)]">
-              {details.map((row) => (
-                <div
-                  key={row.label}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <dt className="text-[var(--muted)]">{row.label}</dt>
-                  <dd className="font-semibold tabular-nums text-[var(--text)] text-right">
-                    {row.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {children}
-          {footerAction && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                footerAction.onClick();
-              }}
-              className="mt-2.5 w-full text-center text-xs font-semibold text-[var(--primary)] hover:underline"
-            >
-              {footerAction.label} →
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+export { InfoTip };
 
 /* ============================================================================
  * 5. DetailModal

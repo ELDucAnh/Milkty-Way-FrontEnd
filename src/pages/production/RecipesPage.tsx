@@ -1,5 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import DataTable from "../../components/common/DataTable";
 import { useToast } from "../../components/common/useToast";
 import {
@@ -20,7 +20,6 @@ import {
   type SearchSuggestion,
   type SortOption,
 } from "../../components/shared/ui-kit";
-import { homePath } from "../../utils/auth";
 import { getIngredient } from "../shared/business-demo";
 import type {
   ProductionBatch,
@@ -43,6 +42,7 @@ import { inventoryError } from "../inventory/inventory-api";
 import { canOperate, writeOperation } from "../shared/operations-api";
 
 type RecipeSortKey =
+  | "workflow"
   | "priority-asc"
   | "priority-desc"
   | "name-asc"
@@ -50,7 +50,10 @@ type RecipeSortKey =
   | "newest"
   | "oldest";
 
+const APPROVAL_RANK: Record<RecipeApproval, number> = { pending: 0, draft: 1, approved: 2 };
+
 const SORT_OPTIONS: readonly SortOption<RecipeSortKey>[] = [
+  { key: "workflow", label: "Chờ duyệt trước", fieldLabel: "recipe.status" },
   { key: "priority-asc", label: "Ưu tiên Cao → Thấp", fieldLabel: "recipe.priority" },
   { key: "priority-desc", label: "Ưu tiên Thấp → Cao", fieldLabel: "recipe.priority" },
   { key: "name-asc", label: "Tên món A → Z", fieldLabel: "product.name" },
@@ -162,7 +165,7 @@ export default function RecipesPage() {
     approval: "all",
     kind: "all",
     ingredientId: "ALL",
-    sortBy: "priority-asc",
+    sortBy: "workflow",
   });
 
   const [selectedId, setSelectedId] = useState("");
@@ -259,8 +262,10 @@ export default function RecipesPage() {
 
     list.sort((a, b) => {
       switch (ui.sortBy) {
+        case "workflow":
         case "priority-asc":
           return (
+            (ui.sortBy === "workflow" && APPROVAL_RANK[a.recipe.status] - APPROVAL_RANK[b.recipe.status]) ||
             (a.recipe.priority ?? 2) - (b.recipe.priority ?? 2) ||
             a.displayName.localeCompare(b.displayName, "vi")
           );
@@ -466,12 +471,12 @@ export default function RecipesPage() {
         },
       ]
       : []),
-    ...(ui.sortBy !== "priority-asc"
+    ...(ui.sortBy !== "workflow"
       ? [
         {
           id: "sort",
           label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === ui.sortBy)?.label ?? ""}`,
-          onRemove: () => setUi((p) => ({ ...p, sortBy: "priority-asc" })),
+          onRemove: () => setUi((p) => ({ ...p, sortBy: "workflow" })),
         },
       ]
       : []),
@@ -664,13 +669,7 @@ export default function RecipesPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Sản xuất</span>
-            <span className="sep">/</span>
-            <span className="current">Công thức</span>
-          </nav>
+          <ManagementBreadcrumb />
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title">Công thức pha chế &amp; bán thành phẩm</h1>
             <InfoTip
@@ -750,7 +749,7 @@ export default function RecipesPage() {
             approval: "all",
             kind: "all",
             ingredientId: "ALL",
-            sortBy: "priority-asc",
+            sortBy: "workflow",
           })
         }
         filters={
@@ -837,7 +836,7 @@ export default function RecipesPage() {
                   approval: "all",
                   kind: "all",
                   ingredientId: "ALL",
-                  sortBy: "priority-asc",
+                  sortBy: "workflow",
                 })
               }
             />

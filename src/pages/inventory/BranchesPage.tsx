@@ -1,5 +1,6 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -58,7 +59,7 @@ export default function BranchesPage() {
         <div>
             {zonesBranch && <BranchZonesDialog key={zonesBranch.id} branch={zonesBranch} onClose={closeZones}
                 onSaved={() => { closeZones(); reload(); toast.success("Đã lưu vùng giao hàng."); }} />}
-            <div className="page-header"><div><nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to="/dashboard">Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu &amp; nguyên liệu</Link><span className="sep">/</span><span className="current">Cửa hàng</span></nav><h1 className="page-title">Quản lý cửa hàng</h1><p className="page-subtitle">Quản lý thông tin vận hành và lịch nhận nguyên liệu theo ca của các cửa hàng.</p></div><span className="text-xs text-[var(--muted)]">Tồn vận hành theo quầy; không có kho cửa hàng độc lập</span></div>
+            <div className="page-header"><div><ManagementBreadcrumb groupTo="/inventory/products" /><h1 className="page-title">Quản lý cửa hàng</h1><p className="page-subtitle">Quản lý thông tin vận hành và lịch nhận nguyên liệu theo ca của các cửa hàng.</p></div><span className="text-xs text-[var(--muted)]">Tồn vận hành theo quầy; không có kho cửa hàng độc lập</span></div>
             <section className="mb-6"><div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"><StatCard label="Cửa hàng toàn chuỗi" value={String(data.stores.length)} subLabel="Chi nhánh trong danh sách" tone="primary" icon={<KpiIcon kind="branch" />} /><StatCard label="Đang hoạt động" value={String(activeCount)} subLabel="Có thể nhận cấp phát" tone="success" icon={<KpiIcon kind="document-check" />} /><StatCard label="Quầy POS" value={String(posCount)} subLabel="Quầy đã đăng ký" tone="info" icon={<KpiIcon kind="receipt" />} /><StatCard label="Lịch nhận theo ca" value="—" subLabel="Ca sáng / chiều / tối" tone="warning" icon={<KpiIcon kind="clock" />} /></div></section>
 
             <section className="card mb-6 border-l-4 border-[var(--info)]"><h2 className="text-sm font-bold mb-1">Mô hình tồn tại cửa hàng</h2><p className="text-sm text-[var(--muted)]">Cửa hàng không có kho độc lập và không chuyển nguyên liệu giữa cửa hàng. Chỉ lượng vận hành tại quầy, đã kiểm nhận theo ca, được theo dõi để phục vụ bán hàng.</p></section>

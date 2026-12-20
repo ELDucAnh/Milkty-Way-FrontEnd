@@ -1,5 +1,6 @@
+import IngredientSearch from "../../components/common/IngredientSearch";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 import {
   ConfirmInline,
@@ -13,7 +14,7 @@ import {
   usePageUiState,
   type PillTone,
 } from "../../components/shared/ui-kit";
-import { checkLogin, homePath, isCashier, isWarehouse, scopedBranch, sessionUser } from "../../utils/auth";
+import { checkLogin, isCashier, isWarehouse, scopedBranch, sessionUser } from "../../utils/auth";
 import {
   getIngredient,
   getStore,
@@ -76,14 +77,15 @@ export default function DistributionPlanningPage() {
     tab: PlanningTab;
     ingredientId: string;
     horizon: HorizonDays;
-    dayOffset: number;
+    selectedDate: string;
+    dayOffset?: number; // Existing saved planning windows
     historyActionFilter: "all" | DistributionHistoryItem["actionType"];
   }>("mw_ui_planning_v1", {
     branch: branchScope ?? "ALL",
     tab: "matrix",
     ingredientId: "ing-tea-base",
     horizon: 7,
-    dayOffset: 0,
+    selectedDate: "",
     historyActionFilter: "all",
   });
 
@@ -148,9 +150,15 @@ export default function DistributionPlanningPage() {
 
   const activeIngredient = getIngredient(data, activeIngredientId);
 
+  const selectedDate = ui.selectedDate || relativeDateISO(ui.dayOffset ?? 0, today);
+  function selectDate(next: string) {
+    setSelectedCell(null);
+    setUi(p => ({ ...p, selectedDate: next === today ? "" : next, dayOffset: 0 }));
+  }
+
   const visibleDays = useMemo(() => {
     return Array.from({ length: ui.horizon }, (_, idx) => {
-      const iso = relativeDateISO(ui.dayOffset + idx, today);
+      const iso = relativeDateISO(idx, selectedDate);
       const dt = new Date(`${iso}T00:00:00Z`);
       const weekday = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][dt.getUTCDay()];
       return {
@@ -160,7 +168,7 @@ export default function DistributionPlanningPage() {
         isToday: iso === today,
       };
     });
-  }, [ui.horizon, ui.dayOffset, today]);
+  }, [ui.horizon, selectedDate, today]);
 
   // Helper: Resolve fixed plan + active temp overrides for a store, ingredient, date
   function getCellData(storeId: string, ingredientId: string, dateISO: string) {
@@ -223,25 +231,25 @@ export default function DistributionPlanningPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleDays, matrixStores, activeIngredientId, data.masterFixedPlans, data.temporaryOverrides]);
 
-  // KPI stats for today
-  const todayStats = useMemo(() => {
-    let fixedToday = 0;
-    let extraToday = 0;
+  // The summary follows the first date in the visible planning window.
+  const dayStats = useMemo(() => {
+    let fixed = 0;
+    let extra = 0;
     let activeOverrideCount = 0;
     for (const store of matrixStores) {
-      const cell = getCellData(store.id, activeIngredientId, today);
-      fixedToday += cell.fixedQty;
-      extraToday += cell.extraQty;
+      const cell = getCellData(store.id, activeIngredientId, selectedDate);
+      fixed += cell.fixedQty;
+      extra += cell.extraQty;
       activeOverrideCount += cell.activeOverrides.length;
     }
     return {
-      fixedToday,
-      extraToday,
-      totalToday: fixedToday + extraToday,
+      fixed,
+      extra,
+      total: fixed + extra,
       activeOverrideCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrixStores, activeIngredientId, today, data.masterFixedPlans, data.temporaryOverrides]);
+  }, [matrixStores, activeIngredientId, selectedDate, data.masterFixedPlans, data.temporaryOverrides]);
 
   // Open Temp Override Drawer with smart defaults
   function openTempOverrideDrawer(prefill?: {
@@ -651,13 +659,7 @@ export default function DistributionPlanningPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Kho tổng &amp; Điều phối</span>
-            <span className="sep">/</span>
-            <span className="current">Kế hoạch chuẩn bị</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Kế hoạch chuẩn bị Kho Tổng &amp; Phân phối</h1>
           <p className="page-subtitle">
             Tách biệt định mức chuẩn cố định, điều chỉnh tạm thời theo khoảng ngày và cây phân cấp F0 → F1 → Món.
@@ -702,7 +704,10 @@ export default function DistributionPlanningPage() {
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
-          onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
+          onChange={(next) => {
+            setSelectedCell(null);
+            setUi(p => ({ ...p, branch: next }));
+          }}
           stores={data.stores}
           allLabel="Toàn chuỗi (Kho Tổng)"
         />
@@ -718,24 +723,24 @@ export default function DistributionPlanningPage() {
           {
             key: "fixed",
             label: `Cố định/ngày (${activeIngredient?.code ?? ""})`,
-            value: `${formatNumber(todayStats.fixedToday)} ${activeIngredient?.baseUnit ?? ""}`,
+            value: `${formatNumber(dayStats.fixed)} ${activeIngredient?.baseUnit ?? ""}`,
             subLabel: "Định mức nền toàn phạm vi",
             icon: "grid",
             tone: "primary",
           },
           {
             key: "temp",
-            label: "Tăng tạm thời hôm nay",
-            value: `+${formatNumber(todayStats.extraToday)} ${activeIngredient?.baseUnit ?? ""}`,
-            subLabel: `${todayStats.activeOverrideCount} phiếu đang hiệu lực`,
+            label: selectedDate === today ? "Tăng tạm thời hôm nay" : "Tăng tạm thời",
+            value: `+${formatNumber(dayStats.extra)} ${activeIngredient?.baseUnit ?? ""}`,
+            subLabel: `${dayStats.activeOverrideCount} phiếu đang hiệu lực`,
             icon: "clock",
-            tone: todayStats.activeOverrideCount > 0 ? "info" : "primary",
-            valueTone: todayStats.extraToday > 0 ? "warning" : "default",
+            tone: dayStats.activeOverrideCount > 0 ? "info" : "primary",
+            valueTone: dayStats.extra > 0 ? "warning" : "default",
           },
           {
             key: "total",
             label: "Tổng Kho Tổng chuẩn bị",
-            value: `${formatNumber(todayStats.totalToday)} ${activeIngredient?.baseUnit ?? ""}`,
+            value: `${formatNumber(dayStats.total)} ${activeIngredient?.baseUnit ?? ""}`,
             subLabel: "Đã gộp cố định + tạm thời",
             icon: "truck",
             tone: "success",
@@ -783,24 +788,35 @@ export default function DistributionPlanningPage() {
               <span className="text-xs font-medium text-[var(--muted)]">
                 Nguyên liệu:
               </span>
-              <SegmentedControl<string>
+              <IngredientSearch
                 value={activeIngredientId}
-                onChange={(next) =>
-                  setUi((p) => ({ ...p, ingredientId: next }))
-                }
+                onChange={(next) => {
+                  setSelectedCell(null);
+                  setUi(p => ({ ...p, ingredientId: next }));
+                }}
                 options={plannedIngredients.map((ing) => ({
                   value: ing.id,
-                  label: `${ing.name} (${ing.tier ?? "F0"})`,
+                  label: `${ing.code} · ${ing.name} (${ing.tier ?? "F0"})`,
                 }))}
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Ngày kế hoạch"
+                className="form-input w-auto"
+                value={selectedDate}
+                onChange={event => {
+                  if (event.target.value) selectDate(event.target.value);
+                }}
+              />
               <SegmentedControl<"7" | "14" | "30">
                 value={String(ui.horizon) as "7" | "14" | "30"}
-                onChange={(next) =>
-                  setUi((p) => ({ ...p, horizon: Number(next) as HorizonDays }))
-                }
+                onChange={(next) => {
+                  setSelectedCell(null);
+                  setUi(p => ({ ...p, horizon: Number(next) as HorizonDays }));
+                }}
                 options={[
                   { value: "7", label: "7 ngày" },
                   { value: "14", label: "14 ngày" },
@@ -812,9 +828,7 @@ export default function DistributionPlanningPage() {
                   type="button"
                   aria-label="Lùi khoảng ngày"
                   className="px-2 py-1 hover:bg-[var(--surface)] inline-flex items-center"
-                  onClick={() =>
-                    setUi((p) => ({ ...p, dayOffset: p.dayOffset - p.horizon }))
-                  }
+                  onClick={() => selectDate(relativeDateISO(-ui.horizon, selectedDate))}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                     <polyline points="15 18 9 12 15 6" />
@@ -823,7 +837,7 @@ export default function DistributionPlanningPage() {
                 <button
                   type="button"
                   className="px-2.5 py-1 border-x border-[var(--border)] font-medium hover:bg-[var(--surface)]"
-                  onClick={() => setUi((p) => ({ ...p, dayOffset: 0 }))}
+                  onClick={() => selectDate(today)}
                 >
                   Hôm nay
                 </button>
@@ -831,9 +845,7 @@ export default function DistributionPlanningPage() {
                   type="button"
                   aria-label="Tiến khoảng ngày"
                   className="px-2 py-1 hover:bg-[var(--surface)] inline-flex items-center"
-                  onClick={() =>
-                    setUi((p) => ({ ...p, dayOffset: p.dayOffset + p.horizon }))
-                  }
+                  onClick={() => selectDate(relativeDateISO(ui.horizon, selectedDate))}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                     <polyline points="9 18 15 12 9 6" />

@@ -1,5 +1,6 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 import {
   ConfirmInline,
@@ -21,7 +22,7 @@ import {
   type PillTone,
   type SortOption,
 } from "../../components/shared/ui-kit";
-import { can, canVisit, homePath, scopedBranch, sessionUser } from "../../utils/auth";
+import { can, canVisit, scopedBranch, sessionUser } from "../../utils/auth";
 import { getIngredient, getStore } from "../shared/business-demo";
 import {
   formatCurrency,
@@ -242,13 +243,7 @@ export default function InventoryReportPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Báo cáo &amp; Phân tích</span>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo tồn kho</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Báo cáo tồn kho &amp; Cảnh báo ngưỡng</h1>
           <p className="page-subtitle">
             Phân tích giá trị tồn kho thực tế, kiểm tra quy tắc ngưỡng an toàn và xử lý lô cận/hết hạn theo FEFO.

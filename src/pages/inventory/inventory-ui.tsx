@@ -1,5 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import { inventoryError, productStatuses, type ProductStatus } from "./inventory-api";
 
@@ -68,7 +68,7 @@ export function SaveButtons({ busy, disabled = false, label, onCancel }: {
   );
 }
 
-export function InventoryHeader({ title, subtitle, children, parent }: {
+export function InventoryHeader({ title, subtitle, children }: {
   title: string;
   subtitle?: string;
   children?: ReactNode;
@@ -77,12 +77,7 @@ export function InventoryHeader({ title, subtitle, children, parent }: {
   return (
     <header className="page-header">
       <div>
-        <nav className="breadcrumb" aria-label="Đường dẫn trang">
-          <Link to="/profile">Trang chủ</Link>
-          <span className="sep">/</span>
-          {parent && <><Link to="/inventory/products">Sản phẩm</Link><span className="sep">/</span></>}
-          <span className="current">{title}</span>
-        </nav>
+        <ManagementBreadcrumb label={title} />
         <h1 className="page-title">{title}</h1>
         {subtitle && <p className="page-subtitle">{subtitle}</p>}
       </div>

@@ -1,16 +1,13 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import TemplateChart, { type ChartSeriesItem } from "../../components/sales/TemplateChart";
 import { useToast } from "../../components/common/useToast";
+import DashboardRange, { reportRange, useVietnamToday, vietnamDate, type DashboardPeriod } from "./DashboardRange";
 import {
-  BRANCH_TRAFFIC_PROFILES,
-  CHAIN_CUPS_SERIES,
-  CHAIN_CUSTOMER_SERIES,
-  CHAIN_REVENUE_SERIES,
-  CHART_LABELS,
-  TIME_UNIT_META,
-  type TimeUnit,
-} from "../../data/sales/charts";
+  averageOrder, comparison, netRevenue, orderCountAt, peakWindow, percentLabel, useDashboardReports,
+} from "./useDashboardReports";
+import { BRANCH_TRAFFIC_PROFILES, TIME_UNIT_META, type TimeUnit } from "../../data/sales/charts";
 import {
   ConfirmInline,
   EmptyState,
@@ -24,18 +21,25 @@ import {
   UndoBanner,
   usePageUiState,
 } from "../../components/shared/ui-kit";
-import { homePath, scopedBranch, sessionUser } from "../../utils/auth";
+import { scopedBranch, sessionUser } from "../../utils/auth";
 import {
   getBranchMinimum,
   getIngredient,
-  relativeDateISO,
 } from "../shared/business-demo";
-import { formatCurrency, getTodayISO, makeId } from "../shared/formatters";
+import { formatCurrency, formatDate, makeId } from "../shared/formatters";
 import { buildStockSummary, type StockItemRow } from "../shared/stock-summary";
 import { useDemoState } from "../shared/useDemoState";
 
 type ChartTab = "revenue" | "customers" | "cups";
 
+const TRAFFIC_COLORS = [
+  "#10B981", "#8B5CF6", "#EF4444", "#06B6D4", "#3B82F6", "#EC4899",
+  "#84CC16", "#F59E0B", "#6366F1", "#D97706", "#0F766E", "#64748B",
+];
+
+function growthClass(percent: number | null) {
+  return !percent ? "text-[var(--muted)]" : percent > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--danger)]";
+}
 const MUTE_REASONS = [
   "Ngưng kinh doanh món dùng nguyên liệu này",
   "Đã chuyển sang mã nguyên liệu thay thế",
@@ -51,16 +55,19 @@ export default function DashboardPage() {
     branch: string;
     timeUnit: TimeUnit;
     chartTab: ChartTab;
-    rangePreset: "today" | "week" | "month";
+    rangePreset: DashboardPeriod;
+    reportDate: string;
     visibleTrafficBranches: string[];
   }>("mw_ui_dashboard_v1", {
     branch: branchScope ?? "ALL",
     timeUnit: "month",
+    reportDate: "",
     chartTab: "revenue",
     rangePreset: "month",
     visibleTrafficBranches: ["CN01", "CN05", "CN02"],
   });
 
+  const today = useVietnamToday();
   const activeBranch = branchScope ?? ui.branch;
   const warehouseKey = activeBranch === "ALL" ? "Kho Tổng" : activeBranch;
 
@@ -76,8 +83,8 @@ export default function DashboardPage() {
   const [undoMuteRuleId, setUndoMuteRuleId] = useState<{ id: string; name: string } | null>(null);
 
   const stockSummary = useMemo(
-    () => buildStockSummary(demoState, warehouseKey),
-    [demoState, warehouseKey],
+    () => buildStockSummary(demoState, warehouseKey, today),
+    [demoState, warehouseKey, today],
   );
 
   const lowStockItems = useMemo(
@@ -94,75 +101,55 @@ export default function DashboardPage() {
     return allMuted.filter((r) => r.scope === "ALL" || r.scope === activeBranch);
   }, [demoState.ignoredThresholds, activeBranch]);
 
-  // Scale factor per selected branch (real profile weights so metrics change cleanly per branch)
-  const branchWeight = useMemo(() => {
-    if (activeBranch === "ALL") return 1;
-    const found = BRANCH_TRAFFIC_PROFILES.find((p) => p.branchId === activeBranch);
-    return found?.weight ?? 0.08;
-  }, [activeBranch]);
-
+  const date = ui.reportDate || today;
+  const { from, to } = reportRange(ui.rangePreset, date, today);
+  const reports = useDashboardReports(activeBranch, from, to, ui.timeUnit);
+  const { dashboard, current, prior, previous, buckets, hours, products } = reports;
+  const totalRevenue = current && netRevenue(current);
+  const aov = current && averageOrder(current);
+  const placeholder = "—";
+  const scopeLabel = activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch;
   const timeMeta = TIME_UNIT_META[ui.timeUnit];
-  const labels = CHART_LABELS[ui.timeUnit];
+  const axisX = ui.timeUnit === "day" ? "Ngày" : ui.timeUnit === "week" ? "Tuần" : timeMeta.axisX;
+  const storeOptions = reports.branches?.map(b => ({ id: b.code, code: b.code, name: b.name }));
+  const periodLabel = from === to ? formatDate(from) : formatDate(from) + " – " + formatDate(to);
 
-  const scaledRevenue = useMemo(
-    () =>
-      CHAIN_REVENUE_SERIES[ui.timeUnit].map((v) =>
-        Number((v * branchWeight).toFixed(1)),
-      ),
-    [ui.timeUnit, branchWeight],
-  );
+  const labels = useMemo(() => buckets?.map(b =>
+    ui.timeUnit === "hour" ? b.label.slice(0, 5) : b.label,
+  ) ?? [], [buckets, ui.timeUnit]);
+  const revenue = useMemo(() => buckets?.map(b => netRevenue(b) / 1_000_000) ?? [], [buckets]);
+  const cups = useMemo(() => buckets?.map(b => b.drinkCount) ?? [], [buckets]);
 
-  const scaledCups = useMemo(
-    () => CHAIN_CUPS_SERIES[ui.timeUnit].map((v) => Math.round(v * branchWeight)),
-    [ui.timeUnit, branchWeight],
-  );
+  const branchComparisonRows = useMemo(() => (dashboard?.branches ?? []).map(({ branch, orderCount, netSalesVnd, growthPercent }) => ({
+    branchId: branch.code,
+    branchName: branch.code + " — " + branch.name,
+    cust: orderCount,
+    rev: netSalesVnd,
+    avgUnit: buckets?.length ? Math.round(orderCount / buckets.length).toLocaleString("vi-VN") : "—",
+    memberRate: BRANCH_TRAFFIC_PROFILES.find(p => p.branchId === branch.code)?.memberRate ?? "—",
+    peakWindow: hours ? peakWindow(hours, branch.id) : "—",
+    growth: growthPercent,
+  })), [dashboard, hours, buckets]);
+
+  const trafficOptions = useMemo(() => (reports.branches ?? []).map((branch, index) => ({
+    id: branch.id, branchId: branch.code, color: TRAFFIC_COLORS[index % TRAFFIC_COLORS.length],
+  })), [reports.branches]);
 
   const customerSeries = useMemo<ChartSeriesItem[]>(() => {
-    const base = CHAIN_CUSTOMER_SERIES[ui.timeUnit];
-    if (activeBranch !== "ALL") {
-      const profile = BRANCH_TRAFFIC_PROFILES.find((p) => p.branchId === activeBranch);
-      return [
-        {
-          label: profile?.branchName ?? activeBranch,
-          data: base.map((v) => Math.round(v * branchWeight)),
-          color: profile?.color ?? "#10B981",
-        },
-      ];
+    const selected = trafficOptions.filter(b => ui.visibleTrafficBranches.includes(b.branchId));
+    if (!selected.length || activeBranch !== "ALL") {
+      return [{ label: scopeLabel, color: TRAFFIC_COLORS[0], data: buckets?.map(b => b.orderCount) ?? [] }];
     }
-    const activeProfiles = BRANCH_TRAFFIC_PROFILES.filter((p) =>
-      ui.visibleTrafficBranches.includes(p.branchId),
-    );
-    const chosen = activeProfiles.length > 0 ? activeProfiles : BRANCH_TRAFFIC_PROFILES.slice(0, 3);
-    return chosen.map((p) => ({
-      label: p.branchId,
-      data: base.map((v) => Math.round(v * p.weight)),
-      color: p.color,
+    return selected.map(b => ({
+      label: b.branchId, color: b.color,
+      data: buckets?.map(row => orderCountAt(row, b.id)) ?? [],
     }));
-  }, [ui.timeUnit, activeBranch, branchWeight, ui.visibleTrafficBranches]);
+  }, [trafficOptions, buckets, activeBranch, scopeLabel, ui.visibleTrafficBranches]);
 
-  const totalRevenueLatest = useMemo(() => {
-    const total = scaledRevenue.reduce((sum, n) => sum + n, 0);
-    return Math.round(total * 1_000_000);
-  }, [scaledRevenue]);
-
-  const totalCupsLatest = useMemo(
-    () => scaledCups.reduce((sum, n) => sum + n, 0),
-    [scaledCups],
-  );
-
-  const totalCustomersLatest = useMemo(() => {
-    const total = CHAIN_CUSTOMER_SERIES[ui.timeUnit].reduce(
-      (sum, v) => sum + Math.round(v * branchWeight),
-      0,
-    );
-    return total;
-  }, [ui.timeUnit, branchWeight]);
-
-  const estimatedAov = useMemo(
-    () => (totalCustomersLatest > 0 ? Math.round(totalRevenueLatest / totalCustomersLatest) : 68000),
-    [totalRevenueLatest, totalCustomersLatest],
-  );
-
+  const mostOrders = Math.max(0, ...branchComparisonRows.map(b => b.cust));
+  const leaders = branchComparisonRows.filter(b => b.cust === mostOrders).map(b => b.branchId);
+  const counterRevenue = dashboard?.byChannel.find(c => c.channel === "COUNTER")?.netSalesVnd ?? 0;
+  const otherRevenue = dashboard?.byChannel.filter(c => c.channel !== "COUNTER").reduce((sum, c) => sum + c.netSalesVnd, 0) ?? 0;
   function confirmMuteIngredient() {
     if (!muteTarget) return;
     const id = makeId("mute");
@@ -173,7 +160,7 @@ export default function DashboardPage() {
       scope,
       reason: muteReason,
       ignoredBy: sessionUser().name,
-      ignoredAt: getTodayISO(),
+      ignoredAt: vietnamDate(),
     };
     setDemoState((prev) => ({
       ...prev,
@@ -192,19 +179,6 @@ export default function DashboardPage() {
     toast.info("Đã khôi phục theo dõi ngưỡng nguyên liệu.");
   }
 
-  const branchComparisonRows = useMemo(() => {
-    const baseRev = CHAIN_REVENUE_SERIES[ui.timeUnit].reduce((s, n) => s + n, 0) * 1_000_000;
-    const baseCust = CHAIN_CUSTOMER_SERIES[ui.timeUnit].reduce((s, n) => s + n, 0);
-    return BRANCH_TRAFFIC_PROFILES.filter(
-      (p) => activeBranch === "ALL" || p.branchId === activeBranch,
-    ).map((p) => {
-      const cust = Math.round(baseCust * p.weight);
-      const rev = Math.round(baseRev * p.weight);
-      const avgUnit = Math.round(cust / Math.max(1, labels.length));
-      return { ...p, cust, rev, avgUnit };
-    });
-  }, [ui.timeUnit, activeBranch, labels.length]);
-
   const compareIngredient = compareThresholdIngId
     ? getIngredient(demoState, compareThresholdIngId)
     : null;
@@ -213,11 +187,7 @@ export default function DashboardPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span className="current">Bảng điều khiển</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Tổng quan vận hành</h1>
           <p className="page-subtitle">
             Theo dõi doanh thu, lượng khách, sản lượng ly theo chi nhánh và cảnh báo tồn kho ngưỡng an toàn.
@@ -237,21 +207,16 @@ export default function DashboardPage() {
               { value: "quarter", label: "Quý" },
             ]}
           />
-          <select
-            aria-label="Khoảng dữ liệu"
-            value={ui.rangePreset}
-            onChange={(e) =>
-              setUi((p) => ({
-                ...p,
-                rangePreset: e.target.value as "today" | "week" | "month",
-              }))
-            }
-            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--text)]"
-          >
-            <option value="today">Hôm nay ({relativeDateISO(0)})</option>
-            <option value="week">7 ngày gần nhất</option>
-            <option value="month">Tháng hiện tại</option>
-          </select>
+          <DashboardRange
+            period={ui.rangePreset}
+            date={date}
+            today={today}
+            onPeriod={(rangePreset, timeUnit) => setUi(p => ({
+              ...p, rangePreset, timeUnit,
+              reportDate: rangePreset.startsWith("pick") ? date : p.reportDate,
+            }))}
+            onDate={reportDate => setUi(p => ({ ...p, reportDate }))}
+          />
           <button
             type="button"
             onClick={() => setRulesDrawerOpen(true)}
@@ -269,8 +234,8 @@ export default function DashboardPage() {
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={demoState.stores}
-          allLabel="Toàn chuỗi (12 CN)"
+          stores={storeOptions ?? demoState.stores}
+          allLabel={storeOptions ? "Toàn chuỗi (" + storeOptions.length + " CN)" : "Toàn chuỗi"}
         />
       </div>
 
@@ -280,17 +245,16 @@ export default function DashboardPage() {
           {
             key: "cups",
             label: "Số ly đã bán",
-            value: `${totalCupsLatest.toLocaleString("vi-VN")} ly`,
+            value: current ? current.drinkCount.toLocaleString("vi-VN") + " ly" : placeholder,
             subLabel: "so với kỳ trước",
             icon: "cup",
             tone: "primary",
-            delta: "+8.2%",
-            deltaTone: "up",
+            ...comparison(current?.drinkCount, prior?.drinkCount),
             onClick: () => setKpiDrawerKey("cups"),
             info: {
-              summary: `Tổng sản lượng đồ uống phục vụ (${timeMeta.label.toLowerCase()}) theo chi nhánh đang chọn.`,
+              summary: "Số ly đồ uống trong các đơn hoàn thành theo báo cáo bán hàng.",
               details: [
-                { label: "Phạm vi", value: activeBranch === "ALL" ? "12 chi nhánh" : activeBranch },
+                { label: "Phạm vi", value: scopeLabel },
                 { label: "Đơn vị thời gian", value: timeMeta.label },
               ],
             },
@@ -298,52 +262,50 @@ export default function DashboardPage() {
           {
             key: "revenue",
             label: "Doanh thu thuần",
-            value: formatCurrency(totalRevenueLatest),
+            value: totalRevenue === undefined ? placeholder : formatCurrency(totalRevenue),
             subLabel: "sau khuyến mãi",
             icon: "currency",
             tone: "success",
-            delta: "+12.5%",
-            deltaTone: "up",
+            ...comparison(totalRevenue, prior && netRevenue(prior)),
             valueTone: "success",
             onClick: () => setKpiDrawerKey("revenue"),
             info: {
               summary: "Doanh thu sau khấu trừ khuyến mãi và hoàn tiền đơn hàng.",
               details: [
-                { label: "Tại quầy (62%)", value: formatCurrency(Math.round(totalRevenueLatest * 0.62)) },
-                { label: "Online / Mang đi (38%)", value: formatCurrency(Math.round(totalRevenueLatest * 0.38)) },
+                { label: "Tại quầy", value: dashboard ? formatCurrency(counterRevenue) : placeholder },
+                { label: "Online / Mang đi", value: dashboard ? formatCurrency(otherRevenue) : placeholder },
+                { label: "Tiền hoàn", value: current ? formatCurrency(current.refundedVnd) : placeholder },
               ],
             },
           },
           {
             key: "customers",
             label: "Lượng khách",
-            value: totalCustomersLatest.toLocaleString("vi-VN"),
+            value: current ? current.orderCount.toLocaleString("vi-VN") : placeholder,
             subLabel: "tại quầy & online",
             icon: "branch",
             tone: "info",
-            delta: "+9.4%",
-            deltaTone: "up",
+            ...comparison(current?.orderCount, prior?.orderCount),
             onClick: () => setKpiDrawerKey("customers"),
             info: {
-              summary: "Tổng lượt khách giao dịch tại quầy & online theo chi nhánh và đơn vị thời gian.",
+              summary: "Mỗi đơn hoàn thành được tính là một lượt giao dịch.",
               details: [
-                { label: "Hội viên quay lại", value: `${Math.round(totalCustomersLatest * 0.61).toLocaleString("vi-VN")} lượt` },
-                { label: "Khách mới / vãng lai", value: `${Math.round(totalCustomersLatest * 0.39).toLocaleString("vi-VN")} lượt` },
+                { label: "Hội viên quay lại", value: dashboard ? dashboard.customers.returningMemberOrders.toLocaleString("vi-VN") + " lượt" : placeholder },
+                { label: "Khách mới / vãng lai", value: dashboard ? dashboard.customers.newOrGuestOrders.toLocaleString("vi-VN") + " lượt" : placeholder },
               ],
             },
           },
           {
             key: "aov",
             label: "Đơn TB (AOV)",
-            value: formatCurrency(estimatedAov),
+            value: aov === undefined ? placeholder : formatCurrency(aov),
             subLabel: "trên mỗi giao dịch",
             icon: "receipt",
             tone: "purple",
-            delta: "+3.1%",
-            deltaTone: "up",
+            ...comparison(aov, prior && averageOrder(prior)),
             onClick: () => setKpiDrawerKey("aov"),
             info: {
-              summary: "Average Order Value — Giá trị chi tiêu bình quân trên mỗi lượt khách.",
+              summary: "Doanh thu thuần chia cho số đơn hoàn thành trong kỳ.",
             },
           },
           {
@@ -405,7 +367,7 @@ export default function DashboardPage() {
                   : ui.chartTab === "customers"
                     ? timeMeta.customerAxisY
                     : timeMeta.cupAxisY}{" "}
-                · Trục ngang: {timeMeta.axisX}
+                · Trục ngang: {axisX}
               </p>
             </div>
 
@@ -426,12 +388,13 @@ export default function DashboardPage() {
               <span className="text-[11px] text-[var(--muted)] mr-1">
                 So sánh chi nhánh:
               </span>
-              {BRANCH_TRAFFIC_PROFILES.map((p) => {
+              {trafficOptions.map((p) => {
                 const on = ui.visibleTrafficBranches.includes(p.branchId);
                 return (
                   <button
                     key={p.branchId}
                     type="button"
+                    aria-pressed={on}
                     onClick={() =>
                       setUi((prev) => ({
                         ...prev,
@@ -457,35 +420,33 @@ export default function DashboardPage() {
           )}
 
           <div className="h-[270px] w-full">
-            {ui.chartTab === "revenue" && (
+            {!buckets ? null : ui.chartTab === "revenue" ? (
               <TemplateChart
-                values={scaledRevenue}
+                values={revenue}
                 labels={labels}
                 seriesLabel={`Doanh thu (${activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch})`}
                 unitSuffix="Triệu đ"
-                xAxisTitle={timeMeta.axisX}
+                xAxisTitle={axisX}
                 yAxisTitle={timeMeta.revenueAxisY}
               />
-            )}
-            {ui.chartTab === "customers" && (
+            ) : ui.chartTab === "customers" ? (
               <TemplateChart
                 series={customerSeries}
                 labels={labels}
                 bars={false}
                 seriesLabel="Lượng khách"
                 unitSuffix="khách"
-                xAxisTitle={timeMeta.axisX}
+                xAxisTitle={axisX}
                 yAxisTitle={timeMeta.customerAxisY}
               />
-            )}
-            {ui.chartTab === "cups" && (
+            ) : (
               <TemplateChart
                 bars
-                values={scaledCups}
+                values={cups}
                 labels={labels}
                 seriesLabel="Sản lượng"
                 unitSuffix="ly"
-                xAxisTitle={timeMeta.axisX}
+                xAxisTitle={axisX}
                 yAxisTitle={timeMeta.cupAxisY}
               />
             )}
@@ -493,8 +454,9 @@ export default function DashboardPage() {
 
           <div className="mt-2.5 pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
             <span>
-              Giờ cao điểm chuỗi: <b className="text-[var(--text)]">11:00–13:00</b> &amp;{" "}
-              <b className="text-[var(--text)]">18:00–20:00</b> · CN01 dẫn đầu lưu lượng
+              Giờ cao điểm {activeBranch === "ALL" ? "chuỗi" : activeBranch}:{" "}
+              <b className="text-[var(--text)]">{hours ? peakWindow(hours) : placeholder}</b>
+              {activeBranch === "ALL" && mostOrders > 0 && " · " + leaders.join(", ") + " dẫn đầu lưu lượng"}
             </span>
             <button
               type="button"
@@ -712,6 +674,11 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
+                {!branchComparisonRows.length && (
+                  <tr><td colSpan={5} className="p-4 text-center text-[var(--muted)]">
+                    {dashboard ? "Chưa có giao dịch trong kỳ" : placeholder}
+                  </td></tr>
+                )}
                 {branchComparisonRows.map((row) => (
                   <tr
                     key={row.branchId}
@@ -724,13 +691,13 @@ export default function DashboardPage() {
                       {row.cust.toLocaleString("vi-VN")}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-[var(--muted)]">
-                      {row.avgUnit.toLocaleString("vi-VN")}
+                      {row.avgUnit}
                     </td>
                     <td className="px-3 py-2 text-xs text-[var(--muted)]">
                       {row.memberRate} · <b className="text-[var(--text)]">{row.peakWindow}</b>
                     </td>
-                    <td className="px-3 py-2 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {row.growthPct}
+                    <td className={"px-3 py-2 text-right font-semibold tabular-nums " + growthClass(row.growth)}>
+                      {percentLabel(row.growth)}
                     </td>
                   </tr>
                 ))}
@@ -746,7 +713,7 @@ export default function DashboardPage() {
                 Top 5 món bán chạy ({activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch})
               </h2>
               <p className="text-[11px] text-[var(--muted)]">
-                Theo đơn vị {timeMeta.label.toLowerCase()}
+                {periodLabel} · So với kỳ trước
               </p>
             </div>
             <Link
@@ -767,35 +734,25 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {demoState.products
-                  .filter((p) => p.category !== "topping")
-                  .slice(0, 5)
-                  .map((p, idx) => {
-                    const cups = Math.max(
-                      12,
-                      Math.round((totalCupsLatest * (0.3 - idx * 0.04))),
-                    );
-                    const estRev = cups * (p.variants[0]?.price ?? 38000);
-                    return (
-                      <tr
-                        key={p.id}
-                        className="border-t border-[var(--border)] hover:bg-[var(--background)]"
-                      >
-                        <td className="px-3.5 py-2 font-medium text-[var(--heading-color)]">
-                          {p.name}
-                        </td>
-                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                          {cups.toLocaleString("vi-VN")} ly
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-[var(--muted)]">
-                          {formatCurrency(estRev)}
-                        </td>
-                        <td className="px-3 py-2 text-right text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                          +{14 - idx * 2}%
-                        </td>
-                      </tr>
-                    );
-                  })}
+                {!products?.length && (
+                  <tr><td colSpan={4} className="p-4 text-center text-[var(--muted)]">
+                    {products ? "Chưa có món bán trong kỳ" : placeholder}
+                  </td></tr>
+                )}
+                {products?.map(p => (
+                  <tr key={p.productId} className="border-t border-[var(--border)] hover:bg-[var(--background)]">
+                    <td className="px-3.5 py-2 font-medium text-[var(--heading-color)]">{p.name}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                      {p.quantity.toLocaleString("vi-VN")}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums text-[var(--muted)]">
+                      {formatCurrency(p.netSalesVnd)}
+                    </td>
+                    <td className={"px-3 py-2 text-right text-xs font-semibold " + growthClass(p.trend?.quantityPercent ?? null)}>
+                      {p.trend ? percentLabel(p.trend.quantityPercent) : "Mới"}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -1036,7 +993,12 @@ export default function DashboardPage() {
             </h3>
             <ul className="space-y-1.5 text-[var(--muted)] list-disc pl-4">
               <li>
-                <b>Doanh thu thuần</b>: Tổng tiền bán thực thu sau khi trừ chiết khấu khuyến mãi và hoàn tiền đơn.
+                <b>Doanh thu thuần</b> là tiền bán sau giảm giá và hoàn tiền, không gồm phí giao hàng.
+              </li>
+              <li>
+                <b>Kỳ đang xem</b> {periodLabel}.
+                {previous && " Kỳ trước từ " + formatDate(previous.from) + " đến " + formatDate(previous.to) + "."}
+                {" "}Tăng trưởng chi nhánh tính theo doanh thu, xu hướng món tính theo sản lượng.
               </li>
               <li>
                 <b>Lượng khách theo chi nhánh</b>: Tổng hợp giao dịch theo từng chi nhánh và khung thời gian ({timeMeta.label}).
@@ -1065,6 +1027,11 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
+                  {!branchComparisonRows.length && (
+                    <tr><td colSpan={4} className="p-4 text-center text-[var(--muted)]">
+                      {dashboard ? "Chưa có giao dịch trong kỳ" : placeholder}
+                    </td></tr>
+                  )}
                   {branchComparisonRows.map((row) => (
                     <tr key={row.branchId} className="border-t border-[var(--border)]">
                       <td className="px-3 py-2 font-medium">{row.branchId}</td>
@@ -1074,8 +1041,8 @@ export default function DashboardPage() {
                       <td className="px-3 py-2 text-right tabular-nums">
                         {row.cust.toLocaleString("vi-VN")}
                       </td>
-                      <td className="px-3 py-2 text-right font-semibold text-emerald-600">
-                        {row.growthPct}
+                      <td className={"px-3 py-2 text-right font-semibold " + growthClass(row.growth)}>
+                        {percentLabel(row.growth)}
                       </td>
                     </tr>
                   ))}

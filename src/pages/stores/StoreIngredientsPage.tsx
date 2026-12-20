@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -18,7 +19,7 @@ import {
   type PillTone,
   type SortOption,
 } from "../../components/shared/ui-kit";
-import { homePath, scopedBranch } from "../../utils/auth";
+import { scopedBranch } from "../../utils/auth";
 import {
   availableLotQuantity,
   getBranchMinimum,
@@ -207,13 +208,7 @@ export default function StoreIngredientsPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Cửa hàng &amp; Quầy bar</span>
-            <span className="sep">/</span>
-            <span className="current">Nguyên liệu tại quầy</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Tồn nguyên liệu quầy chi nhánh</h1>
           <p className="page-subtitle">
             Giám sát lượng nguyên liệu khả dụng, lô cận hạn tại quầy pha chế và đề xuất bổ sung kịp thời.

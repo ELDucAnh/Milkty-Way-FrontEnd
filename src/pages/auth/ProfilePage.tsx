@@ -1,10 +1,11 @@
-import { can, canVisit, homePath, currentStaff, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { can, canVisit, currentStaff, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
 import { getBackendBranchId, getBackendStaff } from "../../utils/backend-auth";
 import { readOperation } from "../shared/operations-api";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { formatCurrency } from "../shared/formatters";
 import { useCallback, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
 
@@ -54,11 +55,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span className="current">Hồ sơ cá nhân</span>
-          </nav>
+          <ManagementBreadcrumb label="Hồ sơ cá nhân" />
           <h1 className="page-title">Hồ Sơ Nhân Sự &amp; Thông Tin Ca Trực</h1>
           <p className="page-subtitle">
             Thông tin tài khoản, phân công ca trực và lịch sử phiên làm việc.

@@ -1,3 +1,4 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -23,7 +24,6 @@ import {
 } from "../../components/shared/ui-kit";
 import {
   can,
-  homePath,
   isCashier,
   isWarehouse,
   scopedBranch,
@@ -946,13 +946,7 @@ export default function BatchesPage() {
     <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Sản xuất &amp; Công thức</span>
-            <span className="sep">/</span>
-            <span className="current">Mẻ chế biến &amp; Phân phối</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Mẻ chế biến &amp; Truy vết phân phối</h1>
           <p className="page-subtitle">
             Điều hành sản xuất bán thành phẩm F1, chia lô xuất về quầy chi nhánh và truy vết nguồn gốc 2 chiều.

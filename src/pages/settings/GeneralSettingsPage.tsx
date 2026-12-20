@@ -1,5 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 
 const STORAGE_GENERAL_SETTINGS = "milktyway.settings.general.v1";
@@ -78,13 +78,7 @@ export default function GeneralSettingsPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/settings/general">Cài đặt</Link>
-            <span className="sep">/</span>
-            <span className="current">Cài đặt chung</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Thông Tin Doanh Nghiệp &amp; Cài Đặt Chung</h1>
           <p className="page-subtitle">
             Cấu hình nhận diện thương hiệu, thông tin pháp lý và quy chuẩn in hóa đơn.

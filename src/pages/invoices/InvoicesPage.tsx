@@ -1,5 +1,6 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
-import { can, homePath, isBranchScoped, isCashier, scopedBranch } from "../../utils/auth";
+import { can, isBranchScoped, isCashier, scopedBranch } from "../../utils/auth";
 import { getSalesBranches } from "../../data/sales/branches";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -208,11 +209,7 @@ export default function InvoicesPage() {
       {/* Tiêu đề trang */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span className="current">Hóa đơn</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Hóa Đơn &amp; Chứng Từ</h1>
           <p className="page-subtitle">
             Tra cứu hóa đơn bán lẻ, bán sỉ và chứng từ thanh toán toàn chuỗi.

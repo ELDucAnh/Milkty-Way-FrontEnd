@@ -1,5 +1,5 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import StatCard from "../../components/common/StatCard";
@@ -12,7 +12,7 @@ import {
 } from "../shared/business-demo";
 import type { CountPosition, InventoryCount } from "../shared/business-demo";
 import { useDemoState } from "../shared/useDemoState";
-import { can, homePath, isManager, scopedBranch, sessionUser } from "../../utils/auth";
+import { can, isManager, scopedBranch, sessionUser } from "../../utils/auth";
 
 const POSITION_LABEL: Record<CountPosition, string> = {
   central: "Kho tổng",
@@ -32,10 +32,11 @@ const REASONS = [
 export default function StockAdjustmentPage() {
   const [data, setData] = useDemoState();
   const [position, setPosition] = useState<CountPosition>("counter");
-  const [storeId, setStoreId] = useState("CN01");
+  const branchScope = scopedBranch();
+  const [storeId, setStoreId] = useState(branchScope ?? "CN01");
   const [date, setDate] = useState(getTodayISO());
   const [shift, setShift] = useState("Ca tối");
-  const [lotId, setLotId] = useState("lot-counter-cn01-tea");
+  const [lotId, setLotId] = useState(branchScope ? "" : "lot-counter-cn01-tea");
   const [counted, setCounted] = useState("");
   const [counter, setCounter] = useState("Nhân viên kiểm đếm");
   const [reason, setReason] = useState(REASONS[0]);
@@ -53,7 +54,6 @@ export default function StockAdjustmentPage() {
   );
   const selectedLot =
     eligibleLots.find((lot) => lot.id === lotId) ?? eligibleLots[0];
-  const branchScope = scopedBranch();
   const inScope = (record: InventoryCount) =>
     !branchScope || (record.position === "counter" && record.locationId === branchScope);
   const counts = useMemo(
@@ -80,6 +80,8 @@ export default function StockAdjustmentPage() {
   );
 
   function changePosition(next: CountPosition) {
+    if (branchScope && next !== "counter") return;
+    setCounted("");
     setPosition(next);
     const nextLocation =
       next === "central" ? "central" : next === "kitchen" ? "kitchen" : storeId;
@@ -89,17 +91,13 @@ export default function StockAdjustmentPage() {
       )?.id ?? "",
     );
   }
+  const actual = Number(counted);
+  const validCount = counted.trim() !== "" && Number.isFinite(actual) && actual >= 0;
+  const allowedLocation = !branchScope || (position === "counter" && storeId === branchScope);
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    const actual = Number(counted);
-    if (
-      !selectedLot ||
-      !Number.isFinite(actual) ||
-      actual < 0 ||
-      !date ||
-      !counter.trim()
-    )
-      return;
+    if (!can("stock.count") || !allowedLocation || !selectedLot || !validCount || !date || !counter.trim()) return;
     const selectedShift =
       position === "counter" ? (shift as InventoryCount["shift"]) : null;
 
@@ -211,13 +209,7 @@ export default function StockAdjustmentPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/inventory/ingredients">Nguyên liệu</Link>
-            <span className="sep">/</span>
-            <span className="current">Kiểm kê</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/inventory/ingredients" />
           <h1 className="page-title">Kiểm kê &amp; điều chỉnh</h1>
           <p className="page-subtitle">
             Kiểm đếm tại kho tổng, khu chế biến hoặc quầy vận hành; điều chỉnh
@@ -281,6 +273,7 @@ export default function StockAdjustmentPage() {
             </label>
             <select
               id="count-position"
+              disabled={!!branchScope}
               className="form-input form-select"
               value={position}
               onChange={(event) =>
@@ -299,9 +292,11 @@ export default function StockAdjustmentPage() {
               </label>
               <select
                 id="count-store"
+                disabled={!!branchScope}
                 className="form-input form-select"
                 value={storeId}
                 onChange={(event) => {
+                  setCounted("");
                   setStoreId(event.target.value);
                   setLotId(
                     data.lots.find(
@@ -329,7 +324,7 @@ export default function StockAdjustmentPage() {
               type="date"
               className="form-input"
               value={date}
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) => { setCounted(""); setDate(event.target.value); }}
               required
             />
           </div>
@@ -342,7 +337,7 @@ export default function StockAdjustmentPage() {
                 id="count-shift"
                 className="form-input form-select"
                 value={shift}
-                onChange={(event) => setShift(event.target.value)}
+                onChange={(event) => { setCounted(""); setShift(event.target.value); }}
               >
                 <option>Ca sáng</option>
                 <option>Ca chiều</option>
@@ -358,7 +353,7 @@ export default function StockAdjustmentPage() {
               id="count-lot"
               className="form-input form-select"
               value={selectedLot?.id ?? ""}
-              onChange={(event) => setLotId(event.target.value)}
+              onChange={(event) => { setCounted(""); setLotId(event.target.value); }}
               required
             >
               {eligibleLots.map((lot) => (
@@ -432,7 +427,7 @@ export default function StockAdjustmentPage() {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={!selectedLot}
+            disabled={!allowedLocation || !selectedLot || !validCount}
           >
             Gửi số đếm &amp; tính chênh lệch
           </button>

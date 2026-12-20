@@ -1,11 +1,11 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import type { BadgeVariant } from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { homePath, sessionUser } from "../../utils/auth";
+import { sessionUser } from "../../utils/auth";
 import { getSalesBranches } from "../../data/sales/branches";
 import { formatCurrency } from "../shared/formatters";
 
@@ -201,11 +201,7 @@ export default function ExpensesPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span className="current">Chi phí</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Sổ Theo Dõi Chi Phí Vận Hành</h1>
           <p className="page-subtitle">
             Theo dõi và kiểm soát chi phí vận hành, mặt bằng và chi phí định kỳ toàn hệ thống.

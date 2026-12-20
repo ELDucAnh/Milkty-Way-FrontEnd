@@ -1,9 +1,9 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState, useMemo } from "react";
-import { Link } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
-import { homePath, scopedBranch } from "../../utils/auth";
+import { scopedBranch } from "../../utils/auth";
 import { getSalesBranches } from "../../data/sales/branches";
 
 interface BestSeller {
@@ -112,13 +112,7 @@ export default function SalesReportPage() {
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/reports">Báo cáo</Link>
-            <span className="sep">/</span>
-            <span className="current">Báo cáo bán hàng</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/reports" />
           <h1 className="page-title">Báo Cáo Phân Tích Doanh Thu Chuỗi</h1>
           <p className="page-subtitle">
             Phân tích doanh thu theo chi nhánh, khung giờ cao điểm, kênh bán và món đồ uống bán chạy.

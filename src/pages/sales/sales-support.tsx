@@ -1,6 +1,5 @@
-import { canVisit, homePath } from "../../utils/auth";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import type { BadgeVariant } from "../../components/common/Badge";
 
 export {
@@ -150,21 +149,7 @@ export function SalesPageHeader({
     return (
         <div className="page-header">
             <div>
-                <nav className="breadcrumb" aria-label="Đường dẫn trang">
-                    <Link to={homePath()}>Trang chủ</Link>
-                    <span className="sep" aria-hidden="true">/</span>
-
-                    {parent && parent.label && (
-                        <>
-                            {!canVisit(parent.to) ? <span>{parent.label}</span> : <Link to={parent.to}>{parent.label}</Link>}
-                            <span className="sep" aria-hidden="true">/</span>
-                        </>
-                    )}
-
-                    <span className="current" aria-current="page">
-                        {breadcrumb}
-                    </span>
-                </nav>
+                <ManagementBreadcrumb fallback={breadcrumb} parent={parent} />
 
                 <h1 className="page-title">{title}</h1>
                 <p className="page-subtitle">{description}</p>

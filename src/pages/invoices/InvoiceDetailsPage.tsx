@@ -1,6 +1,7 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import OrderReturnHistory from "../sales/OrderReturnHistory";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
-import { findStaff, homePath, scopedBranch } from "../../utils/auth";
+import { findStaff, scopedBranch } from "../../utils/auth";
 import { shiftLabels } from "../sales/sales-support";
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -207,13 +208,7 @@ export default function InvoiceDetailsPage() {
       {/* Tiêu đề trang với nút thao tác */}
       <div className="page-header no-print">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/invoices">Hóa đơn</Link>
-            <span className="sep">/</span>
-            <span className="current">{fromBackend ? "Xem Bill" : `Chi tiết ${invoiceId}`}</span>
-          </nav>
+          <ManagementBreadcrumb label={fromBackend ? "Xem Bill" : `Chi tiết ${invoiceId}`} parent={{ label: "Hóa đơn", to: "/invoices" }} />
           <div className="flex items-center gap-3 mt-1">
             <h1 className="page-title mb-0">{fromBackend ? `Xem Bill ${orderId}` : `Hóa Đơn ${invoiceId}`}</h1>
             <Badge variant={invoiceStatusVariant}>{invoiceStatus.toUpperCase()}</Badge>

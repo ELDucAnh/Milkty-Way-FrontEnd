@@ -1,12 +1,12 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState } from "react";
 import {
     can,
     canVisit,
-    homePath,
     scopedBranch,
 } from "../../utils/auth";
 import { productStatusAtStore } from "../shared/product-branch-status";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -138,7 +138,7 @@ export default function ProductDetailsPage() {
                 }} />
             )}
             <div className="page-header"><div>
-                <nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu đồ uống</Link><span className="sep">/</span><span className="current">Chi tiết món</span></nav>
+                <ManagementBreadcrumb label="Chi tiết sản phẩm" />
                 <h1 className="page-title">{product ? "Chi tiết món & công thức" : "Không tìm thấy sản phẩm"}</h1>
                 <p className="page-subtitle">{product ? "Giá chuẩn, giá vốn định mức, topping và lịch sử phiên bản công thức." : "Không tìm thấy sản phẩm theo mã này."}</p>
             </div></div>
