@@ -11,6 +11,7 @@ import {
   staffDirectory,
 } from "../../utils/auth";
 import type { CashShift } from "../shared/cash-shifts-store";
+import { ShiftPayments, type useReconciliation } from "./ShiftPayments";
 import {
   assessShiftInventory,
 } from "../shared/cash-shift-rules";
@@ -202,8 +203,9 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
 
 export function CashShiftHandover({
   shift,
+  reconciliation,
   onSaved,
-}: ActionProps & { shift: CashShift }) {
+}: ActionProps & { shift: CashShift; reconciliation?: ReturnType<typeof useReconciliation> }) {
   const [actorStaffId] = useState(() => currentStaff()?.staffId ?? "");
   const [confirmCash, setConfirmCash] = useState(false);
   const [confirmInventory, setConfirmInventory] = useState(false);
@@ -247,7 +249,6 @@ export function CashShiftHandover({
   );
 
   const expectedCash = shift.expectedCash;
-  const cashError = "";
   const [closing, setClosing] = useState(false);
   const canRequest = mayOperate && shift.status === "open" && !closing;
   const handover = shift.audit?.handover;
@@ -302,7 +303,7 @@ export function CashShiftHandover({
         </p>
         <p>
           Tiền mặt dự kiến: {expectedCash === null
-            ? "Không đọc được"
+            ? reconciliation?.loading ? "Đang tải…" : "Không đọc được"
             : formatCurrency(expectedCash)}
         </p>
         <p>
@@ -310,9 +311,7 @@ export function CashShiftHandover({
         </p>
       </div>
 
-      {cashError && (
-        <p role="alert" className="text-red-600 mb-3">{cashError}</p>
-      )}
+      {reconciliation && <ShiftPayments query={reconciliation} />}
 
       {shift.status === "open" && !shift.openedByStaffId && mayOperate && (
         <div className="border border-[var(--border)] rounded-lg p-4 mb-4">

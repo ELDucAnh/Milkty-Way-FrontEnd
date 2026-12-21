@@ -225,10 +225,10 @@ export default function InventoryReportPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bao-cao-ton-kho-${activeBranch}-${today}.csv`;
+    a.download = `bao-cao-ton-kho-cuc-bo-${activeBranch}-${today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Đã xuất báo cáo tồn kho (.CSV).");
+    toast.success("Đã xuất báo cáo tồn kho trên máy (.CSV).");
   }
 
   const TONE_MAP: Record<StockItemRow["statusTone"], PillTone> = {
@@ -246,7 +246,7 @@ export default function InventoryReportPage() {
           <ManagementBreadcrumb />
           <h1 className="page-title">Báo cáo tồn kho &amp; Cảnh báo ngưỡng</h1>
           <p className="page-subtitle">
-            Phân tích giá trị tồn kho thực tế, kiểm tra quy tắc ngưỡng an toàn và xử lý lô cận/hết hạn theo FEFO.
+              Tồn kho, lô, hạn dùng và ngưỡng lấy từ dữ liệu mẫu và thay đổi trên máy này. Tệp CSV chỉ chứa dữ liệu cục bộ.
           </p>
         </div>
 
@@ -350,6 +350,7 @@ export default function InventoryReportPage() {
         }
         filters={
           <SegmentedControl<InvTab>
+            className="max-w-full overflow-x-auto"
             value={ui.tab}
             onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
             options={[

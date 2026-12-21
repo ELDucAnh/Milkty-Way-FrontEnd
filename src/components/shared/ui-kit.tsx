@@ -578,7 +578,7 @@ export function FilterBar({
           {filters}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
           {sortMenu}
 
           {columns && columns.length > 0 && (

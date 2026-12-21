@@ -1,14 +1,16 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { branchTerminal } from "../../utils/branch-terminal";
-import { useState, useMemo } from "react";
+import { useCallback, useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { allOperationRows, canOperate, operationPage, readOperation, writeOperation, type StaffRow } from "../shared/operations-api";
+import { listStaff, canOperate, readOperation, writeOperation, type StaffRow } from "../shared/operations-api";
 import { fieldText, submitForm } from "../shared/operations-ui";
-import { listScopedBranches } from "../inventory/inventory-api";
+import { reportBranches } from "../reports/report-ui";
+import { listShifts, type ShiftRecord } from "../sales/payment-api";
+import { formatDateTime } from "../../utils/format";
 import { InventoryError, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { scopedBranch } from "../../utils/auth";
 
@@ -24,7 +26,9 @@ interface UserEmployee {
   phone: string;
   shiftStatus: string;
   shiftTone: "success" | "gray";
-  lastLogin: string;
+  branchIds: string[];
+  status: string;
+  openedAt: string;
   initials: string;
   avatarBg: string;
 }
@@ -36,21 +40,23 @@ const legacyRoles = {
   INVENTORY_STAFF: ["Nhân Viên Kho Chi Nhánh", "gray"],
 } as const;
 
-const loadEmployees = () => allOperationRows<StaffRow>((page, size) => operationPage("/users", page, {}, size));
-
-function employeeList(staff: StaffRow[], branches: CreationOptions["branches"]) {
+function employeeList(staff: StaffRow[], branches: CreationOptions["branches"], shifts: ShiftRecord[]) {
   const branchNames = new Map(branches.map(({ id, code, name }) => [id, code + " — " + name]));
   const employees = staff.map((row): UserEmployee => {
     const [role, roleTone] = legacyRoles[row.role];
+    const branchIds = row.assignments.flatMap(item => item.branchId ? [item.branchId] : []);
+    const opened = shifts.find(shift => !shift.closedAt && shift.openedById === row.id && branchIds.includes(shift.branchId));
     return { id: row.id, name: row.fullName, email: row.email, code: row.employeeCode, role, roleTone,
       branch: row.role === "ADMIN" ? "Toàn chuỗi" : [...new Set(row.assignments.map(({ branchId }) => branchId ? branchNames.get(branchId) ?? branchId : "Kho được phân công"))].join(", ") || "Chưa phân công",
       branchBadge: row.role === "ADMIN" ? "purple" : "info", phone: row.phone ?? "—",
-      shiftStatus: "—", shiftTone: "gray", lastLogin: "—",
+      branchIds, status: row.status === "ACTIVE" ? "Hoạt động" : "Đã khóa",
+      shiftStatus: opened ? "Đang mở ca · " + opened.terminalCode : "—", shiftTone: opened ? "success" : "gray",
+      openedAt: opened ? formatDateTime(opened.openedAt) : "—",
       initials: row.fullName.trim().split(/\s+/).slice(-2).map((part) => part.charAt(0)).join("").toUpperCase(),
       avatarBg: row.role === "ADMIN" ? "bg-purple-600" : "bg-slate-600",
     };
   });
-  return { employees, branchOptions: Array.from(branchNames.values()) };
+  return employees;
 }
 
 type CreationOptions = {
@@ -170,23 +176,31 @@ export default function UsersPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const branchScope = scopedBranch();
-  const query = useInventoryQuery(loadEmployees);
-  const locations = useInventoryQuery(listScopedBranches);
-  const { employees, branchOptions: BRANCH_OPTIONS } = useMemo(
-    () => employeeList(query.data ?? [], locations.data ?? []), [query.data, locations.data],
+  const query = useInventoryQuery(listStaff);
+  const locations = useInventoryQuery(reportBranches);
+  const canReadShifts = canOperate("shifts.summary");
+  const loadOpenShifts = useCallback(async () => {
+    if (!canReadShifts || !locations.data || !query.data) return null;
+    const assigned = new Set(query.data.flatMap(user => user.assignments.map(item => item.branchId)));
+    const branches = locations.data.filter(branch => assigned.has(branch.id));
+    return (await Promise.all(branches.map(branch => listShifts(branch.id, "OPEN")))).flat();
+  }, [canReadShifts, locations.data, query.data]);
+  const shifts = useInventoryQuery(loadOpenShifts);
+  const employees = useMemo(
+    () => employeeList(query.data ?? [], locations.data ?? [], shifts.data ?? []), [query.data, locations.data, shifts.data],
   );
   const [search, setSearch] = useState("");
   const [selectedBranch, setSelectedBranch] = useState("");
   const [selectedRole, setSelectedRole] = useState("");
   const [selectedShift, setSelectedShift] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedEmployee, setSelectedEmployee] = useState<UserEmployee | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedEmployee = employees.find(employee => employee.id === selectedId);
 
   const canAddEmployee = canOperate("users.create");
 
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
-      if (branchScope && !emp.branch.includes(branchScope)) return false;
       const q = search.toLowerCase();
       const matchSearch =
         !q ||
@@ -195,17 +209,13 @@ export default function UsersPage() {
         emp.phone.includes(q) ||
         emp.email.toLowerCase().includes(q);
 
-      const matchBranch = !selectedBranch || emp.branch.includes(selectedBranch);
+      const matchBranch = !selectedBranch || emp.branchIds.includes(selectedBranch);
       const matchRole = !selectedRole || emp.role.includes(selectedRole);
-      const matchShift =
-        !selectedShift ||
-        (selectedShift === "active"
-          ? emp.shiftStatus.includes("Đang") || emp.shiftStatus.includes("Online")
-          : !emp.shiftStatus.includes("Đang") && !emp.shiftStatus.includes("Online"));
+      const matchShift = !selectedShift || (selectedShift === "active" ? emp.shiftTone === "success" : emp.shiftTone === "gray");
 
       return matchSearch && matchBranch && matchRole && matchShift;
     });
-  }, [employees, search, selectedBranch, selectedRole, selectedShift, branchScope]);
+  }, [employees, search, selectedBranch, selectedRole, selectedShift]);
 
   return (
     <div className="space-y-6">
@@ -215,7 +225,7 @@ export default function UsersPage() {
           <ManagementBreadcrumb groupTo="/users" />
           <h1 className="page-title">Nhân Viên &amp; Điều Phối Ca Chi Nhánh</h1>
           <p className="page-subtitle">
-            Quản lý danh sách nhân sự, phân công chi nhánh và theo dõi trạng thái ca làm việc.
+            Ca chỉ hiển thị cho người đã mở ca tiền mặt tại chi nhánh được phân công. Dấu — nghĩa là chưa xác định.
           </p>
         </div>
         <div className="page-header-actions">
@@ -242,11 +252,12 @@ export default function UsersPage() {
       {/* Stats Grid */}
       <InventoryError message={query.error} retry={query.reload} />
       <InventoryError message={locations.error} retry={locations.reload} />
+      <InventoryError message={shifts.error} retry={shifts.reload} />
       {!branchScope && (<section aria-label="Thống kê nhân sự">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           <StatCard
             label="Tổng Nhân Sự Chuỗi"
-            value={employees.length + " Nhân viên"}
+            value={query.data ? employees.length + " Nhân viên" : "—"}
             subLabel="Trong phạm vi tài khoản"
             tone="info"
             icon={
@@ -259,10 +270,10 @@ export default function UsersPage() {
             }
           />
           <StatCard
-            label="Đang Trong Ca Làm Việc"
-            value="—"
+              label="Nhân sự đang mở ca"
+              value={shifts.data ? employees.filter(emp => emp.shiftTone === "success").length : "—"}
             valueClassName="text-[var(--primary)]"
-            subLabel="Chưa có dữ liệu ca theo nhân viên"
+              subLabel="Theo người mở ca tiền mặt"
             tone="primary"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -273,7 +284,7 @@ export default function UsersPage() {
           />
           <StatCard
             label="Quản Lý Chi Nhánh"
-            value={employees.filter((person) => person.role === legacyRoles.BRANCH_MANAGER[0]).length + " Quản lý"}
+            value={query.data ? employees.filter(person => person.role === legacyRoles.BRANCH_MANAGER[0]).length + " Quản lý" : "—"}
             subLabel="Phụ trách đối soát ca & hủy hỏng"
             tone="purple"
             icon={
@@ -284,7 +295,7 @@ export default function UsersPage() {
           />
           <StatCard
             label="Thu Ngân & Barista"
-            value={employees.filter((person) => person.role === legacyRoles.POS_STAFF[0]).length + " Nhân viên"}
+            value={query.data ? employees.filter(person => person.role === legacyRoles.POS_STAFF[0]).length + " Nhân viên" : "—"}
             valueClassName="text-[var(--warning)]"
             subLabel="Vận hành máy POS & Quầy bar"
             tone="warning"
@@ -322,15 +333,8 @@ export default function UsersPage() {
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
           >
-            <option value="">Tất cả 12 Chi Nhánh</option>
-            {BRANCH_OPTIONS.map((opt) => {
-              const code = opt.startsWith("CN") ? opt.slice(0, 4) : opt.startsWith("Kho") ? "Kho Tổng" : "Trụ Sở";
-              return (
-                <option key={opt} value={code}>
-                  {opt}
-                </option>
-              );
-            })}
+            <option value="">Tất cả chi nhánh</option>
+            {locations.data?.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
           </select>)}
           <select
             className="form-input form-select w-auto"
@@ -349,8 +353,8 @@ export default function UsersPage() {
             onChange={(e) => setSelectedShift(e.target.value)}
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="active">Đang trong ca trực</option>
-            <option value="inactive">Nghỉ ca / Ngoài giờ</option>
+            <option value="active">Đang mở ca</option>
+            <option value="unknown">Chưa xác định</option>
           </select>
         </div>
       </section>
@@ -372,7 +376,7 @@ export default function UsersPage() {
                   <th>Chi Nhánh Công Tác</th>
                   <th>Thông Tin Liên Hệ</th>
                   <th className="text-center">Trạng Thái Ca</th>
-                  <th>Lần Đăng Nhập Gần Nhất</th>
+                  <th>Tài khoản</th>
                   <th>Thao Tác</th>
                 </tr>
               </thead>
@@ -406,17 +410,12 @@ export default function UsersPage() {
                     <td className="text-center">
                       <Badge variant={emp.shiftTone}>{emp.shiftStatus}</Badge>
                     </td>
-                    <td className="text-xs text-[var(--muted)]">{emp.lastLogin}</td>
+                    <td className="text-xs text-[var(--muted)]">{emp.status}</td>
                     <td>
                       <button
                         type="button"
                         className="btn btn-secondary btn-icon-sm"
-                        onClick={() => {
-                          setSelectedEmployee(emp);
-                          toast.info(`Xem hồ sơ chi tiết nhân viên: ${emp.name}`, {
-                            title: "Hồ Sơ Nhân Sự",
-                          });
-                        }}
+                        onClick={() => setSelectedId(emp.id)}
                         aria-label={`Xem hồ sơ chi tiết ${emp.name}`}
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -434,24 +433,8 @@ export default function UsersPage() {
           {/* Pagination */}
           <div className="flex items-center justify-between px-5 py-3 border-t border-[var(--border)] text-xs text-[var(--muted)]">
             <div>
-              Hiển thị 1 - {filteredEmployees.length} trong tổng số {branchScope ? `${filteredEmployees.length} nhân viên chi nhánh ${branchScope}` : employees.length + " nhân viên"}
-            </div>
-            <div className="flex gap-1">
-              <button type="button" className="btn btn-secondary btn-sm" disabled>
-                Trước
-              </button>
-              <button type="button" className="btn btn-primary btn-sm">
-                1
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm">
-                2
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm">
-                3
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm">
-                Sau
-              </button>
+              {query.loading ? "Đang tải nhân viên…" : query.error ? "Chưa tải được nhân viên" :
+                `Hiển thị ${filteredEmployees.length} trong tổng số ${employees.length} nhân viên`}
             </div>
           </div>
         </div>
@@ -469,7 +452,7 @@ export default function UsersPage() {
       {/* Employee Details Modal */}
       <Modal
         open={!!selectedEmployee}
-        onClose={() => setSelectedEmployee(null)}
+        onClose={() => setSelectedId(null)}
         title="Hồ Sơ Nhân Sự &amp; Chi Nhánh Trực Ca"
         size="lg"
         footer={
@@ -478,7 +461,7 @@ export default function UsersPage() {
               type="button"
               className="btn btn-secondary"
               onClick={() => {
-                setSelectedEmployee(null);
+                setSelectedId(null);
                 navigate("/users/roles");
               }}
             >
@@ -491,7 +474,7 @@ export default function UsersPage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => setSelectedEmployee(null)}
+              onClick={() => setSelectedId(null)}
             >
               Đóng
             </button>
@@ -511,7 +494,7 @@ export default function UsersPage() {
                   {selectedEmployee.name}
                 </div>
                 <div className="text-xs text-[var(--muted)] mt-0.5">
-                  Mã nhân viên: <strong className="font-mono">{selectedEmployee.code}</strong> · ID: <span className="font-mono">{selectedEmployee.id}</span>
+                  Mã nhân viên: <strong className="font-mono">{selectedEmployee.code}</strong> · ID: <span className="font-mono break-all">{selectedEmployee.id}</span>
                 </div>
                 <div className="flex gap-2 mt-2 flex-wrap items-center">
                   <Badge variant={selectedEmployee.roleTone}>{selectedEmployee.role}</Badge>
@@ -534,8 +517,8 @@ export default function UsersPage() {
                   <div className="font-mono font-medium text-[var(--text)]">{selectedEmployee.phone}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-[var(--muted)]">Trực ca gần nhất:</div>
-                  <div className="text-xs text-[var(--text)] font-medium">{selectedEmployee.lastLogin}</div>
+                  <div className="text-xs text-[var(--muted)]">Thời điểm mở ca:</div>
+                  <div className="text-xs text-[var(--text)] font-medium">{selectedEmployee.openedAt}</div>
                 </div>
               </div>
 
@@ -548,16 +531,8 @@ export default function UsersPage() {
                   <div className="font-semibold text-[var(--text)]">{selectedEmployee.branch}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-[var(--muted)]">Quyền hạn truy cập:</div>
-                  <div className="text-xs text-[var(--text)]">
-                    {selectedEmployee.role.includes("Chủ Doanh Nghiệp")
-                      ? "Toàn quyền hệ thống chuỗi 12 chi nhánh & Kho tổng"
-                      : selectedEmployee.role.includes("Quản Lý")
-                        ? "Quản lý nhân sự, kho, đối soát ca tại chi nhánh được gán"
-                        : selectedEmployee.role.includes("Thu Ngân")
-                          ? "Bán hàng POS cảm ứng, tích điểm thành viên, mở/đóng ca"
-                          : "Quản lý nhập xuất lô hàng FEFO & kiểm kê mù"}
-                  </div>
+                <div className="text-xs text-[var(--muted)]">Trạng thái tài khoản</div>
+                <div className="text-xs text-[var(--text)]">{selectedEmployee.status}</div>
                 </div>
               </div>
             </div>

@@ -10,6 +10,7 @@ import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
 import { formatCurrency, SalesPageHeader } from "./sales-support";
 import { loadInvoices } from "../shared/sales-orders-store";
+import { canOperate } from "../shared/operations-api";
 
 type MemberTier = "member" | "silver" | "gold" | "vip";
 
@@ -357,9 +358,7 @@ export default function CustomersPage() {
             registeredAt: new Date().toISOString()
         });
         setAddOpen(false);
-        toast.success(`Đã đăng ký thành viên ${name} thành công! Thưởng 10 điểm chào mừng.`, {
-            title: "Đăng Ký Thành Công"
-        });
+    toast.info(`Đã thêm ${name} vào danh sách thử trong phiên này. Không cộng điểm thật.`);
     }
 
     const columns: readonly DataTableColumn<Customer>[] = [
@@ -469,20 +468,12 @@ export default function CustomersPage() {
                 title="Khách hàng và hội viên"
                 breadcrumb="Khách hàng"
                 parent={{ label: "", to: "" }}
-                description="Quản lý khách hàng thân thiết, chính sách tích điểm và lịch sử tiêu dùng toàn chuỗi 12 cửa hàng."
+        description="Danh bạ và điểm mẫu chỉ dùng thử trên trang này. Tải lại trang sẽ xóa thay đổi."
                 actions={
                     <>
-                        <button
-                            className="btn btn-secondary"
-                            onClick={() => toast.success("Đã xuất danh sách hội viên ra file Excel thành công!", { title: "Xuất File" })}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                <polyline points="17 8 12 3 7 8" />
-                                <line x1="12" y1="3" x2="12" y2="15" />
-                            </svg>
-                            Xuất dữ liệu
-                        </button>
+            {canOperate("reports.read") && <Link className="btn btn-secondary" to="/reports/customer-report">
+              Báo cáo hội viên
+            </Link>}
                         <button
                             type="button"
                             className="btn btn-primary"
@@ -503,7 +494,7 @@ export default function CustomersPage() {
                                 <line x1="12" y1="5" x2="12" y2="19" />
                                 <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
-                            Thêm khách hàng
+              Thêm khách hàng thử
                         </button>
                     </>
                 }
@@ -872,7 +863,7 @@ export default function CustomersPage() {
 
             <Modal
                 open={addOpen}
-                title="Đăng Ký Khách Hàng Hội Viên Mới"
+        title="Thêm hội viên thử · Không nhập thông tin thật"
                 size="lg"
                 onClose={() => setAddOpen(false)}
                 footer={
@@ -885,7 +876,7 @@ export default function CustomersPage() {
                             Hủy Bỏ
                         </button>
                         <button type="submit" form="customer-form" className="btn btn-primary">
-                            Lưu &amp; Thưởng Điểm
+              Thêm vào danh sách thử
                         </button>
                     </>
                 }

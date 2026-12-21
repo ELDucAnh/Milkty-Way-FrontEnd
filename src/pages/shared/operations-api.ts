@@ -47,3 +47,5 @@ export const staffRoleLabels = {
 } satisfies Record<BackendStaff["role"], string>;
 
 export type StaffRow = Omit<BackendStaff, "kind" | "permissions">;
+
+export const listStaff = () => allOperationRows<StaffRow>((page, size) => operationPage("/users", page, {}, size));

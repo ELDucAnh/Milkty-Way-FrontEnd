@@ -1,200 +1,105 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import type { BadgeVariant } from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { sessionUser } from "../../utils/auth";
-import { getSalesBranches } from "../../data/sales/branches";
-import { formatCurrency } from "../shared/formatters";
+import { ApiError, getBackendBranchId, getBackendStaff } from "../../utils/backend-auth";
+import { useInventoryQuery } from "../inventory/inventory-ui";
+import { canOperate, operationPageSize } from "../shared/operations-api";
+import { formatCurrency, formatNumber } from "../shared/formatters";
+import { queryString, reportError, vietnamToday } from "../reports/report-api";
+import { reportBranches, ReportStatus, useCsvExport } from "../reports/report-ui";
+import { actions, categories, listExpenses, processExpense, saveExpense, statuses, type Action, type Expense } from "./expense-api";
 
-export interface ExpenseItem {
-  id: string;
-  branch: string;
-  category: string;
-  description: string;
-  amount: number;
-  date: string;
-  creator: string;
-  approver: string;
-  attachment: string;
-  status: "Đã Duyệt Chi" | "Chờ Duyệt" | "Từ Chối";
-  statusVariant: BadgeVariant;
-}
-
-const INITIAL_EXPENSES: ExpenseItem[] = [
-  {
-    id: "PC-CN01-0021",
-    branch: "CN01 — Q.1",
-    category: "Mặt bằng",
-    description: "Tiền thuê mặt bằng kỳ 2 Tháng 10/2026",
-    amount: 35000000,
-    date: "28/10/2026",
-    creator: "Trần Thu Hà (QL)",
-    approver: "BGD duyệt",
-    attachment: "HD-VAT-892.pdf",
-    status: "Đã Duyệt Chi",
-    statusVariant: "success",
-  },
-  {
-    id: "PC-CN05-0045",
-    branch: "CN05 — Q.10",
-    category: "Điện nước",
-    description: "Hóa đơn điện máy lạnh & máy làm đá bi",
-    amount: 6850000,
-    date: "27/10/2026",
-    creator: "Nguyễn Văn Long",
-    approver: "Hà TT duyệt",
-    attachment: "EVN-202610.pdf",
-    status: "Đã Duyệt Chi",
-    statusVariant: "success",
-  },
-  {
-    id: "PC-CN06-0033",
-    branch: "CN06 — Bình Thạnh",
-    category: "Hủy cận date",
-    description: "Hủy 15L sữa thanh trùng & 3kg trân châu 4h",
-    amount: 1420000,
-    date: "26/10/2026",
-    creator: "Lê Quốc Tuấn",
-    approver: "Chờ QL duyệt",
-    attachment: "BB-HUY-1025.pdf",
-    status: "Chờ Duyệt",
-    statusVariant: "warning",
-  },
-  {
-    id: "PC-CN02-0019",
-    branch: "CN02 — Q.3",
-    category: "Bảo trì máy",
-    description: "Thay dao cắt máy dập màng nắp ly tự động",
-    amount: 850000,
-    date: "25/10/2026",
-    creator: "Vũ Minh Khoa",
-    approver: "BGD duyệt",
-    attachment: "BK-SC-88.jpg",
-    status: "Đã Duyệt Chi",
-    statusVariant: "success",
-  },
-  {
-    id: "PC-CN07-0012",
-    branch: "CN07 — Gò Vấp",
-    category: "Vật tư quầy",
-    description: "Mua 5000 ống hút bọc giấy & túi chữ T khẩn cấp",
-    amount: 2100000,
-    date: "24/10/2026",
-    creator: "Đặng Thị Mai",
-    approver: "Chờ QL duyệt",
-    attachment: "HD-BL-55.pdf",
-    status: "Chờ Duyệt",
-    statusVariant: "warning",
-  },
-];
-
-const STORAGE_EXPENSES = "miltyway_expenses_v1";
+const variants: Record<Expense["status"], BadgeVariant> = {
+  APPROVED: "success", PENDING: "warning", REJECTED: "danger", VOIDED: "gray",
+};
 
 export default function ExpensesPage() {
   const toast = useToast();
-  const [expenses, setExpensesState] = useState<ExpenseItem[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_EXPENSES);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_EXPENSES;
-  });
+  const scope = getBackendBranchId();
+  const staffId = getBackendStaff()?.id;
+  const canApprove = canOperate("expenses.approve");
+  const canCreate = canOperate("expenses.create");
+  const { exporting, exportCsv } = useCsvExport();
+  const branches = useInventoryQuery(reportBranches);
+  const branchList = branches.data ?? [];
+  const [search, setSearch] = useState("");
+  const [q, setQuery] = useState("");
+  const [filters, setFilters] = useState({ branchId: scope ?? "", category: "", status: "", from: "", to: "" });
+  const [page, setPage] = useState(1);
+  function filter(change: Partial<typeof filters>) {
+    setFilters(prev => ({ ...prev, ...change }));
+    setPage(1);
+  }
+  useEffect(() => {
+    if (search.trim() === q) return;
+    const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search, q]);
+  const invalidPeriod = !!filters.to && filters.from > filters.to;
+  const query = queryString({ ...filters, q });
+  const load = useCallback(async () => invalidPeriod ? null : listExpenses(query, page), [invalidPeriod, query, page]);
+  const expenses = useInventoryQuery(load, reportError);
+  const filteredExpenses = expenses.data?.data ?? [];
+  const summary = expenses.data?.meta?.summary;
+  const total = summary?.totalVnd ?? 0;
+  const rent = summary?.byCategory.RENT ?? 0;
+  const offset = (page - 1) * operationPageSize;
+  useEffect(() => {
+    if (summary && page > 1 && offset >= summary.count) setPage(Math.max(1, Math.ceil(summary.count / operationPageSize)));
+  }, [summary, page, offset]);
 
-  function setExpenses(next: ExpenseItem[]) {
-    setExpensesState(next);
-    try {
-      localStorage.setItem(STORAGE_EXPENSES, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
+  const [editor, setEditor] = useState<Expense | "new" | null>(null);
+  const editing = editor === "new" ? null : editor;
+  const [review, setReview] = useState<{ item: Expense; action: Action } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  function close() {
+    if (saving.current) return;
+    setEditor(null);
+    setReview(null);
   }
 
-  const [search, setSearch] = useState("");
-  const [selectedBranch, setSelectedBranch] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("");
-
-  const [modalOpen, setModalOpen] = useState(false);
-  const [newBranch, setNewBranch] = useState("CN01 — Bến Nghé");
-  const [newCategory, setNewCategory] = useState("Điện nước");
-  const [newAmount, setNewAmount] = useState("");
-  const [newDescription, setNewDescription] = useState("");
-  const branchList = useMemo(() => {
-    try { return getSalesBranches(); } catch { return []; }
-  }, []);
-
-  const filteredExpenses = useMemo(() => {
-    return expenses.filter((item) => {
-      const q = search.toLowerCase();
-      const matchSearch =
-        !q ||
-        item.id.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.creator.toLowerCase().includes(q);
-
-      const matchBranch = !selectedBranch || item.branch.includes(selectedBranch);
-      const matchCat = !selectedCategory || item.category.includes(selectedCategory);
-
-      return matchSearch && matchBranch && matchCat;
-    });
-  }, [expenses, search, selectedBranch, selectedCategory]);
-
-  const expenseStats = useMemo(() => {
-    const total = filteredExpenses.reduce((s, e) => s + e.amount, 0);
-    const rent = filteredExpenses.filter((e) => e.category.includes("Mặt bằng")).reduce((s, e) => s + e.amount, 0);
-    const payroll = filteredExpenses.filter((e) => e.category.includes("Lương")).reduce((s, e) => s + e.amount, 0);
-    const utils = filteredExpenses.filter((e) => e.category.includes("Điện nước") || e.category.includes("Hủy")).reduce((s, e) => s + e.amount, 0);
-    const rentPct = total > 0 ? ((rent / total) * 100).toFixed(1) : "0";
-    return { total, rent, payroll, utils, rentPct };
-  }, [filteredExpenses]);
-
-  const handleCreateExpense = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAmount || Number(newAmount) <= 0) {
-      toast.warning("Vui lòng nhập số tiền chi hợp lệ.", { title: "Cảnh Báo" });
-      return;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current) return;
+    const fields = new FormData(event.currentTarget);
+    const value = (key: string) => String(fields.get(key) ?? "").trim();
+    if (editor && value("description").length < 3) return toast.warning("Nhập diễn giải ít nhất 3 ký tự.");
+    if (review && ["void", "reject"].includes(review.action) && value("comment").length < 3) {
+      return toast.warning("Nhập lý do ít nhất 3 ký tự.");
     }
-
-    const actorName = sessionUser().name;
-    const branchCode = newBranch.slice(0, 4);
-    const newExpense: ExpenseItem = {
-      id: `PC-${branchCode}-${Math.floor(Math.random() * 9000 + 1000)}`,
-      branch: newBranch,
-      category: newCategory,
-      description: newDescription || "Chi vận hành cửa hàng",
-      amount: Number(newAmount),
-      date: new Date().toLocaleDateString("vi-VN"),
-      creator: actorName,
-      approver: "Chờ duyệt",
-      attachment: "phieu-chi.pdf",
-      status: "Chờ Duyệt",
-      statusVariant: "warning",
-    };
-
-    setExpenses([newExpense, ...expenses]);
-    setModalOpen(false);
-    setNewAmount("");
-    setNewDescription("");
-    toast.success("Đã lập phiếu chi thành công và gửi phê duyệt!", { title: "Thành Công" });
-  };
-
-  const handleApproveExpense = (id: string) => {
-    const actorName = sessionUser().name;
-    const next = expenses.map((exp) =>
-      exp.id === id
-        ? { ...exp, status: "Đã Duyệt Chi" as const, statusVariant: "success" as BadgeVariant, approver: actorName }
-        : exp
-    );
-    setExpenses(next);
-    toast.success(`Đã phê duyệt phiếu chi ${id}!`, { title: "Duyệt Chi" });
-  };
+    saving.current = true;
+    setBusy(true);
+    try {
+      if (review) {
+        await processExpense(review.item, review.action, value("comment"));
+        toast.success(`${actions[review.action]} thành công · ${review.item.code}`);
+      } else if (editor) {
+        const saved = await saveExpense(scope || value("branchId"), {
+          category: value("category") as Expense["category"], amountVnd: Number(value("amount")),
+          expenseDate: value("date"), description: value("description"), attachmentName: value("attachment") || null,
+        }, editing);
+        toast.success(`${saved.code} · ${statuses[saved.status]}`);
+        if (!editing) setPage(1);
+      }
+    } catch (error) {
+      // POST /expenses has no idempotency key. Reconcile before the user tries again.
+      const uncertain = !(error instanceof ApiError) || error.status >= 500;
+      toast.warning(uncertain
+        ? "Chưa xác nhận được kết quả. Hãy kiểm tra lại sổ chi phí trước khi thực hiện lại."
+        : reportError(error));
+      if (error instanceof ApiError && [400, 422].includes(error.status)) return;
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+    close();
+    expenses.reload();
+  }
 
   return (
     <div className="space-y-6">
@@ -211,22 +116,23 @@ export default function ExpensesPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => toast.info("Đang xuất sổ chi tiết chi phí (Excel)...", { title: "Xuất Dữ Liệu" })}
+            disabled={exporting || !expenses.data || q !== search.trim()}
+            onClick={() => exportCsv("expenses", { ...filters, q })}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
-            Xuất Excel
+            Xuất CSV
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
+          {canCreate && <button type="button" className="btn btn-primary" disabled={!branchList.length} onClick={() => setEditor("new")}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
             Lập Phiếu Chi
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -235,8 +141,8 @@ export default function ExpensesPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           <StatCard
             label="Tổng Chi Đang Lọc"
-            value={formatCurrency(expenseStats.total)}
-            subLabel={`${filteredExpenses.length} phiếu chi trong bộ lọc`}
+              value={summary ? formatCurrency(total) : "—"}
+              subLabel={summary ? `${summary.count} phiếu chi trong bộ lọc` : "—"}
             tone="danger"
             icon={
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -247,8 +153,8 @@ export default function ExpensesPage() {
           />
           <StatCard
             label="Tiền Thuê Mặt Bằng"
-            value={formatCurrency(expenseStats.rent)}
-            subLabel={`Chiếm ${expenseStats.rentPct}% tổng chi`}
+              value={summary ? formatCurrency(rent) : "—"}
+              subLabel={summary ? `Chiếm ${total ? formatNumber(rent * 100 / total, 1) : 0}% tổng chi` : "—"}
             tone="info"
             icon={
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -259,7 +165,7 @@ export default function ExpensesPage() {
           />
           <StatCard
             label="Lương Nhân Sự Ca"
-            value={formatCurrency(expenseStats.payroll)}
+              value={summary ? formatCurrency(summary.byCategory.PAYROLL) : "—"}
             subLabel="Thu ngân, Barista & Quản lý"
             tone="primary"
             icon={
@@ -273,7 +179,7 @@ export default function ExpensesPage() {
           />
           <StatCard
             label="Điện Nước & Hủy Hàng"
-            value={formatCurrency(expenseStats.utils)}
+              value={summary ? formatCurrency(summary.byCategory.UTILITIES + summary.byCategory.WASTE) : "—"}
             subLabel="Máy đá, tủ đông & hủy cận date"
             tone="warning"
             icon={
@@ -296,7 +202,8 @@ export default function ExpensesPage() {
           <input
             type="text"
             className="form-input"
-            placeholder="Tìm kiếm phiếu chi, nội dung chi, người lập..."
+            placeholder="Tìm kiếm mã phiếu chi, nội dung chi..."
+            maxLength={100}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -304,12 +211,13 @@ export default function ExpensesPage() {
         <select
           className="form-input form-select w-auto"
           aria-label="Lọc theo chi nhánh"
-          value={selectedBranch}
-          onChange={(e) => setSelectedBranch(e.target.value)}
+          value={filters.branchId}
+          disabled={!!scope}
+          onChange={(e) => filter({ branchId: e.target.value })}
         >
-          <option value="">Tất cả 12 Chi Nhánh</option>
+          {!scope && <option value="">Tất cả Chi Nhánh</option>}
           {branchList.map((b) => (
-            <option key={b.code} value={b.code}>
+            <option key={b.id} value={b.id}>
               {b.code} — {b.name}
             </option>
           ))}
@@ -317,18 +225,29 @@ export default function ExpensesPage() {
         <select
           className="form-input form-select w-auto"
           aria-label="Lọc danh mục chi"
-          value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
+          value={filters.category}
+          onChange={(e) => filter({ category: e.target.value })}
         >
           <option value="">Tất cả danh mục chi</option>
-          <option value="Mặt bằng">Tiền thuê mặt bằng</option>
-          <option value="Lương">Lương &amp; Thưởng ca Barista</option>
-          <option value="Điện nước">Tiền điện &amp; Nước làm đá</option>
-          <option value="Bảo trì máy">Bảo trì máy dập nắp &amp; tủ lạnh</option>
-          <option value="Hủy cận date">Hủy nguyên liệu cận date</option>
-          <option value="Vật tư quầy">Vật tư quầy &amp; Bao bì</option>
+          <option value="RENT">Tiền thuê mặt bằng</option>
+          <option value="PAYROLL">Lương &amp; Thưởng ca Barista</option>
+          <option value="UTILITIES">Tiền điện &amp; Nước làm đá</option>
+          <option value="MAINTENANCE">Bảo trì máy dập nắp &amp; tủ lạnh</option>
+          <option value="WASTE">Hủy nguyên liệu cận date</option>
+          <option value="SUPPLIES">Vật tư quầy &amp; Bao bì</option>
         </select>
+        <select className="form-input form-select w-auto" aria-label="Trạng thái phiếu chi"
+          value={filters.status} onChange={e => filter({ status: e.target.value })}>
+          <option value="">Tất cả trạng thái</option>
+          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <input className="form-input w-auto" type="date" aria-label="Từ ngày" min="2026-01-01" max={filters.to || vietnamToday()}
+          value={filters.from} onChange={e => filter({ from: e.target.value })} />
+        <input className="form-input w-auto" type="date" aria-label="Đến ngày" min={filters.from || "2026-01-01"} max={vietnamToday()}
+          value={filters.to} onChange={e => filter({ to: e.target.value })} />
       </div>
+      {invalidPeriod && <p role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
+      <ReportStatus queries={[branches, expenses]} />
 
       {/* Expense Table */}
       <section aria-label="Bảng sổ chi phí">
@@ -353,49 +272,50 @@ export default function ExpensesPage() {
                 {filteredExpenses.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="text-center py-8 text-[var(--muted)]">
-                      Không tìm thấy khoản chi phù hợp.
+                      {expenses.data && "Không tìm thấy khoản chi phù hợp."}
                     </td>
                   </tr>
                 ) : (
                   filteredExpenses.map((exp) => (
                     <tr key={exp.id}>
-                      <td className="font-mono font-bold text-[var(--text)]">{exp.id}</td>
-                      <td>{exp.branch}</td>
+                      <td className="font-mono font-bold text-[var(--text)]">{exp.code}</td>
+                      <td>{exp.branch.code} — {exp.branch.name}</td>
                       <td>
-                        <span className="font-medium text-[var(--text)]">{exp.category}</span>
+                        <span className="font-medium text-[var(--text)]">{categories[exp.category]}</span>
                       </td>
                       <td className="text-xs max-w-xs">{exp.description}</td>
                       <td className="text-right font-bold text-[var(--danger)]">
-                        {exp.amount.toLocaleString("vi-VN")} ₫
+                        {exp.amountVnd.toLocaleString("vi-VN")} ₫
                       </td>
-                      <td className="text-xs text-[var(--muted)]">{exp.date}</td>
-                      <td className="text-xs">{exp.creator}</td>
-                      <td className="text-xs text-[var(--muted)]">{exp.approver}</td>
+                      <td className="text-xs text-[var(--muted)]">{exp.expenseDate.split("-").reverse().join("/")}</td>
+                      <td className="text-xs">{exp.createdBy?.name || "—"}</td>
+                      <td className="text-xs text-[var(--muted)]">
+                        {exp.reviewedBy?.name || "—"}
+                        {exp.reviewNote && <div>{exp.reviewNote}</div>}
+                        {exp.voidReason && <div>{exp.voidedBy?.name} · {exp.voidReason}</div>}
+                      </td>
                       <td>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm text-[var(--primary)] text-xs flex items-center gap-1"
-                          onClick={() => toast.info(`Đang mở xem chứng từ ${exp.attachment}`, { title: "Tệp Đính Kèm" })}
-                        >
+                        {exp.attachmentName ? <span className="text-[var(--primary)] text-xs flex items-center gap-1">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                             <polyline points="14 2 14 8 20 8" />
                           </svg>
-                          {exp.attachment}
-                        </button>
+                          {exp.attachmentName}
+                        </span> : "—"}
                       </td>
                       <td>
-                        <div className="flex items-center gap-2">
-                          <Badge variant={exp.statusVariant}>{exp.status}</Badge>
-                          {exp.status === "Chờ Duyệt" && (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm text-xs"
-                              onClick={() => handleApproveExpense(exp.id)}
-                            >
-                              Duyệt chi
-                            </button>
-                          )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={variants[exp.status]}>{statuses[exp.status]}</Badge>
+                          {exp.status === "PENDING" && canApprove && <>
+                            <button type="button" className="btn btn-primary btn-sm text-xs" onClick={() => setReview({ item: exp, action: "approve" })}>Duyệt chi</button>
+                            <button type="button" className="btn btn-secondary btn-sm text-xs" onClick={() => setReview({ item: exp, action: "reject" })}>Từ chối</button>
+                          </>}
+                          {exp.status === "PENDING" && canCreate && (canApprove || exp.createdBy?.id === staffId) && <>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditor(exp)}>Sửa</button>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReview({ item: exp, action: "delete" })}>Xóa</button>
+                          </>}
+                          {exp.status === "APPROVED" && canApprove &&
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReview({ item: exp, action: "void" })}>Hủy phiếu</button>}
                         </div>
                       </td>
                     </tr>
@@ -406,31 +326,34 @@ export default function ExpensesPage() {
           </div>
           <div className="px-5 py-4 border-t border-[var(--border)] flex items-center justify-between flex-wrap gap-3">
             <div className="text-[13px] text-[var(--muted)]">
-              {filteredExpenses.length === 0
-                ? "Không có khoản chi nào phù hợp"
-                : `Hiển thị 1–${filteredExpenses.length} khoản chi`}
+              {summary && (summary.count === 0 ? "Không có khoản chi nào phù hợp"
+                : `Hiển thị ${offset + 1}–${offset + filteredExpenses.length} / ${summary.count} khoản chi`)}
             </div>
+            {summary && summary.count > operationPageSize && <div className="flex items-center gap-2">
+              <button className="btn btn-secondary btn-sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Trang trước</button>
+              <button className="btn btn-secondary btn-sm" disabled={offset + operationPageSize >= summary.count} onClick={() => setPage(page + 1)}>Trang sau</button>
+            </div>}
           </div>
         </div>
       </section>
 
       {/* Modal Lập Phiếu Chi Mới */}
       <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Lập Phiếu Chi Vận Hành Mới"
+        open={!!editor}
+        onClose={close}
+        title={editing ? "Sửa phiếu chi " + editing.code : "Lập Phiếu Chi Vận Hành Mới"}
         footer={
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
               Hủy
             </button>
-            <button type="button" className="btn btn-primary" onClick={handleCreateExpense}>
-              Xác Nhận Lập Phiếu
+            <button type="submit" form="expense-form" className="btn btn-primary" disabled={busy}>
+              {editing ? "Lưu thay đổi" : "Xác Nhận Lập Phiếu"}
             </button>
           </div>
         }
       >
-        <form onSubmit={handleCreateExpense} className="space-y-4">
+        <form id="expense-form" key={editing?.id ?? String(editor)} onSubmit={submit} className="space-y-4">
           <div>
             <label className="form-label" htmlFor="expense-branch">
               Chi Nhánh Áp Dụng <span className="text-red-500">*</span>
@@ -438,11 +361,11 @@ export default function ExpensesPage() {
             <select
               id="expense-branch"
               className="form-input form-select"
-              value={newBranch}
-              onChange={(e) => setNewBranch(e.target.value)}
+              name="branchId" required disabled={!!editing || !!scope}
+              defaultValue={editing?.branch.id || filters.branchId || branchList[0]?.id}
             >
               {branchList.map((b) => (
-                <option key={b.code} value={`${b.code} — ${b.name}`}>
+                <option key={b.id} value={b.id}>
                   {b.code} — {b.name}
                 </option>
               ))}
@@ -455,15 +378,15 @@ export default function ExpensesPage() {
             <select
               id="expense-cat"
               className="form-input form-select"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
+              name="category" required
+              defaultValue={editing?.category || filters.category || "UTILITIES"}
             >
-              <option value="Điện nước">Tiền điện &amp; Nước làm đá</option>
-              <option value="Mặt bằng">Tiền thuê mặt bằng</option>
-              <option value="Lương">Lương &amp; Thưởng ca Barista</option>
-              <option value="Bảo trì máy">Bảo trì máy móc / tủ lạnh</option>
-              <option value="Vật tư quầy">Vật tư / bao bì ly nắp</option>
-              <option value="Hủy cận date">Hủy hàng cận date</option>
+              <option value="UTILITIES">Tiền điện &amp; Nước làm đá</option>
+              <option value="RENT">Tiền thuê mặt bằng</option>
+              <option value="PAYROLL">Lương &amp; Thưởng ca Barista</option>
+              <option value="MAINTENANCE">Bảo trì máy móc / tủ lạnh</option>
+              <option value="SUPPLIES">Vật tư / bao bì ly nắp</option>
+              <option value="WASTE">Hủy hàng cận date</option>
             </select>
           </div>
           <div>
@@ -475,26 +398,50 @@ export default function ExpensesPage() {
               type="number"
               className="form-input"
               placeholder="Ví dụ: 1500000"
-              value={newAmount}
-              onChange={(e) => setNewAmount(e.target.value)}
+              name="amount" min={1000} max={10000000000} step={1}
+              defaultValue={editing?.amountVnd}
               required
             />
           </div>
           <div>
+            <label className="form-label" htmlFor="expense-date">Ngày Chi *</label>
+            <input type="date" id="expense-date" name="date" className="form-input" required
+              min="2026-01-01" max={vietnamToday()} defaultValue={editing?.expenseDate || vietnamToday()} />
+          </div>
+          <div>
             <label className="form-label" htmlFor="expense-desc">
-              Diễn Giải Chi Tiết
+              Diễn Giải Chi Tiết *
             </label>
             <textarea
               id="expense-desc"
               className="form-input"
               rows={3}
               placeholder="Nhập nội dung chi tiêu, mục đích..."
-              value={newDescription}
-              onChange={(e) => setNewDescription(e.target.value)}
+              name="description" required minLength={3} maxLength={500}
+              defaultValue={editing?.description}
             />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="expense-attachment">Tên chứng từ</label>
+            <input id="expense-attachment" name="attachment" className="form-input" maxLength={200}
+              placeholder="Chỉ lưu tên tệp" defaultValue={editing?.attachmentName ?? ""} />
           </div>
         </form>
       </Modal>
+      {review && <Modal open onClose={close} title={actions[review.action] + " · " + review.item.code}
+        footer={<div className="flex justify-end gap-2">
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>Quay lại</button>
+          <button type="submit" form="expense-review" className="btn btn-primary" disabled={busy}>Xác nhận</button>
+        </div>}>
+        <form id="expense-review" onSubmit={submit} className="space-y-4">
+          <p>{review.item.branch.code} · {review.item.description} · {formatCurrency(review.item.amountVnd)}</p>
+          {review.action !== "delete" && <div>
+            <label className="form-label" htmlFor="expense-comment">{review.action === "approve" ? "Ghi chú" : "Lý do *"}</label>
+            <textarea className="form-input" name="comment" id="expense-comment" maxLength={500}
+              required={review.action !== "approve"} minLength={review.action === "approve" ? 0 : 3} />
+          </div>}
+        </form>
+      </Modal>}
     </div>
   );
 }

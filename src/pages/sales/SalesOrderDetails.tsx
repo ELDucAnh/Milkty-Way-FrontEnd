@@ -2,7 +2,8 @@ import { useCallback, useRef, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { getBackendStaff } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
+import PaymentDialog from "./PaymentDialog";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate } from "../shared/operations-api";
 import { acceptOnlineOrder, cancelOrder, getOrder, orderCancelReasons, orderChannels, orderPaymentMethods, orderPaymentStatuses,
@@ -45,7 +46,7 @@ function orderActions(order: OrderDetail | null) {
 
 export function canProcessOrder(order: OrderDetail) {
     const { canReview, canComplete, reasons, canReviewRequest } = orderActions(order);
-    return canReview || canComplete || reasons.length > 0 || canReviewRequest;
+    return canReview || canComplete || reasons.length > 0 || canReviewRequest || canOperate("payments.read");
 }
 
 export default function SalesOrderDetails({ identifier, onClose, onOrderChange }: {
@@ -65,6 +66,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
     const [note, setNote] = useState("");
     const [reason, setReason] = useState<StaffCancelReason>("STORE_CANCELLED");
     const [actionError, setActionError] = useState("");
+    const [showPayment, setShowPayment] = useState(false);
     const [saving, setSaving] = useState(false);
     const activeRequest = useRef(false);
     const order = detail.data;
@@ -98,6 +100,10 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
             setNote("");
         } catch (error) {
             setActionError(orderReadError(error));
+            if (error instanceof ApiError && error.code === "OR_REFUND_REQUIRED" && canOperate("payments.refund")) {
+                setEditor(undefined);
+                setShowPayment(true);
+            }
         } finally {
             detail.reload();
             onOrderChange?.();
@@ -145,6 +151,15 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                 </div>
 
                 {actionError && <p role="alert" className="text-sm text-[var(--danger)]">{actionError}</p>}
+                {canOperate("payments.read") && !mode && <button type="button" className="btn btn-secondary btn-sm" disabled={disabled}
+                    onClick={() => setShowPayment(true)}>Lịch sử thanh toán</button>}
+                {showPayment && <PaymentDialog key={order.id} order={order} onClose={() => setShowPayment(false)}
+                    onRefresh={() => {
+                        detail.reload();
+                        setActionError("");
+                        setEditor(undefined);
+                        onOrderChange?.();
+                    }} />}
                 {noteAction ? (
                     <form className="space-y-2" onSubmit={event => {
                         event.preventDefault();

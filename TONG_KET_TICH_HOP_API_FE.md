@@ -2,6 +2,127 @@
 
 Giao diện chuẩn lấy từ commit FE `2c251c9` của `C:\OOAD`. Các màn nghiệp vụ chính dùng lại bố cục, bảng và biểu mẫu trước tích hợp. Sidebar, cây menu và CSS giữ theo bản chuẩn. FE bổ sung đường dẫn **Quản lý tùy chọn** ở danh sách món và hai thao tác xóa ở chi tiết món. Dữ liệu hiển thị lấy từ BE trên các màn đã nối. Khi API thiếu trường, FE hiển thị `—`, giữ trường ở chế độ chỉ đọc hoặc báo chức năng chưa có API.
 
+## Rà soát sau đợt 2 và đề xuất cho BE · 22/12/2026
+
+**Nên bắt đầu đợt 3 bằng số liệu hủy đơn, hồ sơ ca và danh mục nguyên liệu trong công thức.** Các việc này dùng được API hiện tại. Song song, BE cần ưu tiên số hoàn trong báo cáo và dữ liệu tồn theo lô. Hai phần này ảnh hưởng trực tiếp đến tiền và số lượng hàng.
+
+### Kết quả đối chiếu mã nguồn
+
+Phạm vi gồm FE nội bộ `THuong` tại `16e0acc` và thay đổi đang có trên máy, BE `233b8d3` trong `.temp/MilktyWay-BE`. Đây là kết quả đọc mã, chưa xác nhận lại bằng phiên chạy thực tế. Không tính web khách hàng, tài nguyên phục vụ thanh toán mô phỏng, tài liệu API hoặc route kỹ thuật. Các đường dẫn API bên dưới bỏ tiền tố `/api/v1`.
+
+- **119/120 cặp phương thức và đường dẫn** có nơi gọi. Phiên và người dùng 10/10, chi nhánh và ca 10/10, catalog 49/50, nguyên liệu 5/5, đơn và pha chế 13/13, Payment 8/8, khuyến mãi 10/10, báo cáo và chi phí 14/14. Chỉ còn `POST /catalog/price-quotes`. [POS](./src/pages/sales/pos-order-api.ts#L82) đã báo giá toàn đơn bằng `POST /orders/quote`. Giữ quy ước bán tại quầy và một quầy vận hành mỗi chi nhánh.
+- **53 màn** sau khi gộp 60 đường dẫn trỏ trực tiếp đến màn nghiệp vụ trong [AppRoutes](./src/routes/AppRoutes.tsx#L130). Có 24 màn dùng API cho luồng chính, 7 màn kết hợp, 14 màn cục bộ và 8 màn tĩnh. Các màn dùng API vẫn có thể thiếu trường hoặc thao tác. Chuông thông báo là thành phần dùng chung, không tính thêm một màn.
+- **14 màn cục bộ** gồm hội viên nội bộ, kiểm kê kho, mẻ sản xuất, kế hoạch phân phối, danh sách đơn mua, lập đơn mua, điều chuyển, nhận hàng, nguyên liệu tại quầy, nhà cung cấp, ba báo cáo tồn kho/nhập hàng/nhà cung cấp và cài đặt chung.
+- **7 màn kết hợp** gồm Dashboard, trả hàng, khuyến mãi, đơn vị, đối soát ca, danh sách hóa đơn và chi tiết Bill. **8 màn tĩnh** gồm đăng ký, quên/đặt lại mật khẩu, ma trận quyền và bốn biểu mẫu cấu hình kho, bán hàng, mua hàng, thông báo.
+
+### Phần có thể xử lý ngay bằng FE
+
+| Ưu tiên | Phát hiện | Việc làm và giới hạn |
+|---|---|---|
+| 3A.1 · Tiền và hủy đơn | [Dashboard](./src/pages/sales/DashboardPage.tsx#L311) để trống thẻ hủy/hoàn. [Kiểu dữ liệu FE](./src/pages/sales/useDashboardReports.ts#L6) chưa lấy các trường hủy trong `current`, `prior` và `totals`. | Dùng `cancelledCount`, `cancelRatePercent`, `cancelledValueVnd` từ dashboard hoặc sales cùng kỳ và chi nhánh. Nếu đổi nhãn thành “Đơn hủy”, giữ nguyên bố cục. Nếu phải giữ chỉ số gộp, để trống và tách thông tin hủy ở chi tiết. `cancelReasons` có sẵn trong báo cáo bán hàng. |
+| 3A.2 · Hồ sơ | [Profile](./src/pages/auth/ProfilePage.tsx#L38) lấy ca mở đầu tiên. [Khi không có ca](./src/pages/auth/ProfilePage.tsx#L160) vẫn điền tên người đăng nhập. Nút đổi ca chỉ thông báo. [Định danh](./src/pages/auth/ProfilePage.tsx#L230) và [thiết bị trước đó](./src/pages/auth/ProfilePage.tsx#L296) ghi cứng. | Ghép chi nhánh, quầy được cấp và người mở từ phiên, danh sách ca và dữ liệu người dùng nếu có quyền. Phân biệt ca của quầy với ca do chính người dùng mở. Khi thiếu căn cứ, chưa tải hoặc lỗi thì không đoán tên. Bỏ thông tin mẫu, khóa thao tác chưa ghi được. |
+| 3A.3 · Công thức | [Màn chính](./src/pages/production/RecipesPage.tsx#L396) kiểm tra nguyên liệu theo danh sách rút từ các công thức đã tải. [Bộ chuyển đổi](./src/pages/inventory/useOriginalCatalog.ts#L72) gán sẵn nhóm, đại lượng và ngưỡng. Nguyên liệu mới chưa có trong công thức có thể không chọn được. | Dùng `GET /inventory/items` theo quyền như [màn thao tác](./src/pages/production/CatalogRecipesPage.tsx#L123). Ghép UUID, đơn vị và loại. Cho đọc thành phần cũ đã ngừng dùng, chỉ chọn mới từ danh mục hợp lệ. Không biến `minimum` thành lượng tồn. |
+| 3A.4 · Đơn và yêu cầu hủy | [Danh sách đơn](./src/pages/sales/SalesListPage.tsx#L19) chưa truyền `status` và `sort`. [Danh sách yêu cầu](./src/pages/sales/order-api.ts#L137) chỉ lấy `PENDING`. | Nếu cần tra lịch sử, dùng `APPROVED` và `REJECTED`, đọc `reviewedAt`, `reviewedById`, `reviewNote`. Giữ chuông chỉ hiện yêu cầu chờ xử lý. Chỉ thêm bộ lọc khi có chỗ phù hợp trong giao diện hiện tại. |
+| 3A.5 · Dữ liệu mẫu | [Nhà cung cấp](./src/pages/suppliers/SuppliersPage.tsx#L280) chỉ thêm vào state. [Lập đơn mua](./src/pages/purchases/AddPurchasePage.tsx#L12) dùng danh sách cố định khác. [Báo cáo nhập](./src/pages/reports/PurchaseReportPage.tsx#L73) và [nhà cung cấp](./src/pages/reports/SupplierReportPage.tsx#L84) chưa tạo PDF. | Ghi rõ phạm vi trên máy, không báo đã ghi hệ thống hoặc tạo tệp khi chưa có kết quả. Giữ dữ liệu thử tách biệt. Chờ khóa định danh nhà cung cấp thật để nối sang đơn mua. |
+
+**Lưu ý về tiền hoàn.** Tại BE, `src/modules/report/domain/metrics.ts` dòng 57–81 tính doanh thu sau giảm giá và gán `refundedVnd` bằng 0. Truy vấn trong `prisma-report.repository.ts` dòng 119–140 đếm đơn hủy riêng theo ngày kinh doanh. Giá trị đơn hủy là tổng tạm tính, không thể suy ra tiền đã hoàn. [FE](./src/pages/sales/useDashboardReports.ts#L43) đang có logic suy đoán khoản hoàn qua so sánh số tiền. Trước khi chốt hợp đồng, tránh mô tả doanh thu là đã trừ đủ tiền hoàn và tránh hiển thị 0 như đã xác minh. Khi BE chốt công thức, dùng trực tiếp số chuẩn cho Dashboard, báo cáo, lãi lỗ và CSV.
+
+### Danh sách API đề nghị BE bổ sung
+
+Đây là đề xuất để trao đổi, chưa phải route đã có. Mỗi dòng là một nhóm nghiệp vụ. Có thể mở rộng response cũ nếu đã có dữ liệu. Ký hiệu `GET/POST` chỉ hai phương thức, `{a,b}` chỉ các hành động riêng. Chưa chốt tên URL, quyền hoặc chính sách kế toán.
+
+| Mã | API mới hoặc thay đổi đề xuất | Thông tin tối thiểu và nơi sử dụng |
+|---|---|---|
+| P0.1 | Mở rộng `GET /reports/dashboard`, `/reports/sales`, `/reports/profit-loss` và `/reports/export` | Chốt ngày ghi nhận, chi nhánh và phí giao hàng khi hoàn một phần, nhiều lần hoặc khác kỳ. Đếm mỗi đơn hủy hoặc hoàn một lần. Tách doanh thu trước hoàn, số hoàn và doanh thu sau hoàn. Ghi rõ phạm vi của giá vốn và thuế ước tính. |
+| P0.2 | Bổ sung tổng trong `GET /orders` theo bộ lọc | Cùng từ khóa, ngày, chi nhánh, ca, kênh, trạng thái đơn, thu tiền, pha chế, giao nhận. Trả doanh thu theo định nghĩa đã chốt. Chỉ trả lợi nhuận ròng khi có quy tắc phân bổ chi phí. Nếu chưa có, giữ liên kết báo cáo riêng ở [danh sách đơn](./src/pages/sales/SalesListPage.tsx#L180). |
+| P0.3 | `GET /inventory/locations`, `/inventory/balances`, `/inventory/lots`, `/inventory/lots/:id`, `/inventory/movements` | Kho tổng, khu chế biến, quầy trong phạm vi. UUID nguyên liệu, vị trí, lô, đơn vị gốc, lượng thực có/giữ chỗ/khả dụng, ngày sản xuất, hạn, chất lượng, nguồn chứng từ, thời điểm chốt số. Lọc theo chi nhánh, vị trí, nguyên liệu, trạng thái, hạn dùng. Cấp số tổng cho toàn bộ bộ lọc. |
+| P0.4 | `GET/PUT /inventory/thresholds`, `GET/POST /inventory/unit-conversions`, `PATCH /inventory/unit-conversions/:id` | Ngưỡng và mức ghi đè theo vị trí, quy đổi theo đại lượng hoặc riêng nguyên liệu, hệ số dương và quy tắc làm tròn. Giữ đơn vị gốc, tránh thay số lịch sử. Làm rõ ngưỡng và trạng thái ẩn cảnh báo thuộc cá nhân hay chi nhánh. |
+| P1.1 | `GET/POST /inventory/counts`, `GET/PATCH /inventory/counts/:id`, `POST /inventory/counts/:id/{submit,approve,reject}` | Ảnh chụp số tồn, người đếm, số thực tế theo lô, lý do, người duyệt và phiên bản. Duyệt đúng một lần sinh biến động. Chặn tự duyệt và duyệt trên tồn đã thay đổi. |
+| P1.2 | `GET/POST /inventory/shortages`, `POST /inventory/shortages/:id/{acknowledge,resolve}` | POS, KDS, kho và quầy gửi thiếu hàng theo chi nhánh, nguyên liệu, món hoặc dòng đơn, số thiếu, thời điểm. Xác nhận và xử lý có lịch sử. Tách khỏi khóa bán món. |
+| P1.3 | `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `GET/POST /purchase-orders`, `GET/PATCH /purchase-orders/:id`, `POST /purchase-orders/:id/{place,cancel}` | Nhà cung cấp, điều khoản, kho nhận, mặt hàng, số đặt, đơn giá, giảm giá, thuế, số đã nhận/còn nhận và trạng thái. BE sinh mã PO. Công nợ cần sổ phát sinh và thanh toán nếu đưa vào phạm vi. |
+| P1.4 | `GET/POST /receipts`, `GET /receipts/:id`, `POST /inventory/lots/:id/{release,reject}`, `POST /purchase-returns` | Nhận từng phần theo dòng PO, số chứng từ, nguồn lô, hạn, kiểm tra chất lượng, cách ly, trả nhà cung cấp. Cập nhật PO, lô và sổ biến động trong cùng giao dịch. |
+| P1.5 | `GET/POST /production/batches`, `GET /production/batches/:id`, `POST /production/batches/:id/{start,hold,resume,complete,inspect}` | Khóa phiên bản công thức, lô đầu vào, tiêu hao thực, hao hụt, kiểm định và lô đầu ra. `POST /catalog/requirements` chỉ tính định lượng. Chốt thời điểm giữ hàng và trừ tồn khi bán hoặc pha chế để tránh ghi hai lần. |
+| P1.6 | `GET/PUT /branches/:id/receipt-schedule`, `GET/POST /distribution/plans`, `PATCH /distribution/plans/:id`, `POST /distribution/plans/:id/{submit,approve,reject}`, `GET/POST /distribution/overrides`, `POST /distribution/overrides/:id/{expire,promote}` | Lịch nhận theo ca, định mức, bổ sung tạm, thời hạn, người duyệt và kế hoạch đã duyệt. |
+| P1.7 | `GET/POST /inventory/transfers`, `GET /inventory/transfers/:id`, `POST /inventory/transfers/:id/{dispatch,receive,resolve}` | Nguồn, đích, kế hoạch, lô, số gửi, đang vận chuyển, thực nhận, thiếu/hỏng. Xuất và nhận là hai thời điểm khác nhau. |
+| P1.8 | `GET/POST /inventory/shift-counts`, `GET/PATCH /inventory/shift-counts/:id`, `POST /inventory/shift-counts/:id/{submit,approve,reject}` | Có thể dùng chung phiếu kiểm kê P1.1 với loại cuối ca. Cần mã ca, quầy, người mở, người đếm, người duyệt, lý do bàn giao và lịch sử khóa. Tách đối soát tiền theo `shiftId` và phân công nhân sự. |
+| P1.9 | `GET /reports/inventory`, `/reports/purchases`, `/reports/suppliers` và mở rộng `GET /reports/export` | Tồn đầu/nhập/xuất/cuối, giá trị và hạn dùng, PO và thực nhận, giao đúng hạn, tỷ lệ đạt, công nợ nếu có nguồn. CSV theo cùng bộ lọc. PDF có thể làm ở FE sau khi có dữ liệu thật. |
+| P2.1 | `GET/POST /pos/drafts`, `GET/PATCH /pos/drafts/:id`, `POST /pos/drafts/:id/{resume,discard}`, `PATCH /pos-terminals/:id` | Giữ và khôi phục giỏ ở ca/quầy hợp lệ, báo giá lại khi lấy đơn, chặn hai phiên thu cùng đơn. Chốt quy tắc vô hiệu quầy có ca mở. Mở két vật lý cần tích hợp thiết bị riêng. |
+| P2.2 | `GET /invoices`, `GET /invoices/:id`, `POST /orders/:id/invoices`, `POST /invoices/:id/send`, `GET/POST /returns`, `GET /returns/:id`, `POST /returns/:id/{approve,reject}` | Số chứng từ do BE cấp, trạng thái gửi, trả theo dòng, số lượng còn trả, đổi món, liên kết giao dịch hoàn và bút toán kho nếu được phép. Dùng lại Payment. Hóa đơn điện tử, công nợ bán sỉ và in KOT cần yêu cầu nghiệp vụ riêng. |
+| P2.3 | `GET/POST /staff/members`, `GET /staff/members/:id`, `GET /staff/members/:id/points`, `POST /staff/members/:id/point-adjustments` | Chỉ dành cho nhân viên nội bộ nếu triển khai CRM tại quầy. Tra cứu theo quyền, thông tin tối thiểu, đăng ký có đồng ý, lịch sử điểm và lý do điều chỉnh. Báo cáo hội viên và báo giá POS không thay thế danh bạ. |
+| P2.4 | `PATCH /staff/me`, `POST /staff/me/{password,avatar}`, `GET /staff/me/sessions`, `POST /staff/password-reset/{request,confirm}`, `GET/POST /shift-change-requests`, `POST /shift-change-requests/:id/{approve,reject}` | Tách cập nhật hồ sơ, xác thực và đổi ca. Cấp tài khoản vẫn dùng `POST /users`. Chỉ cần API sửa ma trận nếu chuyển sang quyền cấu hình động. |
+| P2.5 | `GET /notifications`, `PATCH /notifications/:id/read`, `POST /notifications/read-all`, `GET/PUT /settings/:section`, `GET /audit-logs` | Đọc theo tài khoản và phạm vi, phân biệt trạng thái đọc với xử lý yêu cầu hủy. Cấu hình chung/kho/bán hàng/mua hàng/cảnh báo có phiên bản, quyền sửa và lịch sử áp dụng. |
+| P2.6 | Mở rộng `/catalog/recipes`, `/promotions`, `/expenses`. Đề xuất `POST /catalog/recipes/substitutions/{preview,apply}` và `POST /expenses/:id/attachments` | Ưu tiên và lịch sử thay thế công thức, kiểm tra ảnh hưởng trước duyệt. Hai ghi chú khuyến mãi nội bộ cần trường riêng. SKU quà khác cần quy tắc định giá. Chi phí hiện chỉ có tên tệp, cần tải lên và tải xuống theo quyền. |
+
+### Thứ tự triển khai và nghiệm thu
+
+1. **3A · FE có thể bắt đầu ngay.** Ưu tiên 3A.1–3A.3 và gỡ thông báo thành công giả. Giữ luồng đang chạy. Kiểm tra kỳ không phát sinh đơn, đơn hủy không hoàn, hoàn một phần không hủy, tài khoản không được đọc nhân sự, nguyên liệu mới chưa có công thức và API lỗi.
+2. **3B · BE chốt P0, FE nối kho ở chế độ đọc trước.** Có mẫu dữ liệu và quyền theo vị trí mới thay nguồn ở Nguyên liệu → Nguyên liệu tại quầy → Dashboard → Báo cáo tồn. Nếu chưa có quy đổi hoặc ngưỡng thì để trống phần tương ứng. Giữ thao tác ghi thử tách khỏi dữ liệu BE. Chỉ nối số hoàn và thẻ tài chính sau khi có hợp đồng P0.1–P0.2.
+3. **Sau 3B.** Chạy một vòng nhà cung cấp → PO → nhận một phần → lô đạt/cách ly → kiểm kê → duyệt → đối chiếu sổ. Sau đó mở mẻ, phân phối, điều chuyển, bàn giao và ba báo cáo. Các yêu cầu P2 có thể tách theo nhóm phụ trách.
+4. **Điều kiện chung.** BE kiểm tra quyền theo vai trò và chi nhánh, không chỉ dựa vào nút FE. Chốt phân trang, đơn vị, ngày kinh doanh, `lockVersion`, khóa chống ghi lặp, lỗi xung đột và truy vết người thực hiện. Dùng ADMIN, hai quản lý khác chi nhánh, POS_STAFF và INVENTORY_STAFF. Kiểm thử hai phiên, đổi chi nhánh, quyền bị thu hồi, tải lại sau mất phản hồi, lô hết hạn/cách ly và hoàn khác kỳ. Không gửi mã demo lên BE. Trước nghiệm thu chạy TypeScript, Vite, `node scripts/person-one.test.mjs` và trình duyệt với cơ sở dữ liệu thử riêng trên desktop và ở 390 px.
+
+## Đợt 2 · Tách dữ liệu hệ thống và dữ liệu trên máy
+
+Đợt này dùng lại các API đang có trên BE `233b8d3`. Phạm vi vẫn là **119/120 API nội bộ**. Báo giá từng dòng tại POS vẫn là tùy chọn.
+
+- [Hóa đơn và trả hàng](./src/pages/sales/OrderLookup.tsx) tra đơn theo chi nhánh, kênh, trạng thái và từ khóa. Thẻ đếm lấy tổng từ phân trang BE. Xem Bill là bản xem trước. Các phiếu cũ trong `?history=1` chỉ dùng để tra cứu.
+- [Giao dịch](./src/pages/sales/PaymentDialog.tsx) dùng lịch sử Payment và số còn được hoàn. Quyền hoàn thuộc Admin và quản lý chi nhánh. Hoàn tiền mặt cần ca phù hợp đang mở. Khi mất phản hồi, thử lại với cùng khóa và nội dung. Chưa có phát hành hóa đơn, trả từng món hoặc nhập lại kho.
+- [Đối soát](./src/pages/stores/ShiftReconciliationPage.tsx) lấy số tiền theo ca. Người ký biên bản kho chỉ lưu trên máy. Khi quản lý không nằm trong danh sách cấp dưới, có thể chọn chính quản lý từ phiên đăng nhập. Phân công tài khoản thực hiện riêng ở [Quản lý nhân viên](./src/pages/users/StaffOperationsPage.tsx).
+- [Nhân viên](./src/pages/users/UsersPage.tsx) dùng hồ sơ từ danh sách đã tải. Trạng thái ca chỉ xác nhận người mở ca theo chi nhánh. Danh bạ hội viên là bản thử, có liên kết sang báo cáo hội viên. Hai thẻ tài chính ở danh sách đơn dẫn sang báo cáo theo kỳ riêng.
+- Dashboard bỏ các số mẫu về hủy đơn và cơ cấu hội viên. Đơn vị gốc lấy từ BE. Quy đổi, số tồn, lô và ngưỡng kho được đánh dấu cục bộ. [Chuông](./src/components/shared/Header.tsx) hiển thị tối đa 15 yêu cầu hủy đang chờ theo quyền và dẫn tới danh sách đầy đủ. Cài đặt chung lưu trên trình duyệt, các biểu mẫu chưa có API chỉ cho xem thử.
+
+**Kiểm tra** · TypeScript, Vite và 10 bộ trong `node scripts/person-one.test.mjs` đạt. Edge kết nối BE với PostgreSQL tạm riêng và Payment mô phỏng. Đã kiểm tra Admin, hai quản lý khác chi nhánh, thu ngân và nhân viên kho. Đã thử hoàn một phần, vượt số còn hoàn, mất phản hồi và gửi lại sau tải lại, đóng ca, lọc và xuất CSV chi nhánh, thu hồi quyền, API lỗi, lịch sử cũ và khung nhìn 390 px.
+
+## Đợt 1 · Khuyến mãi và nguyên liệu ngày 21/12/2026
+
+FE nội bộ đã gọi **119/120 API** trong phạm vi rà soát với BE `233b8d3`. POS tiếp tục dùng báo giá cả đơn, không cần gọi thêm `POST /catalog/price-quotes` cho từng dòng.
+
+- [Mã giảm giá tại POS](./src/components/sales/PosCart.tsx) lấy gợi ý theo chi nhánh của phiên và kênh COUNTER. Chọn mã sẽ báo giá lại với giỏ, mã đã nhập và hội viên. Chỉ ghi nhận mức giảm từ BE.
+- [Khuyến mãi](./src/pages/sales/PromotionsPage.tsx) cho Admin mở **Sửa → Xóa nháp → Xác nhận xóa**. Nút **Quay lại** giữ nội dung đang sửa. Mã đã kích hoạt vẫn dùng thao tác kết thúc riêng.
+- [Chi tiết nguyên liệu](./src/pages/inventory/IngredientsPage.tsx) cho Admin sửa tên, bảo quản, hạn dùng và ngưỡng. Mã, nhóm và đơn vị chuẩn chỉ đọc. Xóa nháp và sửa nguyên liệu đều gửi phiên bản hiện tại để tránh ghi đè.
+
+Kiểm thử Edge trên PostgreSQL tạm với BE thật, gồm 4 vai trò và khung nhìn 390 px. Mã gợi ý sai chi nhánh bị loại, lỗi tải vẫn cho nhập tay. Hai phiên cùng dùng lượt cuối chỉ ghi nhận một lượt. Kiểm tra nháp đã xóa, đã đổi phiên bản, đã kích hoạt và tải lại nguyên liệu sau xung đột. [Kiểm thử API](./scripts/promotion-inventory-api.test.mjs) chạy cùng `node scripts/person-one.test.mjs`.
+
+## Báo cáo và Chi phí ngày 21/12/2026
+
+FE `THuong` đã nối đủ các API còn thiếu theo [hợp đồng BE 233b8d3](https://github.com/AnnieEvar/MilktyWay-BE/blob/233b8d37959a2142ff339b98db491978de46007b/doc/modules/report/03-api-contract.md). Dashboard giữ luồng hiện có. Các mục bên dưới cập nhật tình trạng xuất đơn và báo cáo trong các đợt tích hợp trước.
+
+| Màn hình | Dữ liệu và thao tác |
+|---|---|
+| [Bán hàng](./src/pages/reports/SalesReportPage.tsx) | Doanh thu thuần, số ly, giá trị đơn trung bình, ưu đãi, kênh bán, giờ cao điểm và 5 món bán chạy theo chi nhánh. Kỳ ngày, tuần từ thứ Hai và tháng tính đến hôm nay theo giờ Việt Nam. |
+| [Khách hàng](./src/pages/reports/CustomerReportPage.tsx) | Hạng hội viên toàn chuỗi, lượt ghé và tỷ lệ quay lại theo tuần trong tháng. Bảng xếp hạng lấy 20 khách trong 12 tháng tính cả tháng hiện tại. CSV lấy tối đa 5.000 khách. |
+| [Lãi lỗ](./src/pages/reports/ProfitLossPage.tsx) | Chọn tháng và chi nhánh để xem cơ cấu chi phí, hiệu quả khuyến mãi và xu hướng 6 tháng. Doanh thu gộp trước giảm giá, chiết khấu tính vào chi phí một lần. Giá vốn và thuế do BE ước tính. CSV theo tab, kỳ và chi nhánh. Tìm kiếm, sắp xếp và lọc chi nhánh lỗ chỉ tác động đến bảng. |
+| [Sổ chi phí](./src/pages/expenses/ExpensesPage.tsx) | Tổng lấy từ `meta.summary` trên toàn bộ kết quả lọc theo mã hoặc mô tả, ngày, trạng thái, chi nhánh và danh mục. P&L chỉ ghi nhận phiếu đã duyệt. Dữ liệu mẫu cũ trong trình duyệt không được gửi lên BE. |
+| [Xuất dữ liệu](./src/pages/reports/report-api.ts) | Tải CSV có xác thực cho bán hàng, món, khách hàng, P&L, khuyến mãi, chi phí và [đơn hàng](./src/pages/sales/SalesListPage.tsx). Xuất đơn theo bộ lọc đã áp dụng, kể cả ca. |
+
+Quản lý chi nhánh được lập phiếu chờ duyệt, sửa hoặc xóa phiếu chờ do mình lập. Admin lập phiếu được duyệt ngay, có thể sửa, xóa, duyệt hoặc từ chối phiếu chờ và hủy phiếu đã duyệt. Từ chối và hủy phải có lý do. [Các thao tác trên phiếu](./src/pages/expenses/expense-api.ts) gửi `lockVersion`. Khi xung đột, FE tải lại sổ. Nếu mất phản hồi lúc tạo phiếu, kiểm tra lại sổ trước khi lập lại để tránh trùng.
+
+BE chỉ lưu tên chứng từ. Chưa có báo cáo nhập hàng, tồn kho, nhà cung cấp, điểm đã đổi hay lịch sử tích điểm cá nhân trong nhóm API này. Doanh thu dựa trên đơn hoàn tất, chưa khấu trừ riêng sổ hoàn tiền Payment.
+
+**Kiểm thử cục bộ** · Edge với BE thật và PostgreSQL tạm riêng, hai quản lý khác chi nhánh, admin và thu ngân. Đã kiểm tra 7 loại CSV, gia hạn phiên, lọc và phân trang, đổi kỳ, mất phản hồi, lỗi và thử lại, quyền và phiên bản phiếu. Duyệt phiếu điện nước 320.000 đ làm chi phí trong P&L tăng đúng 320.000 đ, hủy phiếu trả về mức cũ. [Kiểm thử hợp đồng](./scripts/report-api.test.mjs) chạy cùng `node scripts/person-one.test.mjs`.
+
+## Payment ngày 21/12/2026
+
+FE nội bộ trên nhánh `THuong` đã nối [8 API Payment](./src/pages/sales/payment-api.ts) với [BE 233b8d3](https://github.com/AnnieEvar/MilktyWay-BE/blob/233b8d37959a2142ff339b98db491978de46007b/doc/modules/payment/README.md). Phần này cập nhật các kết luận trước đây về hoàn tiền, thu qua QR và tiền dự kiến khi đóng ca. Giao dịch và hoàn tiền đều là mô phỏng. Trang do BE phục vụ tự gọi API thứ chín `POST /payments/:paymentId/mock`.
+
+| Màn hình | Cách sử dụng |
+|---|---|
+| [POS](./src/pages/sales/PosTerminalPage.tsx) | Chọn **Chuyển khoản** hoặc **Thẻ ngân hàng** → **Thanh toán** → **Tạo QR mô phỏng**. Quét QR hoặc mở liên kết để thử kết quả. Vẫn có thể xác nhận **Đã nhận tiền** như trước. Đơn tiền mặt và đơn 0đ giữ luồng thu ngay. |
+| [Chi tiết đơn](./src/pages/sales/SalesOrderDetails.tsx) hoặc **Xem Bill → Xử lý đơn** | Mở **Lịch sử thanh toán** để xem từng lần thử, tạo lại phiên cho đơn còn hạn, hủy lần thử, xác nhận thu, xác minh hoặc hoàn tiền theo quyền. Đơn giao COD đã thu qua Payment sẽ không thu lần nữa khi giao xong. |
+| [Hoàn tiền](./src/pages/sales/PaymentDialog.tsx) | Quản lý và quản trị viên có thể hoàn một phần đơn hoàn tất. Hoàn đơn đang xử lý sẽ hoàn toàn bộ và hủy đơn. Với tiền mặt hoặc COD, chọn ca chi trả đang mở. Đây là xử lý tiền, chưa bao gồm đổi món hay nhập lại kho. |
+| [Ca làm việc](./src/pages/sales/ShiftsPage.tsx) và [Đối soát ca](./src/pages/stores/ShiftReconciliationPage.tsx) | Chọn ca, mở **Đối soát thanh toán · Mô phỏng**. Tiền mặt dự kiến lấy từ BE, gồm đầu ca cộng thu ròng CASH và COD. Biên bản kiểm kê nguyên liệu cục bộ vẫn độc lập với dữ liệu tiền. |
+
+### Cấu hình và khôi phục
+
+- BE cần migration `202612190002_add_simulated_payments` và quyền truy cập bảng `refunds`. Dùng `PAYMENT_MOCK_ENABLED=true` khi thử QR. Đặt `PAYMENT_PUBLIC_URL` thành origin BE truy cập được từ thiết bị quét. Đăng nhập lại để nhận quyền mới.
+- Khi chọn phương thức điện tử, FE kiểm tra `HEAD /payments/mock/style.css` trên origin BE để biết trang mô phỏng có sẵn hay không. Nếu dùng proxy riêng, có thể đặt `VITE_PAYMENT_MOCK_ENABLED=true` hoặc `false` phù hợp cấu hình BE. Cờ này chỉ điều khiển lựa chọn QR trên FE.
+- POS giữ yêu cầu trong phiên của tab theo nhân viên và quầy. Đóng hộp QR rồi chọn **Tiếp tục thanh toán** để mở lại. Chọn **Để đơn chờ và bán đơn khác** để giải phóng giỏ, sau đó có thể tìm đơn từ danh sách. QR chỉ được kiểm tra định kỳ khi đang mở giao dịch chờ. Khi mất phản hồi, gửi lại yêu cầu cũ để dùng lại khóa chống trùng.
+
+### Kiểm tra cục bộ
+
+Đã thử trên Edge với FE 1847, BE 3047 và PostgreSQL tạm riêng. Đã kiểm tra thu ngay, đơn 0đ, COD, QR thành công, thất bại, hết hạn, hủy và thử lại, tải lại trang, xác minh, hoàn một phần và toàn bộ, đóng ca lệch tiền, hoàn sang ca mới, quyền thu ngân và truy cập khác chi nhánh. Đã thử ngắt phản hồi sau khi BE ghi đơn, phiên thanh toán và khoản hoàn. Chỉ có một đơn và một khoản hoàn tương ứng sau khi gửi lại. Trường hợp thiếu trang QR được thử bằng phản hồi 404 giả lập.
+
+Chạy `node scripts/payment-api.test.mjs` để kiểm tra hợp đồng HTTP bằng phản hồi giả lập hoặc `node scripts/person-one.test.mjs` để chạy cùng các bộ hồi quy. Chưa thử quét QR bằng điện thoại, triển khai lên môi trường dùng chung hoặc thay đổi dữ liệu đang sử dụng.
+
 ## Rà soát cuối 5 bước và sửa bổ sung ngày 18/12/2026
 
 Phạm vi là FE nội bộ trên nhánh `THuong`, so với `4a6134e`. Kiểm thử bằng Edge 159, FE 1831, BE local `bddc88a` cổng 3031 và PostgreSQL riêng 55449. Không sửa BE, không ghi dữ liệu thử vào app 1817. Các mục dưới đây thay cho những kết luận cũ về phân công, khuyến mãi và request trùng.
@@ -181,7 +302,7 @@ Không tính là hai lần đọc do bấm Tiếp nhận. Mở Bill có 1 GET ch
 4. **Quản lý khuyến mãi** — Đã nối 9/9 API quản lý, kể cả bảng chính, form và phạm vi chi nhánh. [Chương trình](./src/pages/sales/PromotionsPage.tsx) · [Phạm vi chi nhánh](./src/pages/sales/BranchPromotionsPage.tsx)
 5. **Mã giảm giá tại POS và Bill** — Đã nối nhập mã thủ công, báo giá, thanh toán và hiển thị tổng giảm trên mẫu Bill cũ. [POS](./src/pages/sales/pos-order-api.ts) · [Bill](./src/pages/invoices/InvoiceDetailsPage.tsx) · [Quy tắc báo giá](https://github.com/AnnieEvar/MilktyWay-BE/blob/bddc88ad7a3fd29c8701644097d1e1209d52c97e/src/modules/order/application/order-pricing.ts)
 
-### API gợi ý mã tùy chọn chưa gọi
+### Gợi ý mã tại POS đã nối trong đợt 1
 
 | Màn | API | Cách dùng |
 | --- | --- | --- |
@@ -189,7 +310,7 @@ Không tính là hai lần đọc do bấm Tiếp nhận. Mở Bill có 1 GET ch
 
 **Giao diện giữ nguyên theo lựa chọn ở bước 5**
 
-- **POS** — Danh sách gợi ý chỉ cần khi muốn tra mã khả dụng ngay trong màn bán hàng. Nhập tay dùng trực tiếp báo giá nên FE không gọi thêm `GET /promotions/available`.
+- **POS** tải gợi ý khi mở hộp thoại Mã giảm giá. Nếu tải lỗi, thu ngân có thể nhập tay hoặc thử lại.
 - **Bill** — Tách hai dòng là tùy chọn trình bày. Mẫu hiện tại gộp hai khoản giảm, không đổi bố cục.
 
 [Router khuyến mãi](https://github.com/AnnieEvar/MilktyWay-BE/blob/bddc88ad7a3fd29c8701644097d1e1209d52c97e/src/modules/promotion/http/promotion.routes.ts)
@@ -230,9 +351,9 @@ Năm route phục vụ hạ tầng gồm `GET /health/live`, `GET /health/ready`
 | `GET /inventory/items` | Đọc danh mục cho màn `/inventory/ingredients` theo phân trang BE. Ô tìm kiếm và bộ lọc nhóm dùng danh mục đã tải. Form tạo món và form công thức ở `/production/recipes/operations` lấy UUID thật cho nguyên liệu và bán thành phẩm. |
 | `GET /inventory/items/:id` | Bấm tên nguyên liệu để xem chi tiết hiện tại. FE lấy `lockVersion` từ phản hồi trước khi lưu thay đổi. |
 | `POST /inventory/items` | Nút **Thêm nguyên liệu** gửi mã, tên, nhóm, UUID đơn vị chuẩn, ngưỡng tồn an toàn, bảo quản và hạn dùng. |
-| `PATCH /inventory/items/:id` | Nút **Cập nhật ngưỡng an toàn** gửi `lockVersion` và `minimum`. Nếu BE trả xung đột phiên bản, nút **Tải dữ liệu mới** đọc lại chi tiết để người dùng nhập lại trên phiên bản mới. |
+| `PATCH /inventory/items/:id` | Nút **Cập nhật nguyên liệu** gửi `lockVersion` và các trường có thay đổi trong `name`, `minimum`, `storage`, `shelfLifeDays`. Nếu BE trả xung đột phiên bản, nút **Tải dữ liệu mới** đọc lại chi tiết để người dùng nhập lại trên phiên bản mới. |
 
-Quyền đọc các API Kho là `inventory.read`. Chỉ `ADMIN` được thấy và dùng hai thao tác ghi. Bố cục bảng, bộ lọc và biểu mẫu được giữ. Ô đơn vị chuẩn chọn từ danh mục BE. Các chỉ số và ô dữ liệu lô/tồn hiển thị `—` khi BE chưa có API. Quy đổi vẫn lưu trong trình duyệt. BE còn hỗ trợ đổi tên, bảo quản và hạn dùng qua cùng API PATCH. Màn hiện có thao tác sửa ngưỡng an toàn. [Router Kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/http/inventory.routes.ts#L29-L35) · [Schema Kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/http/inventory.schema.ts) · [Quyền trong service](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/application/inventory.service.ts#L15-L25)
+Quyền đọc các API Kho là `inventory.read`. Chỉ `ADMIN` được thấy và dùng hai thao tác ghi. Bố cục bảng, bộ lọc và biểu mẫu được giữ. Ô đơn vị chuẩn chọn từ danh mục BE. Các chỉ số và ô dữ liệu lô/tồn hiển thị `—` khi BE chưa có API. Quy đổi vẫn lưu trong trình duyệt. Bỏ trống hạn dùng khi sửa để gửi `null`. [Router Kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/http/inventory.routes.ts#L29-L35) · [Schema Kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/http/inventory.schema.ts) · [Quyền trong service](https://github.com/AnnieEvar/MilktyWay-BE/blob/bbc2be3b7fc56ee29ca5975dd5020092e4230dc1/src/modules/inventory/application/inventory.service.ts#L15-L25)
 
 ## Các API đã nối
 
@@ -303,11 +424,11 @@ POS dùng chung cơ chế tải dữ liệu có chống gọi lặp. Mỗi lư�
 | Bảng giá và duyệt công thức | Giá hiện dùng toàn chuỗi, theo size và tùy chọn chung/riêng theo món. Cần hợp đồng cho giá theo chi nhánh/kênh, quy tắc ưu tiên và thời gian hiệu lực. API thay toàn bộ dòng giá có giới hạn JSON 16 KiB dù schema nhận tối đa 2.000 dòng. Bảng lớn cần cập nhật theo dòng hoặc theo lô có kiểm soát phiên bản. BE kiểm tra chính sách tách người tạo và người duyệt, còn thiếu dữ liệu về các thao tác hợp lệ để FE biết trước khi người dùng bấm duyệt/áp dụng. |
 | POS, thanh toán và hóa đơn | BE đã có tạo, đọc, hủy đơn, hàng đợi pha chế và áp mã khuyến mãi và tra hội viên trong báo giá POS. Còn thiếu API đơn giữ, xác minh giao dịch qua cổng thanh toán, hoàn tiền sau khi đóng ca, trả đổi, hóa đơn, báo hết nguyên liệu như một nghiệp vụ riêng, giảm giá thủ công và VAT. Tổng kết ca hiện chưa cộng khoản thu của các đơn để đối soát. [Hợp đồng Order](https://github.com/AnnieEvar/MilktyWay-BE/blob/375838cfe96b602659dff6b5424ad2ad89a12405/doc/modules/order/03-api-contract.md#L353-L371) · [Hợp đồng tóm tắt ca](https://github.com/AnnieEvar/MilktyWay-BE/blob/375838cfe96b602659dff6b5424ad2ad89a12405/src/modules/branch/http/branch.openapi.ts#L126-L139) |
 | Ca bán và quầy | API hiện cho tạo quầy và ghi nhận tiền đếm đầu/cuối ca. Còn thiếu sửa thông tin và bật/tắt quầy, xử lý quầy có ca mở, gửi/rút yêu cầu chốt ca, xác nhận bằng phiên của bên thứ hai và lịch sử bàn giao. Kiểm kê theo lô và đối soát cần giao dịch thu/hoàn, số tiền kỳ vọng, nguyên nhân chênh lệch và duyệt sai lệch. |
-| Danh sách đơn hàng · Báo cáo và xuất dữ liệu | **Doanh thu tích lũy** và **Lợi nhuận ròng** hiển thị `—` ở vị trí cũ. BE chưa trả tổng doanh thu và chưa có giá vốn, chi phí để tính lợi nhuận ròng. Nút **Xuất dữ liệu** tạm khóa vì chưa có API xuất danh sách theo bộ lọc. |
+| Danh sách đơn hàng · Báo cáo và xuất dữ liệu | **Doanh thu tích lũy** và **Lợi nhuận ròng** trên danh sách đơn vẫn hiển thị `—`. Xem số liệu theo kỳ ở Báo cáo bán hàng và P&L. Nút **Xuất dữ liệu** tải CSV theo bộ lọc đã áp dụng. |
 | KDS · Bảng công thức | Đã có `kind` cho **Loại** với `RAW` (F0), `PREPARED` (F1), `PACKAGING` (bao bì). **Chuẩn M/ly** còn thiếu định lượng chuẩn size M độc lập với size và tùy chọn thực tế. |
 | Xem Bill · Hóa đơn cho đơn BE | **Xem Bill** mở lại mẫu hóa đơn cũ. `GET /orders/:idOrCode` cung cấp mã đơn, chi nhánh, khách, món, giá, ưu đãi, phí giao và thông tin khoản thu. BE chưa có API phát hành hoặc tra cứu hóa đơn theo đơn, nên mã hóa đơn, địa chỉ xuất hóa đơn, mã số thuế và VAT hiển thị `—`. Các nút **In Bill K80**, **In K57**, **In Phiếu Pha (KOT)** và **Gửi Cho Khách** tạm khóa trên bản xem của đơn BE. Còn thiếu dữ liệu hoặc luồng tương ứng cho in hóa đơn, KOT và gửi hóa đơn điện tử. Hóa đơn cục bộ vẫn mở theo đường dẫn cũ. |
 | Quản trị khách hàng | Cần API quản trị danh sách, hồ sơ, điểm, hạng thành viên và API tra cứu hội viên độc lập tại POS. Hiện POS tra hội viên qua `POST /orders/quote` khi giỏ có món. [Đối chiếu API Customer FE](./DOI_CHIEU_API_CUSTOMER_FE.md) |
-| Các phân hệ vận hành khác | Chưa có route cho nhập hàng, nhà cung cấp, điều chuyển và cấp phát, mẻ sản xuất, chi phí, dashboard hoặc các báo cáo doanh thu/tồn kho. |
+| Các phân hệ vận hành khác | Chưa có route cho nhập hàng, nhà cung cấp, điều chuyển và cấp phát, mẻ sản xuất hoặc báo cáo tồn kho. Dashboard, báo cáo doanh thu và chi phí đã dùng API. |
 
 API khóa menu hỗ trợ cả size và giá trị tùy chọn. Các điều khiển khóa hiện tại của FE dùng theo món. Danh mục lấy sản phẩm trước và tải khóa bán riêng. FE tải công thức đã duyệt khi tra nguyên liệu hoặc khi mở chi tiết món. Nếu công thức lỗi, bảng sản phẩm vẫn hiển thị. Số lượng có thể pha ở từng chi nhánh vẫn cần tồn thực tế.
 

@@ -417,9 +417,10 @@ const backendPagePermissions: Array<[RegExp, string]> = [
   [/^\/inventory(?:\/products(?:\/[^/]+)?|\/categories|\/price-lists)?$|^\/production\/recipes(?:\/operations)?$/, "catalog.read"],
   [/^\/sales\/pos$/, "orders.pos"],
   [/^\/sales\/preparation$/, "orders.kitchen"],
-  [/^\/sales$|^\/invoices(?:\/|$)/, "orders.read"],
+  [/^\/sales(?:\/returns)?$|^\/invoices(?:\/|$)/, "orders.read"],
   [/^\/inventory\/(?:ingredients|stock-adjustment|units)$|^\/stores(?:\/|$)/, "inventory.read"],
   [/^\/reports\/inventory-report$/, "reports.inventory"],
+  [/^\/expenses(?:\/expenses)?$/, "reports.read"],
   [/^\/dashboard$|^\/reports(?:\/|$)/, "reports.read"],
 ];
 

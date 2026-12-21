@@ -58,19 +58,17 @@ export default function GeneralSettingsPage() {
       toast.error("Không lưu được cấu hình vào trình duyệt.");
       return;
     }
-    toast.success("Đã lưu cấu hình doanh nghiệp MilktyWay thành công!", {
-      title: "Đã Cập Nhật",
-    });
+    toast.success("Đã lưu cấu hình trên trình duyệt này.");
   }
 
   function handleReset() {
-    setForm(DEFAULT_SETTINGS);
     try {
       localStorage.removeItem(STORAGE_GENERAL_SETTINGS);
+      setForm(DEFAULT_SETTINGS);
+      toast.info("Đã khôi phục mặc định trên trình duyệt này.");
     } catch {
-      // ignore
+      toast.error("Không thể xóa cấu hình trên trình duyệt.");
     }
-    toast.info("Đã khôi phục về giá trị mặc định", { title: "Hủy Bỏ" });
   }
 
   return (
@@ -81,7 +79,7 @@ export default function GeneralSettingsPage() {
           <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Thông Tin Doanh Nghiệp &amp; Cài Đặt Chung</h1>
           <p className="page-subtitle">
-            Cấu hình nhận diện thương hiệu, thông tin pháp lý và quy chuẩn in hóa đơn.
+            Cấu hình chỉ lưu trên trình duyệt này, chưa áp dụng cho hệ thống.
           </p>
         </div>
       </div>
@@ -102,24 +100,20 @@ export default function GeneralSettingsPage() {
                 Logo Thương Hiệu MilktyWay
               </div>
               <div className="text-xs text-[var(--muted)] mt-0.5">
-                Khổ PNG trong suốt, SVG hoặc JPG (Hiển thị trên đầu bill K80 &amp; Màn hình POS)
+                  Chưa hỗ trợ cập nhật logo.
               </div>
               <div className="flex gap-2.5 mt-2">
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() =>
-                    toast.info("Chọn tệp logo thương hiệu mới...", { title: "Tải Tệp" })
-                  }
+                    disabled
                 >
                   Đổi Logo
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm text-[var(--danger)]"
-                  onClick={() =>
-                    toast.info("Đã khôi phục logo mặc định", { title: "Khôi Phục" })
-                  }
+                    disabled
                 >
                   Mặc Định
                 </button>

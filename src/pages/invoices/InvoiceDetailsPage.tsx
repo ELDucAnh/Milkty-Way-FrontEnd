@@ -73,9 +73,6 @@ export default function InvoiceDetailsPage() {
         if (byInv) return byInv;
       }
     }
-    if (!effectiveId && !orderIdParam) {
-      return orders[0];
-    }
     return undefined;
   }, [effectiveId, orderIdParam, orders, invoices]);
 
@@ -93,8 +90,7 @@ export default function InvoiceDetailsPage() {
       if (byMatchedOrder) return byMatchedOrder;
       return undefined;
     }
-    if (orderIdParam || effectiveId) return undefined;
-    return invoices[0];
+    return undefined;
   }, [effectiveId, orderIdParam, invoices, matchedOrder]);
 
   if (loadError) {
@@ -133,19 +129,17 @@ export default function InvoiceDetailsPage() {
     );
   }
 
-  const invoiceId = fromBackend ? "—" : matchedInvoice
-    ? matchedInvoice.id
-    : (effectiveId || `HD-${matchedOrder?.branchId || "CN01"}-${(matchedOrder?.id || "000125").replace(/\D/g, "").padStart(6, "0")}`);
-  const orderId = backendOrder?.code || matchedInvoice?.orderId || matchedOrder?.id || orderIdParam || "DH-00125";
+  const invoiceId = matchedInvoice?.id || "—";
+  const orderId = backendOrder?.code || matchedInvoice?.orderId || matchedOrder?.id || orderIdParam || "—";
   const customerName = backendOrder ? backendOrder.customer?.name || backendOrder.recipient?.name || "Khách vãng lai"
-    : matchedInvoice?.customerName || matchedOrder?.customer || "Trần Văn An";
+    : matchedInvoice?.customerName || matchedOrder?.customer || "Khách vãng lai";
   const customerPhone = backendOrder ? backendOrder.customer?.phone || backendOrder.recipient?.phone || "—"
-    : matchedInvoice?.customerPhone || matchedOrder?.phone || "0908 123 456";
+    : matchedInvoice?.customerPhone || matchedOrder?.phone || "—";
   const branchName = backendOrder ? `${backendOrder.branch.code} · ${backendOrder.branch.name}`
-    : matchedInvoice?.branch || `${matchedOrder?.branchId || "CN01"} - Bến Nghé (Quận 1)`;
-  const branchAddress = fromBackend ? "—" : matchedInvoice?.branchAddress || "12 Nguyễn Huệ, Quận 1, TP.HCM";
+    : matchedInvoice?.branch || matchedOrder?.branchId || "—";
+  const branchAddress = fromBackend ? "—" : matchedInvoice?.branchAddress || "—";
   const invoiceStatus = backendOrder
-    ? (backendOrder.status === "CANCELLED" ? orderStatuses.CANCELLED : orderPaymentStatuses[backendOrder.paymentStatus])
+    ? (backendOrder.status === "CANCELLED" && backendOrder.paymentStatus !== "REFUNDED" ? orderStatuses.CANCELLED : orderPaymentStatuses[backendOrder.paymentStatus])
     : matchedInvoice?.status ||
     (
       matchedOrder?.payment === "refunded"
@@ -186,7 +180,6 @@ export default function InvoiceDetailsPage() {
   const paymentMethod = backendOrder ? orderPaymentMethods[backendOrder.paymentMethod]
     : matchedInvoice?.paymentMethod || (matchedOrder?.paymentMethod === "cash" ? "Tiền mặt" : "Chuyển khoản QR");
   const staffId = backendOrder?.createdById ?? matchedOrder?.createdByStaffId;
-  const noInvoice = fromBackend ? "Đơn hàng này chưa có hóa đơn" : undefined;
 
   const handlePrint = (format: "k80" | "k57") => {
     setPrintFormat(format);
@@ -215,7 +208,7 @@ export default function InvoiceDetailsPage() {
           </div>
         </div>
         <div className="flex gap-2.5 flex-wrap">
-          <Link to={fromBackend ? "/sales" : "/invoices"} className="btn btn-secondary">
+          <Link to={fromBackend ? "/sales" : "/invoices?history=1"} className="btn btn-secondary">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <polyline points="15 18 9 12 15 6" />
             </svg>
@@ -228,7 +221,7 @@ export default function InvoiceDetailsPage() {
                 }`}
               onClick={() => handlePrint("k80")}
               disabled={fromBackend}
-              title={noInvoice ?? "In khổ tiêu chuẩn K80 (80mm)"}
+            title={fromBackend ? billPreviewNotice : "In khổ tiêu chuẩn K80 (80mm)"}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="6 9 6 2 18 2 18 9" />
@@ -242,7 +235,7 @@ export default function InvoiceDetailsPage() {
               className="btn btn-secondary border-none border-l border-[var(--border)] rounded-none text-xs px-2.5 bg-[var(--background)] hover:bg-[var(--border)]"
               onClick={() => handlePrint("k57")}
               disabled={fromBackend}
-              title={noInvoice ?? "In khổ nhỏ K57 (57mm)"}
+            title={fromBackend ? billPreviewNotice : "In khổ nhỏ K57 (57mm)"}
             >
               In K57
             </button>
@@ -250,9 +243,7 @@ export default function InvoiceDetailsPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={fromBackend}
-            title={fromBackend ? "Chưa hỗ trợ in phiếu pha cho đơn này" : undefined}
-            onClick={() => toast.info(`Đang in phiếu pha chế (KOT) cho đơn ${orderId}...`, { title: "In Phiếu KOT" })}
+            disabled title="Chưa hỗ trợ in phiếu pha"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M9 11l3 3L22 4" />
@@ -263,9 +254,7 @@ export default function InvoiceDetailsPage() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={fromBackend}
-            title={noInvoice}
-            onClick={() => toast.success(`Đã gửi hóa đơn điện tử đến SĐT ${customerPhone}`, { title: "Gửi Thành Công" })}
+            disabled title="Chưa hỗ trợ gửi hóa đơn điện tử"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
@@ -315,13 +304,14 @@ export default function InvoiceDetailsPage() {
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            Trực tuyến — Đã đồng bộ máy chủ
+            {fromBackend ? "Đơn hàng trên hệ thống" : "Chứng từ cục bộ"}
           </span>
         </div>
       </div>
 
       {/* Hóa đơn có thể in */}
       <div className="card printable-card max-w-4xl mx-auto p-6 md:p-10 relative shadow-md">
+        {!fromBackend && <p className="mb-4 text-sm font-semibold">Bản lưu trên máy · Chỉ tham khảo</p>}
         {fromBackend && <p className="hidden print:block mb-4 text-sm font-semibold">{billPreviewNotice}</p>}
         {/* Dấu trạng thái thanh toán (watermark nằm dưới chữ, opacity thấp) */}
         <div className="absolute top-[30px] right-[40px] z-0 pointer-events-none select-none border-[3px] border-[var(--primary)] text-[var(--primary)] font-black text-xl px-[18px] py-1 rounded-lg rotate-[8deg] tracking-[2px] uppercase opacity-65 no-print">
@@ -361,7 +351,7 @@ export default function InvoiceDetailsPage() {
             <div className="text-[16px] font-bold text-[var(--text)]">{customerName}</div>
             <div className="text-[13px] text-[var(--muted)] mt-0.5">SĐT: {customerPhone}</div>
             {backendOrder?.customer?.tier && <div className="text-[13px] text-[var(--muted)]">Hạng thành viên: {backendOrder.customer.tier}</div>}
-            {!fromBackend && customerPhone && customerPhone !== "0900 000 000" && customerName !== "Khách Vãng Lai" && (
+          {!fromBackend && matchedInvoice?.tier && (
               <>
                 <div className="text-[13px] text-[var(--muted)]">
                   Hạng thành viên:{" "}
@@ -376,7 +366,7 @@ export default function InvoiceDetailsPage() {
                   </span>
                 </div>
                 <div className="text-[13px] text-[var(--muted)] mt-1">
-                  Điểm tích lũy đơn này: <span className="font-bold text-[var(--primary)]">+{Math.round(total / 10000)} điểm</span>
+                Điểm tích lũy đơn này: —
                 </div>
               </>
             )}

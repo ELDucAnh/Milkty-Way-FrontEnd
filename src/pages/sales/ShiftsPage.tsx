@@ -7,7 +7,9 @@ import {
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { allOperationRows, canOperate, inBranchScope, listShiftTerminals, operationPage, readOperation, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listShiftTerminals, readOperation, type Terminal } from "../shared/operations-api";
+import { listShifts, type ShiftRecord } from "./payment-api";
+import { useReconciliation } from "./ShiftPayments";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
@@ -31,17 +33,12 @@ export {
 } from "../shared/cash-shifts-store";
 export type { CashShift } from "../shared/cash-shifts-store";
 
-type ShiftRecord = {
-  id: string; terminalId: string; terminalCode: string; branchId: string; openedById: string;
-  openedAt: string; closedAt: string | null; openingCashVnd: number; closingCashVnd: number | null; note: string | null;
-};
-
 async function loadShiftSnapshot() {
   const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listScopedBranches())).filter(({ id }) => inBranchScope(id));
   const data = await Promise.all(branches.map(async ({ id, code }) => {
     const [terminals, shifts] = await Promise.all([
       listShiftTerminals(id),
-      allOperationRows<ShiftRecord>((page, size) => operationPage("/cash-shifts", page, { branchId: id }, size)),
+      listShifts(id),
     ]);
     const primary = branchTerminal(id, terminals) ?? terminals[0];
     return { code, terminals: primary ? [primary] : [], shifts };
@@ -93,6 +90,7 @@ export default function ShiftsPage() {
     const loadSummary = useCallback(() => selectedShift && canOperate("shifts.summary")
         ? readOperation<ShiftRecord>("/cash-shifts/" + selectedShift.id + "/summary") : Promise.resolve(null), [selectedShift?.id]);
     const summary = useInventoryQuery(loadSummary);
+    const reconciliation = useReconciliation(live ? selectedShift?.id : undefined);
 
     function refresh() {
         shiftSnapshot.reload();
@@ -111,8 +109,9 @@ export default function ShiftsPage() {
 
     const targetCounterBranch = scopedBranch() || selectedShift?.branchId || "CN01";
     const terminals: Terminal[] = shiftSnapshot.data?.terminals.get(targetCounterBranch) ?? [];
-    const cashFromSales: number | null = null;
-    const effectiveExpectedCash: number | null = null;
+    const totals = reconciliation.data;
+    const effectiveExpectedCash = totals?.expectedCashVnd ?? null;
+    const cashFromSales = totals ? totals.expectedCashVnd - totals.openingCashVnd : null;
     const columns: readonly DataTableColumn<CashShift>[] = [
         {
             id: "id",
@@ -216,7 +215,7 @@ export default function ShiftsPage() {
                             <div className="text-[11px] text-[var(--muted)] mt-0.5">{shifts.filter(s => s.status === "open").length} ca đang mở</div>
                         </div>
                         <div className="card p-4">
-                            <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Doanh thu tiền mặt ca chọn</div>
+                            <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Thu ròng tiền mặt ca chọn</div>
                             <div className="text-[22px] font-extrabold text-[var(--primary)] mt-1">
                                 {cashFromSales === null ? "Chưa có số liệu" : formatCurrency(cashFromSales)}
                             </div>
@@ -227,7 +226,7 @@ export default function ShiftsPage() {
                             <div className="text-[22px] font-extrabold text-[var(--info)] mt-1">
                                 {effectiveExpectedCash === null ? "Chưa có số liệu" : formatCurrency(effectiveExpectedCash)}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Đầu ca + thu tiền mặt</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Đầu ca + thu tiền mặt − hoàn tiền mặt</div>
                         </div>
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Quầy POS hoạt động</div>
@@ -352,7 +351,14 @@ export default function ShiftsPage() {
             {!shiftSnapshot.error && selectedShift && (
                 <CashShiftHandover
                     key={`${staff?.staffId ?? "guest"}:${selectedShift.id}:${revision}`}
-                    shift={summary.data?.id === selectedShift.id ? { ...selectedShift, openingCash: summary.data.openingCashVnd, countedCash: summary.data.closingCashVnd, handoverNote: summary.data.note ?? "" } : selectedShift}
+                    shift={{
+                        ...selectedShift, expectedCash: effectiveExpectedCash,
+                        ...(summary.data?.id === selectedShift.id && {
+                            openingCash: summary.data.openingCashVnd, countedCash: summary.data.closingCashVnd,
+                            handoverNote: summary.data.note ?? "",
+                        }),
+                    }}
+                    reconciliation={live && canOperate("payments.read") ? reconciliation : undefined}
                     onSaved={onSaved}
                 />
             )}

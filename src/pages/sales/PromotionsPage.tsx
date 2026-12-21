@@ -22,7 +22,7 @@ import { listCategories } from "../inventory/inventory-api";
 import { usePromotionData } from "./usePromotionData";
 import { canOperate } from "../shared/operations-api";
 import {
-    activatePromotion, channelText, conflictCodesFor, needsProductLookup, loadPromotionProducts, promotionDetail,
+    activatePromotion, channelText, conflictCodesFor, deletePromotionDraft, needsProductLookup, loadPromotionProducts, promotionDetail,
     promotionError, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
 } from "./promotions-api";
 
@@ -304,6 +304,8 @@ export default function PromotionsPage() {
     const [editing, setEditing] = useState<Promotion | null>(null);
     const [readOnly, setReadOnly] = useState(false);
     const [ending, setEnding] = useState("");
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const canDelete = isChainAdmin && !readOnly && editing?.status === "DRAFT";
     const [saving, setSaving] = useState(false);
     const busy = saving || campaigns.loading || locations.loading || !!dataError;
     const [form, setForm] = useState<PromotionForm>(createForm);
@@ -370,6 +372,7 @@ export default function PromotionsPage() {
             ]);
             setCategories(groups);
             setEditing(detail);
+            setConfirmDelete(false);
             setReadOnly(view || detail?.status === "ENDED");
             setForm(detail ? formFor(detail) : createForm());
             setIsCreateOpen(true);
@@ -412,7 +415,7 @@ export default function PromotionsPage() {
 
     async function saveDraft(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (readOnly || !isChainAdmin || busy) return;
+        if (readOnly || !isChainAdmin || busy || confirmDelete) return;
         setSaving(true);
         try {
             const saved = await savePromotion(fieldsFor(form, editing), editing);
@@ -440,6 +443,23 @@ export default function PromotionsPage() {
             }
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function removeDraft() {
+        if (!editing || !canDelete || !confirmDelete || busy) return;
+        setSaving(true);
+        try {
+            await deletePromotionDraft(editing);
+            try { localStorage.removeItem(noteKey(editing)); } catch { /* Notes are local only. */ }
+            toast.success(`Đã xóa bản nháp ${editing.code}.`);
+        } catch (error) {
+            toast.error(promotionError(error));
+        } finally {
+            setSaving(false);
+            setConfirmDelete(false);
+            setIsCreateOpen(false);
+            reload();
         }
     }
 
@@ -950,7 +970,16 @@ export default function PromotionsPage() {
                 onClose={() => { if (!saving) setIsCreateOpen(false); }}
                 title={readOnly ? "Chi tiết chương trình khuyến mãi" : editing ? "Sửa chương trình khuyến mãi" : "Tạo chương trình khuyến mãi mới"}
                 size="2xl"
-                footer={readOnly ? undefined :
+                footer={readOnly ? undefined : confirmDelete && canDelete ?
+                    <div className="flex items-center justify-between w-full flex-wrap gap-2">
+                        <span role="alert">Xóa vĩnh viễn bản nháp <strong>{editing.code}</strong>?</span>
+                        <div className="flex items-center gap-2">
+                            <button type="button" className="btn btn-secondary" disabled={saving}
+                                onClick={() => setConfirmDelete(false)}>Quay lại</button>
+                            <button type="button" className="btn btn-danger" disabled={busy}
+                                onClick={() => void removeDraft()}>{saving ? "Đang xóa…" : "Xác nhận xóa"}</button>
+                        </div>
+                    </div> :
                     <div className="flex items-center justify-between w-full flex-wrap gap-2">
                         <button
                             type="button"
@@ -960,6 +989,8 @@ export default function PromotionsPage() {
                         >
                             Nhập lại dữ liệu
                         </button>
+                        {canDelete && <button type="button" className="btn btn-ghost h-10 text-xs text-[var(--danger)]"
+                            disabled={busy} onClick={() => setConfirmDelete(true)}>Xóa nháp</button>}
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
@@ -982,7 +1013,7 @@ export default function PromotionsPage() {
                 }
             >
                 <form id="promotion-create-form" onSubmit={saveDraft} className="promotion-form">
-                    <fieldset className="space-y-4 min-w-0" disabled={readOnly || saving}>
+                    <fieldset className="space-y-4 min-w-0" disabled={readOnly || saving || confirmDelete}>
                     {/* Phần 1: Thông tin & Thời gian */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="form-panel">

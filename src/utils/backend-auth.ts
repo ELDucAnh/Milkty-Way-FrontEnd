@@ -3,7 +3,7 @@ import { branchTerminal } from "./branch-terminal";
 import type { Branch } from "../pages/inventory/inventory-api";
 import type { Terminal } from "../pages/shared/operations-api";
 
-const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "http://localhost:3000/api/v1").replace(/\/+$/, "");
+export const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "http://localhost:3000/api/v1").replace(/\/+$/, "");
 const roles = {
   ADMIN: "owner",
   BRANCH_MANAGER: "manager",
@@ -45,9 +45,9 @@ export class ApiError extends Error {
   }
 }
 
-type ApiResult<T> = { data: T; meta?: { page: number; pageSize: number; total: number } };
+type ApiResult<T, M = { page: number; pageSize: number; total: number }> = { data: T; meta?: M };
 
-async function requestResult<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
+async function requestResponse(path: string, options: RequestInit, timeout = 10_000) {
   const headers = new Headers(options.headers);
   headers.set("X-Requested-With", "MilktyWay");
   if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -55,13 +55,21 @@ async function requestResult<T>(path: string, options: RequestInit = {}): Promis
     ...options,
     headers,
     credentials: "include",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status, body?.error?.code, body?.error?.message, body?.error?.details);
   }
+  return response;
+}
+
+async function jsonResult<T, M = { page: number; pageSize: number; total: number }>(response: Response): Promise<ApiResult<T, M>> {
   return response.status === 204 ? { data: undefined as T } : await response.json();
+}
+
+async function requestResult<T>(path: string, options: RequestInit = {}) {
+  return jsonResult<T>(await requestResponse(path, options));
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -99,14 +107,14 @@ export const getScopeTerminals = (branchId: string) =>
 export const getBackendTerminalId = () => activeTerminalId;
 export const getSessionStatus = () => status;
 
-export async function staffRequest<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
+export async function staffResponse(path: string, options: RequestInit = {}, timeout?: number) {
   const userId = staff?.id;
   const token = credentials?.accessToken;
   if (!userId || !token) throw new ApiError(401);
   const send = (accessToken: string) => {
     const headers = new Headers(options.headers);
     headers.set("Authorization", `Bearer ${accessToken}`);
-    return requestResult<T>(path, { ...options, headers });
+    return requestResponse(path, { ...options, headers }, timeout);
   };
   try {
     return await send(token);
@@ -116,6 +124,10 @@ export async function staffRequest<T>(path: string, options: RequestInit = {}): 
     if (userId !== staff?.id || !credentials) throw error;
     return send(credentials.accessToken);
   }
+}
+
+export async function staffRequest<T, M = { page: number; pageSize: number; total: number }>(path: string, options: RequestInit = {}) {
+  return jsonResult<T, M>(await staffResponse(path, options));
 }
 
 function notifyOtherTabs() {

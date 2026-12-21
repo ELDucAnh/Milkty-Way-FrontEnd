@@ -56,6 +56,8 @@ export type OrderSummary = OrderHeader & {
 };
 
 export type OrderDetail = OrderHeader & {
+    paymentDueAt: string | null;
+    terminalId: string | null;
     paymentMethod: OrderPaymentMethod;
     customer: { name: string | null; phone: string | null; tier: string | null } | null;
     recipient: { name: string | null; phone: string | null; address: string | null } | null;
@@ -100,6 +102,15 @@ const ordersPath = "/orders";
 const cancelRequestsPath = "/order-cancel-requests";
 export const listOrders = (page: number, filters: Record<string, string>, pageSize: number) =>
     operationPage<OrderSummary>(ordersPath, page, filters, pageSize);
+
+// The order list has no monetary aggregates. Use its filtered totals, never a sum of one page.
+export const paymentCountStatuses = ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"] as const;
+export async function countOrdersByPayment(filters: Record<string, string>) {
+    if (filters.paymentStatus) return null;
+    return Promise.all(paymentCountStatuses.map(async paymentStatus =>
+        (await listOrders(1, { ...filters, paymentStatus }, 1)).meta?.total));
+}
+
 export const getOrder = (idOrCode: string) => readOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(idOrCode)}`);
 export function orderDiscountVnd(order: { memberDiscountVnd: number; promotionDiscountVnd?: number }) {
     // BE has already removed the member share when a promotion excludes it.

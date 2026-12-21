@@ -1,33 +1,17 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import {
-    can,
-    canAtBranch,
-    currentStaff,
-    isCashier,
-    scopedBranch,
-} from "../../utils/auth";
+import { isCashier, scopedBranch } from "../../utils/auth";
+import { Link, useSearchParams } from "react-router-dom";
+import OrderLookup from "./OrderLookup";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import Modal from "../../components/common/Modal";
-import { useToast } from "../../components/common/useToast";
 import { formatCurrency } from "../../utils/format";
 import {
     loadOrders,
     loadReturns,
 } from "../shared/sales-orders-store";
 import type { ReturnRequest } from "../shared/sales-orders-store";
-import { loadCashShifts } from "../shared/cash-shifts-store";
-import type { CashShift } from "../shared/cash-shifts-store";
-import {
-    RETURNS_CHANGED,
-    isComplaintResolution,
-    reviewReturnRequest,
-} from "../shared/sales-returns-store";
-import type { ReturnScope } from "../shared/sales-returns-store";
-import SalesReturnForm, {
-    ReturnCostBox,
-    ReturnOrderSearch,
-} from "./SalesReturnForm";
+import { RETURNS_CHANGED } from "../shared/sales-returns-store";
+import { ReturnCostBox } from "./SalesReturnForm";
 
 type RequestStatus = ReturnRequest["status"];
 const statusLabels: Record<RequestStatus, string> = {
@@ -51,35 +35,23 @@ function displayTime(value: string) {
 }
 
 export default function SalesReturnsPage() {
-    const toast = useToast();
-    const [open, setOpen] = useState(false);
+    const [params] = useSearchParams();
+    return params.get("history") === "1" ? <ReturnHistory /> : <OrderLookup returns />;
+}
+
+function ReturnHistory() {
     const [query, setQuery] = useState("");
     const [status, setStatus] = useState("");
     const [requests, setRequests] = useState<ReturnRequest[]>([]);
     const [orders, setOrders] = useState<ReturnType<typeof loadOrders>>([]);
-    const [shifts, setShifts] = useState<CashShift[]>([]);
     const [loadError, setLoadError] = useState("");
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [reviewNote, setReviewNote] = useState("");
-    const [cashShiftId, setCashShiftId] = useState("");
-    const [confirmAdditionalPayment, setConfirmAdditionalPayment] = useState(false);
-    const [reviewBusy, setReviewBusy] = useState(false);
-    const [initialOrderId, setInitialOrderId] = useState("");
-    const [initialScope, setInitialScope] = useState<ReturnScope>("single-item");
-    const [formVersion, setFormVersion] = useState(0);
-
-    const actorStaffId = currentStaff()?.staffId ?? "";
-    const canCreate = currentStaff()?.loginRole === "cashier";
-    const canReview = currentStaff()?.loginRole === "manager" && can("payment.refundReview");
-
     function refresh() {
         try {
             const nextRequests = loadReturns();
             const nextOrders = loadOrders();
-            const nextShifts = loadCashShifts();
             setRequests(nextRequests);
             setOrders(nextOrders);
-            setShifts(nextShifts);
             setLoadError("");
         } catch (error) {
             setLoadError(error instanceof Error ? error.message : "Không đọc được dữ liệu.");
@@ -114,12 +86,6 @@ export default function SalesReturnsPage() {
 
     const selected = branchRequests.find(request => request.id === selectedId);
     const selectedOrder = orders.find(order => order.id === selected?.orderId);
-    const availableCashShifts = shifts.filter(shift =>
-        shift.status === "open" &&
-        shift.branchId === selectedOrder?.branchId,
-    );
-
-    // Giữ tên reviewState để không phải sửa toàn bộ JSX thống kê hiện có.
     const reviewState = {
         requests: branchRequests,
         history: branchRequests
@@ -129,58 +95,15 @@ export default function SalesReturnsPage() {
             })),
     };
 
-    function openCreate(orderId = "", scope: ReturnScope = "single-item") {
-        refresh();
-        setInitialOrderId(orderId);
-        setInitialScope(scope);
-        setFormVersion(value => value + 1);
-        setOpen(true);
-    }
-
-    async function reviewRequest(decision: "Approved" | "Rejected") {
-        if (!selected || !selectedOrder || reviewBusy || loadError) return;
-
-        setReviewBusy(true);
-        try {
-            const result = await reviewReturnRequest({
-                actorStaffId,
-                requestId: selected.id,
-                decision,
-                note: reviewNote,
-                cashShiftId,
-                confirmAdditionalPayment,
-            });
-
-            refresh();
-            setSelectedId(null);
-            setReviewNote("");
-            toast.success(
-                `Đã ${decision === "Approved" ? "duyệt" : "từ chối"} ${result.id}.`,
-            );
-        } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Không xử lý được phiếu.");
-            refresh();
-        } finally {
-            setReviewBusy(false);
-        }
-    }
-
     return (
         <>
             <div className="page-header">
                 <div>
                     <ManagementBreadcrumb groupTo="/sales" />
                     <h1 className="page-title">Khiếu nại và hoàn tiền</h1>
-                    <p className="page-subtitle">Theo dõi đổi món, hủy trước pha, bù mã ưu đãi và hoàn tiền toàn chuỗi.</p>
+                    <p className="page-subtitle">Phiếu cũ trên máy này · Chỉ xem, không dùng để hoàn tiền.</p>
                 </div>
-                {canCreate && (
-                    <div className="flex gap-2.5 flex-wrap">
-                        <button className="btn btn-primary" type="button" onClick={() => openCreate()}>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                            Tạo yêu cầu xử lý
-                        </button>
-                    </div>
-                )}
+                <Link className="btn btn-secondary" to="/sales/returns">Tra cứu đơn hàng</Link>
             </div>
 
             {loadError && (
@@ -189,16 +112,10 @@ export default function SalesReturnsPage() {
                 </div>
             )}
 
-            {canCreate && <section className="card mb-6">
-                <ReturnOrderSearch
-                    onSelect={(order, scope) => openCreate(order.id, scope)}
-                />
-            </section>}
             {!isCashier() && (<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                 <div className="card p-4">
                     <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Tổng yêu cầu</div>
                     <div className="text-[26px] font-extrabold text-[var(--text)] mt-1">{reviewState.requests.length}</div>
-                    <div className="text-[11px] text-[var(--muted)] mt-0.5">Tỷ lệ khiếu nại ~0.8%</div>
                 </div>
                 <div className="card p-4">
                     <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Số tiền đã hoàn</div>
@@ -219,7 +136,6 @@ export default function SalesReturnsPage() {
                     <div className="text-[26px] font-extrabold text-amber-500 mt-1">
                         {reviewState.requests.filter(request => request.status === "Pending").length}
                     </div>
-                    <div className="text-[11px] text-[var(--muted)] mt-0.5">Cần quản lý xác nhận</div>
                 </div>
             </div>)}
 
@@ -293,20 +209,9 @@ export default function SalesReturnsPage() {
                                             </span>
                                         </td>
                                         <td>
-                                            {canReview && canAtBranch(
-                                                "payment.refundReview",
-                                                orders.find(order => order.id === r.orderId)?.branchId ?? "",
-                                            ) ? <button
-                                                className="btn btn-secondary btn-sm"
-                                                onClick={() => {
-                                                    setSelectedId(r.id);
-                                                    setCashShiftId("");
-                                                    setConfirmAdditionalPayment(false);
-                                                    setReviewNote("");
-                                                }}
-                                            >
-                                                Xem xét
-                                            </button> : "-"}
+                                    <button className="btn btn-secondary btn-sm" onClick={() => setSelectedId(r.id)}>
+                                        Chi tiết
+                                    </button>
                                         </td>
                                     </tr>
                                 ))
@@ -316,9 +221,8 @@ export default function SalesReturnsPage() {
                 </div>
             </section>
 
-            {/* Modal Xem xét & Duyệt */}
             <Modal
-                open={canReview && !!selected}
+                open={!!selected}
                 onClose={() => setSelectedId(null)}
                 title={`Chi Tiết Yêu Cầu ${selected?.id || ""}`}
                 size="lg"
@@ -397,61 +301,6 @@ export default function SalesReturnsPage() {
                             <ReturnCostBox preview={selected.preview} />
                         )}
 
-                        {!selected.details && !isComplaintResolution(selected.resolution) && selected.status === "Pending" && (
-                            <div role="alert" className="text-sm text-amber-700">
-                                Phiếu cũ thiếu dòng món và số lượng.
-                                Không được duyệt theo số tiền đã nhập tay.
-                                Hãy từ chối và lập phiếu mới theo dòng.
-                            </div>
-                        )}
-
-                        {selected.status === "Pending" &&
-                            selected.preview &&
-                            selectedOrder?.paymentMethod === "cash" &&
-                            (
-                                selected.preview.autoRefundAmount > 0 ||
-                                selected.preview.additionalPaymentAmount > 0
-                            ) && (
-                                <label className="block">
-                                    <span className="form-label">
-                                        Ca tiền mặt thực chi / thu thêm tại chi nhánh
-                                    </span>
-                                    <select
-                                        className="form-input form-select"
-                                        value={cashShiftId}
-                                        onChange={event => setCashShiftId(event.target.value)}
-                                    >
-                                        <option value="">— Chọn ca đang mở —</option>
-                                        {availableCashShifts.map(shift => (
-                                            <option key={shift.id} value={shift.id}>
-                                                {shift.id} · {shift.counterName} · {shift.staffName}
-                                            </option>
-                                        ))}
-                                    </select>
-
-                                    {availableCashShifts.length === 0 && (
-                                        <span className="text-sm text-amber-700">
-                                            Chưa có ca đang mở để ghi phát sinh tiền mặt.
-                                        </span>
-                                    )}
-                                </label>
-                            )}
-
-                        {selected.status === "Pending" &&
-                            (selected.preview?.additionalPaymentAmount ?? 0) > 0 && (
-                                <label className="flex items-start gap-2 text-sm">
-                                    <input
-                                        type="checkbox"
-                                        checked={confirmAdditionalPayment}
-                                        onChange={event =>
-                                            setConfirmAdditionalPayment(event.target.checked)
-                                        }
-                                    />
-                                    Đã thu đủ khoản khách bù thêm theo phương thức thanh toán
-                                    của đơn gốc.
-                                </label>
-                            )}
-
                         {selected.reviewedAt && (
                             <div className="text-sm text-[var(--muted)] space-y-1">
                                 <p>
@@ -472,61 +321,10 @@ export default function SalesReturnsPage() {
                                 )}
                             </div>
                         )}
-                        {selected.status === "Pending" ? (
-                            <div>
-                                <label className="form-label" htmlFor="review-note">Ghi chú phê duyệt / Lý do từ chối</label>
-                                <textarea
-                                    id="review-note"
-                                    className="form-input form-textarea"
-                                    placeholder="Nhập ghi chú giải trình trước khi duyệt hoặc từ chối..."
-                                    rows={3}
-                                    value={reviewNote}
-                                    onChange={e => setReviewNote(e.target.value)}
-                                />
-                                <div className="flex justify-end gap-2.5 mt-4">
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary !text-red-600"
-                                        disabled={reviewBusy || !!loadError}
-                                        onClick={() => reviewRequest("Rejected")}
-                                    >
-                                        Từ Chối Yêu Cầu
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="btn btn-primary"
-                                        disabled={reviewBusy || !!loadError || (!isComplaintResolution(selected.resolution) && (!selected.details || !selected.preview))}
-                                        onClick={() => reviewRequest("Approved")}
-                                    >
-                                        {reviewBusy ? "Đang xử lý..." : "Phê duyệt & Ghi nhận"}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="p-3 bg-emerald-50 text-emerald-800 rounded-lg text-sm text-center font-medium">
-                                Yêu cầu này đã được xử lý ({statusLabels[selected.status]}).
-                            </div>
-                        )}
                     </div>
                 )}
             </Modal>
 
-            <Modal
-                open={open && canCreate}
-                onClose={() => setOpen(false)}
-                title="Tạo phiếu đổi trả / hoàn tiền"
-                size="xl"
-            >
-                <SalesReturnForm
-                    key={formVersion}
-                    initialOrderId={initialOrderId}
-                    initialScope={initialScope}
-                    onCreated={() => {
-                        refresh();
-                        setOpen(false);
-                    }}
-                />
-            </Modal>
 
         </>
     );

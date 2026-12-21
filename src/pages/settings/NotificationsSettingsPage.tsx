@@ -1,16 +1,6 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useToast } from "../../components/common/useToast";
 
 export default function NotificationsSettingsPage() {
-  const toast = useToast();
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    toast.success("Đã lưu cấu hình thông báo và cảnh báo sự cố!", {
-      title: "Đã Lưu",
-    });
-  }
-
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -19,12 +9,12 @@ export default function NotificationsSettingsPage() {
           <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Cấu Hình Cảnh Báo Tự Động &amp; Kịch Bản Sự Cố</h1>
           <p className="page-subtitle">
-            Cấu hình kênh cảnh báo tự động cho sự cố kết nối, tồn kho và điểm hòa vốn.
+            Bản xem thử. Các thay đổi chưa thể lưu và không áp dụng cho hệ thống.
           </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="max-w-4xl space-y-6">
+      <form onSubmit={event => event.preventDefault()} className="max-w-4xl space-y-6">
         {/* Cảnh báo FEFO & Kho Hàng */}
         <div className="card">
           <div className="card-header mb-4 pb-3 border-b border-[var(--border)]">
@@ -127,11 +117,10 @@ export default function NotificationsSettingsPage() {
           <button
             type="reset"
             className="btn btn-secondary"
-            onClick={() => toast.info("Đã khôi phục về giá trị mặc định", { title: "Hủy Bỏ" })}
           >
             Hủy Bỏ
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" disabled title="Chưa hỗ trợ lưu cấu hình" className="btn btn-primary">
             Lưu Cấu Hình Cảnh Báo
           </button>
         </div>

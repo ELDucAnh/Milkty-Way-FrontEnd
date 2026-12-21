@@ -1,111 +1,49 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
-import { useToast } from "../../components/common/useToast";
-import { scopedBranch } from "../../utils/auth";
-import { getSalesBranches } from "../../data/sales/branches";
-
-interface BestSeller {
-  name: string;
-  category: string;
-  categoryTone: "success" | "warning" | "info";
-  quantity: number;
-  revenue: number;
-  trend: string;
-}
-
-const mockBestSellers: BestSeller[] = [
-  {
-    name: "Trà Sữa Trân Châu Hoàng Kim (Size L)",
-    category: "Trà Sữa",
-    categoryTone: "success",
-    quantity: 9450,
-    revenue: 425250000,
-    trend: "+12%",
-  },
-  {
-    name: "Trà Oolong Nướng Kem Phô Mai (Size M)",
-    category: "Trà Sữa",
-    categoryTone: "success",
-    quantity: 7820,
-    revenue: 391000000,
-    trend: "+18%",
-  },
-  {
-    name: "Trà Đào Cam Sả Tươi (Size L)",
-    category: "Trái Cây",
-    categoryTone: "warning",
-    quantity: 6150,
-    revenue: 276750000,
-    trend: "+8%",
-  },
-  {
-    name: "Sữa Tươi Trân Châu Đường Đen (Size M)",
-    category: "Sữa Tươi",
-    categoryTone: "info",
-    quantity: 5400,
-    revenue: 243000000,
-    trend: "+5%",
-  },
-  {
-    name: "Lục Trà Nhài Mãng Cầu Đắk Lắk (Size L)",
-    category: "Trái Cây",
-    categoryTone: "warning",
-    quantity: 4320,
-    revenue: 216000000,
-    trend: "+25%",
-  },
-];
-
-const BRANCH_WEIGHTS: Record<string, number> = {
-  "": 1,
-  CN01: 0.16,
-  CN02: 0.1,
-  CN03: 0.08,
-  CN04: 0.09,
-  CN05: 0.13,
-  CN06: 0.1,
-  CN07: 0.07,
-  CN08: 0.08,
-  CN09: 0.07,
-  CN10: 0.05,
-  CN11: 0.04,
-  CN12: 0.03,
-};
-
-const TIME_WEIGHTS: Record<string, number> = {
-  month: 1,
-  week: 0.25,
-  day: 0.035,
-};
+import { getBackendBranchId } from "../../utils/backend-auth";
+import { formatCurrency, formatNumber } from "../shared/formatters";
+import { useInventoryQuery } from "../inventory/inventory-ui";
+import { percentLabel } from "../sales/useDashboardReports";
+import { salesPeriod, vietnamToday, type ProductReport, type SalesReport } from "./report-api";
+import { reportBranches, ReportStatus, useCsvExport, useReport } from "./report-ui";
 
 export default function SalesReportPage() {
-  const toast = useToast();
-  const branchScope = scopedBranch();
+  const branchScope = getBackendBranchId();
   const [selectedBranch, setSelectedBranch] = useState(branchScope ?? "");
   const [timeFilter, setTimeFilter] = useState("month");
-  const branchList = useMemo(() => {
-    try { return getSalesBranches(); } catch { return []; }
-  }, []);
-
-  const scaleFactor = (BRANCH_WEIGHTS[selectedBranch] ?? 0.08) * (TIME_WEIGHTS[timeFilter] ?? 1);
-
-  const displayedBestSellers = useMemo(() => {
-    return mockBestSellers.map((item) => ({
-      ...item,
-      quantity: Math.max(1, Math.round(item.quantity * scaleFactor)),
-      revenue: Math.round((item.revenue * scaleFactor) / 1000) * 1000,
-    }));
-  }, [scaleFactor]);
-
-  const totalRevenue = Math.round((1842600000 * scaleFactor) / 1000) * 1000;
-  const totalCups = Math.max(1, Math.round(42850 * scaleFactor));
-  const avgDailyCups = Math.max(
-    1,
-    Math.round(totalCups / (timeFilter === "month" ? 30 : timeFilter === "week" ? 7 : 1))
-  );
-  const totalDiscount = Math.round((54200000 * scaleFactor) / 1000) * 1000;
+  const branches = useInventoryQuery(reportBranches);
+  const branchList = branches.data ?? [];
+  const branchName = branchList.find(row => row.id === selectedBranch)?.code;
+  const today = vietnamToday();
+  const monthLabel = `Tháng ${today.slice(5, 7)}/${today.slice(0, 4)}`;
+  const filters = { ...salesPeriod(timeFilter, today), branchId: selectedBranch };
+  const groupBy = timeFilter === "month" ? "week" : timeFilter === "week" ? "day" : "hour";
+  const trend = useReport<SalesReport>("sales", { ...filters, groupBy });
+  const channels = useReport<SalesReport>("sales", { ...filters, groupBy: "channel" });
+  const hours = useReport<SalesReport>("sales", { ...filters, groupBy: "hour" }, groupBy !== "hour");
+  const products = useReport<ProductReport>("products", { ...filters, groupBy: "variant", sort: "-quantity", limit: 5 });
+  const { exportCsv, exporting } = useCsvExport();
+  const totals = trend.data?.totals;
+  const change = trend.data?.changePercent.netSalesVnd;
+  const share = (key: string) => {
+    const value = channels.data?.rows.find(row => row.key === key)?.sharePercent;
+    return value == null ? "—" : formatNumber(value) + "%";
+  };
+  const daily = (groupBy === "hour" ? trend : hours).data;
+  // Six non-overlapping four-hour windows include the entire Vietnam business day.
+  const windows = daily ? Array.from({ length: 6 }, (_, i) => {
+    const rows = daily.rows.filter(row => Math.floor(Number(row.key) / 4) === i);
+    return { time: `${4 * i}h–${4 * i + 4}h`, cups: rows.reduce((sum, row) => sum + row.drinkCount, 0) };
+  }) : [];
+  const peak = Math.max(0, ...windows.map(row => row.cups));
+  const bars = (trend.data?.rows ?? []).map(row => ({
+    label: groupBy === "hour" ? row.key + "h" : row.label,
+    revenue: row.netSalesVnd, profit: row.grossProfitVnd,
+  }));
+  const maxVal = Math.max(1, ...bars.flatMap(row => [row.revenue, Math.abs(row.profit)]));
+  const million = (value: number) => formatNumber(value / 1_000_000, 3);
 
   return (
     <div className="space-y-6">
@@ -121,13 +59,13 @@ export default function SalesReportPage() {
         <div className="flex gap-2.5 flex-wrap items-center">
           <select
             className="form-input form-select text-xs w-auto"
-            disabled={!!branchScope}
+            aria-label="Chi nhánh báo cáo" disabled={!!branchScope || branches.loading}
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
           >
-            <option value="">Toàn chuỗi (12 Chi Nhánh)</option>
+            {!branchScope && <option value="">Toàn chuỗi ({branchList.length} Chi Nhánh)</option>}
             {branchList.map((b) => (
-              <option key={b.code} value={b.code}>
+              <option key={b.id} value={b.id}>
                 {b.code} — {b.name}
               </option>
             ))}
@@ -151,36 +89,33 @@ export default function SalesReportPage() {
             className={`btn btn-sm ${timeFilter === "month" ? "btn-primary" : "btn-secondary"}`}
             onClick={() => setTimeFilter("month")}
           >
-            Tháng 10/2026
+            {monthLabel}
           </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() =>
-              toast.info("Đang khởi tạo tệp báo cáo PDF chuyên sâu...", {
-                title: "Xuất PDF",
-              })
-            }
+            disabled={exporting || !trend.data}
+            onClick={() => exportCsv("sales", { ...filters, groupBy })}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            Xuất PDF
+            Xuất CSV
           </button>
         </div>
       </div>
 
-      {/* KPI Summary Cards */}
+      <ReportStatus queries={[branches, trend, channels, products, ...(groupBy === "hour" ? [] : [hours])]} />
       <section aria-label="Thống kê doanh thu">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           <StatCard
             label="Tổng Doanh Thu Bán Hàng"
-            value={`${totalRevenue.toLocaleString("vi-VN")} đ`}
-            subLabel="+14.8% so với kỳ trước"
+            value={totals ? formatCurrency(totals.netSalesVnd) : "—"}
+            subLabel={change == null ? "Chưa có kỳ so sánh" : percentLabel(change) + " so với kỳ trước"}
             tone="primary"
-            trend="up"
+            trend={!change ? undefined : change > 0 ? "up" : "down"}
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="12" y1="1" x2="12" y2="23" />
@@ -190,9 +125,9 @@ export default function SalesReportPage() {
           />
           <StatCard
             label="Tổng Số Ly Phục Vụ"
-            value={`${totalCups.toLocaleString("vi-VN")} ly`}
+            value={totals ? formatNumber(totals.drinkCount) + " ly" : "—"}
             valueClassName="text-[var(--primary)]"
-            subLabel={`Trung bình ${avgDailyCups.toLocaleString("vi-VN")} ly/ngày`}
+            subLabel={totals && `Trung bình ${formatNumber(totals.drinksPerDay)} ly/ngày`}
             tone="info"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -206,8 +141,8 @@ export default function SalesReportPage() {
           />
           <StatCard
             label="Giá Trị Đơn Trung Bình (AOV)"
-            value="72.500 đ"
-            subLabel="~1.7 ly + topping / đơn"
+            value={totals ? formatCurrency(totals.averageOrderVnd) : "—"}
+            subLabel={totals && formatNumber(totals.drinksPerOrder) + " ly / đơn"}
             tone="purple"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -219,9 +154,9 @@ export default function SalesReportPage() {
           />
           <StatCard
             label="Ưu Đãi Hội Viên &amp; Voucher"
-            value={`${totalDiscount.toLocaleString("vi-VN")} đ`}
+            value={totals ? formatCurrency(totals.discountVnd) : "—"}
             valueClassName="text-[var(--warning)]"
-            subLabel="Tỷ lệ chiết khấu 2.9%"
+            subLabel={totals && `Tỷ lệ chiết khấu ${formatNumber(totals.discountRatePercent)}%`}
             tone="warning"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -238,38 +173,34 @@ export default function SalesReportPage() {
         <div className="card lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-[15px] font-bold text-[var(--text)] mb-0">
-              Biểu Đồ Doanh Thu &amp; Lợi Nhuận Gộp ({timeFilter === "day" ? "Hôm Nay" : timeFilter === "week" ? "Tuần Này" : "Tháng 10/2026"})
+              Biểu Đồ Doanh Thu &amp; Lợi Nhuận Gộp ({timeFilter === "day" ? "Hôm Nay" : timeFilter === "week" ? "Tuần Này" : monthLabel})
             </h3>
-            <span className="badge badge-info">{selectedBranch || "12 Chi Nhánh"}</span>
+            <span className="badge badge-info">{branchName ?? (selectedBranch ? "—" : `${branchList.length} Chi Nhánh`)}</span>
           </div>
           {/* Visual SVG Trend Graph */}
-          <div className="h-[250px] flex flex-col justify-end">
-            <div className="flex items-end justify-between h-[200px] gap-6 px-4 pt-4 border-b border-[var(--border)]">
-              {[
-                { label: "Tuần 1 (01-07)", revenue: +(412 * scaleFactor).toFixed(1), profit: +(238 * scaleFactor).toFixed(1) },
-                { label: "Tuần 2 (08-14)", revenue: +(458 * scaleFactor).toFixed(1), profit: +(265 * scaleFactor).toFixed(1) },
-                { label: "Tuần 3 (15-21)", revenue: +(479 * scaleFactor).toFixed(1), profit: +(278 * scaleFactor).toFixed(1) },
-                { label: "Tuần 4 (22-28)", revenue: +(493.6 * scaleFactor).toFixed(1), profit: +(286 * scaleFactor).toFixed(1) },
-              ].map((item) => {
-                const maxVal = 520 * scaleFactor;
+          <div className="h-[250px] flex flex-col justify-end overflow-x-auto">
+            <div className="flex items-end justify-between h-[200px] gap-6 px-4 pt-4 border-b border-[var(--border)]"
+              style={{ minWidth: bars.length * 105 }}>
+              {bars.map((item) => {
                 return (
                   <div key={item.label} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
                     <div className="flex items-end gap-2 w-full justify-center h-full">
                       {/* Revenue Bar */}
                       <div
                         className="w-10 rounded-t-lg bg-[#22B573] hover:opacity-90 transition-all flex flex-col justify-between py-1 items-center text-[10px] text-white font-bold"
-                        style={{ height: `${(item.revenue / maxVal) * 100}%` }}
-                        title={`Doanh thu: ${item.revenue} Tr. VNĐ`}
+                        style={{ height: `${(item.revenue / maxVal) * 100}%`, padding: 0 }}
+                        title={`Doanh thu: ${formatCurrency(item.revenue)}`}
                       >
-                        <span>{item.revenue}</span>
+                        <span>{item.revenue > 0 && million(item.revenue)}</span>
                       </div>
                       {/* Profit Bar */}
                       <div
                         className="w-8 rounded-t-lg bg-[#3B82F6] hover:opacity-90 transition-all flex flex-col justify-between py-1 items-center text-[10px] text-white font-bold"
-                        style={{ height: `${(item.profit / maxVal) * 100}%` }}
-                        title={`Lợi nhuận gộp: ${item.profit} Tr. VNĐ`}
+                        style={{ height: `${(Math.abs(item.profit) / maxVal) * 100}%`, padding: 0,
+                          backgroundColor: item.profit < 0 ? "var(--danger)" : undefined }}
+                        title={`Lợi nhuận gộp ước tính: ${formatCurrency(item.profit)}`}
                       >
-                        <span>{item.profit}</span>
+                        <span>{item.profit !== 0 && million(item.profit)}</span>
                       </div>
                     </div>
                     <span className="text-[11px] font-semibold text-[var(--muted)] text-center">
@@ -284,7 +215,7 @@ export default function SalesReportPage() {
                 <span className="w-3 h-3 rounded bg-[#22B573]"></span> Doanh Thu (Tr. VNĐ)
               </span>
               <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
-                <span className="w-3 h-3 rounded bg-[#3B82F6]"></span> Lợi Nhuận Gộp (Tr. VNĐ)
+                <span className="w-3 h-3 rounded bg-[#3B82F6]"></span> Lợi Nhuận Gộp Ước Tính (Tr. VNĐ)
               </span>
             </div>
           </div>
@@ -300,7 +231,7 @@ export default function SalesReportPage() {
             <div className="h-[180px] flex items-center justify-center">
               <div className="relative w-36 h-36 rounded-full border-8 border-[#22B573] flex items-center justify-center shadow-inner">
                 <div className="text-center">
-                  <div className="text-2xl font-black text-[var(--text)]">48%</div>
+                  <div className="text-2xl font-black text-[var(--text)]">{share("COUNTER")}</div>
                   <div className="text-[10px] text-[var(--muted)]">Tại quầy POS</div>
                 </div>
               </div>
@@ -309,19 +240,19 @@ export default function SalesReportPage() {
           <div className="space-y-1.5 border-t border-[var(--border)] pt-3 mt-3 text-xs">
             <div className="flex justify-between">
               <span className="text-[#22B573] font-semibold">Tại quầy (Counter POS)</span>
-              <span className="font-bold">48%</span>
+              <span className="font-bold">{share("COUNTER")}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#3B82F6] font-semibold">Đơn mang đi (Takeaway)</span>
-              <span className="font-bold">24%</span>
+              <span className="font-bold">{share("TAKEAWAY")}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#F59E0B] font-semibold">Đặt Online / App Delivery</span>
-              <span className="font-bold">18%</span>
+              <span className="font-bold">{share("ONLINE")}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#8B5CF6] font-semibold">Đơn sỉ B2B / Sự kiện</span>
-              <span className="font-bold">10%</span>
+              <span className="font-bold">—</span>
             </div>
           </div>
         </div>
@@ -332,28 +263,21 @@ export default function SalesReportPage() {
         {/* Khung giờ cao điểm */}
         <div className="card">
           <div className="card-header flex items-center justify-between">
-            <h3 className="card-title">Phân Bổ Lượng Đơn Theo Khung Giờ (Giờ Vàng)</h3>
-            <span className="text-xs text-[var(--muted)]">Đỉnh: 11h-13h &amp; 18h-20h</span>
+            <h3 className="card-title">Phân Bổ Số Ly Theo Khung Giờ (Giờ Vàng)</h3>
+            <span className="text-xs text-[var(--muted)]">Đỉnh: {peak ? windows.filter(h => h.cups === peak).map(h => h.time).join(", ") : "—"}</span>
           </div>
           <div className="h-[230px] flex flex-col justify-end pt-4">
             <div className="flex items-end justify-between h-[180px] gap-2 px-2 border-b border-[var(--border)]">
-              {[
-                { time: "8h-10h", cups: Math.max(1, Math.round(320 * scaleFactor)), color: "bg-emerald-300" },
-                { time: "11h-13h (Trưa)", cups: Math.max(1, Math.round(890 * scaleFactor)), color: "bg-[#22B573]" },
-                { time: "14h-16h", cups: Math.max(1, Math.round(480 * scaleFactor)), color: "bg-emerald-300" },
-                { time: "17h-19h (Tan tầm)", cups: Math.max(1, Math.round(750 * scaleFactor)), color: "bg-emerald-400" },
-                { time: "19h-21h (Tối)", cups: Math.max(1, Math.round(920 * scaleFactor)), color: "bg-emerald-600" },
-                { time: "21h-22h30", cups: Math.max(1, Math.round(240 * scaleFactor)), color: "bg-slate-300" },
-              ].map((h) => {
-                const maxCups = Math.max(1, Math.round(1000 * scaleFactor));
+              {windows.map((h) => {
+                const color = h.cups === peak ? "bg-[#22B573]" : "bg-emerald-300";
                 return (
                   <div key={h.time} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
                     <div
-                      className={`w-full rounded-t-md ${h.color} hover:opacity-90 transition-all flex items-start justify-center pt-1 text-[10px] font-bold text-white`}
-                      style={{ height: `${(h.cups / maxCups) * 100}%` }}
+                      className={`w-full rounded-t-md ${color} hover:opacity-90 transition-all flex items-start justify-center pt-1 text-[10px] font-bold text-white`}
+                      style={{ height: `${(h.cups / Math.max(1, peak)) * 100}%`, padding: 0 }}
                       title={`${h.time}: ${h.cups} ly`}
                     >
-                      <span>{h.cups}</span>
+                      <span>{h.cups > 0 && h.cups}</span>
                     </div>
                     <span className="text-[10px] text-[var(--muted)] text-center leading-tight">
                       {h.time}
@@ -369,11 +293,13 @@ export default function SalesReportPage() {
         <div className="card p-0 overflow-hidden flex flex-col justify-between">
           <div className="py-3 px-5 border-b border-[var(--border)] flex items-center justify-between">
             <h3 className="card-title text-[15px] mb-0">
-              Top 5 Món Bán Chạy Nhất {selectedBranch ? `(${selectedBranch})` : "Toàn Chuỗi"}
+              Top 5 Món Bán Chạy Nhất {selectedBranch ? `(${branchName ?? "—"})` : "Toàn Chuỗi"}
             </h3>
             <span className="text-xs font-semibold text-[var(--primary)]">
-              {timeFilter === "day" ? "Hôm nay" : timeFilter === "week" ? "Tuần này" : "Tháng 10/2026"}
+              {timeFilter === "day" ? "Hôm nay" : timeFilter === "week" ? "Tuần này" : monthLabel}
             </span>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={exporting || !products.data}
+              onClick={() => exportCsv("products", { ...filters, groupBy: "variant", sort: "-quantity" })}>Xuất CSV món</button>
           </div>
           <div className="overflow-x-auto">
             <table className="data-table">
@@ -387,19 +313,22 @@ export default function SalesReportPage() {
                 </tr>
               </thead>
               <tbody>
-                {displayedBestSellers.map((item) => (
-                  <tr key={item.name}>
-                    <td className="font-bold text-[var(--text)]">{item.name}</td>
+                {products.data?.rows.length === 0 && <tr><td colSpan={5}>Chưa có món bán trong kỳ.</td></tr>}
+                {products.data?.rows.map(item => (
+                  <tr key={item.variantId}>
+                    <td className="font-bold text-[var(--text)]">{item.label}</td>
                     <td>
-                      <Badge variant={item.categoryTone}>{item.category}</Badge>
+                      <Badge variant={item.category?.code === "milk-tea" ? "success" : "info"}>{item.category?.name ?? "—"}</Badge>
                     </td>
                     <td className="text-center font-bold text-[var(--primary)]">
                       {item.quantity.toLocaleString("vi-VN")} ly
                     </td>
                     <td className="text-right font-extrabold">
-                      {item.revenue.toLocaleString("vi-VN")} ₫
+                      {item.netSalesVnd.toLocaleString("vi-VN")} ₫
                     </td>
-                    <td className="text-center text-emerald-600 font-bold">{item.trend}</td>
+                    <td className="text-center font-bold" style={{ color: (item.trend?.quantityPercent ?? 0) < 0 ? "var(--danger)" : "var(--primary)" }}>
+                      {percentLabel(item.trend?.quantityPercent ?? null)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,64 +1,27 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
-import { useToast } from "../../components/common/useToast";
+import { getBackendBranchId } from "../../utils/backend-auth";
+import { formatNumber } from "../shared/formatters";
+import { salesPeriod, shiftMonth, vietnamToday, type CustomerReport } from "./report-api";
+import { ReportStatus, useCsvExport, useReport } from "./report-ui";
 
-interface TopCustomer {
-  name: string;
-  phone: string;
-  tier: string;
-  tierTone: "purple" | "warning" | "info" | "gray";
-  totalSpent: number;
-  ordersCount: number;
-  points: number;
-  favoriteBranch: string;
-}
-
-const mockTopCustomers: TopCustomer[] = [
-  {
-    name: "Chị Hoàng Lan Phương",
-    phone: "0908 111 222",
-    tier: "VIP Diamond",
-    tierTone: "purple",
-    totalSpent: 18450000,
-    ordersCount: 96,
-    points: 1845,
-    favoriteBranch: "CN01 — Quận 1",
-  },
-  {
-    name: "Anh Trần Bảo Long",
-    phone: "0912 333 444",
-    tier: "VIP Diamond",
-    tierTone: "purple",
-    totalSpent: 12800000,
-    ordersCount: 68,
-    points: 1280,
-    favoriteBranch: "CN05 — Quận 10",
-  },
-  {
-    name: "Chị Lê Thảo Nguyên",
-    phone: "0938 555 666",
-    tier: "Gold Member",
-    tierTone: "warning",
-    totalSpent: 8200000,
-    ordersCount: 42,
-    points: 820,
-    favoriteBranch: "CN06 — Bình Thạnh",
-  },
-  {
-    name: "Anh Vũ Tuấn Khang",
-    phone: "0977 777 888",
-    tier: "Silver Member",
-    tierTone: "info",
-    totalSpent: 4600000,
-    ordersCount: 19,
-    points: 460,
-    favoriteBranch: "CN02 — Quận 3",
-  },
-];
+const tierLabels = {
+  BRONZE: ["Thành viên", "gray"], SILVER: ["Bạc", "info"],
+  GOLD: ["Vàng", "warning"], VIP: ["VIP", "purple"],
+} as const;
 
 export default function CustomerReportPage() {
-  const toast = useToast();
+  const today = vietnamToday();
+  const branchId = getBackendBranchId() ?? "";
+  const scope = { branchId, ...salesPeriod("month", today) };
+  const year = { ...scope, from: shiftMonth(today.slice(0, 7), -11) + "-01" };
+  const monthly = useReport<CustomerReport>("customers", { ...scope, limit: 1 });
+  const ranking = useReport<CustomerReport>("customers", { ...year, limit: 20 });
+  const { exportCsv, exporting } = useCsvExport();
+  const summary = monthly.data?.summary;
+  const vip = monthly.data?.vipGold;
+  const weeks = monthly.data?.retentionByWeek ?? [];
 
   return (
     <div className="space-y-6">
@@ -75,31 +38,28 @@ export default function CustomerReportPage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() =>
-              toast.info("Đang xuất danh sách hội viên VIP (Excel)...", {
-                title: "Xuất Dữ Liệu",
-              })
-            }
+            disabled={exporting || !ranking.data}
+            onClick={() => exportCsv("customers", { ...year, limit: 5000 })}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
-            Xuất Excel Loyalty
+            Xuất CSV Loyalty
           </button>
         </div>
       </div>
 
-      {/* KPI Summary Cards */}
+      <ReportStatus queries={[monthly, ranking]} />
       <section aria-label="Thống kê hội viên">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           <StatCard
             label="Tổng Số Thành Viên"
-            value="28.450"
-            subLabel="+1.820 mới trong tháng"
+            value={summary ? formatNumber(summary.totalMembers) : "—"}
+            subLabel={summary && `+${formatNumber(summary.newMembers)} mới trong tháng`}
             tone="info"
-            trend="up"
+            trend={summary?.newMembers ? "up" : undefined}
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
@@ -111,9 +71,9 @@ export default function CustomerReportPage() {
           />
           <StatCard
             label="Khách Hàng VIP &amp; Gold"
-            value="3.120 (11%)"
+            value={vip ? `${formatNumber(vip.members)} (${formatNumber(vip.memberPercent)}%)` : "—"}
             valueClassName="text-[var(--warning)]"
-            subLabel="Chiếm 42% doanh thu toàn chuỗi"
+            subLabel={vip && `Chiếm ${formatNumber(vip.revenueSharePercent)}% doanh thu tháng này`}
             tone="warning"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -123,9 +83,9 @@ export default function CustomerReportPage() {
           />
           <StatCard
             label="Tần Suất Ghé Quán"
-            value="3.4 lần/tháng"
+            value={summary ? formatNumber(summary.visitsPerMonth) + " lần/tháng" : "—"}
             valueClassName="text-[var(--primary)]"
-            subLabel="Khách VIP đạt 6.8 lần/tháng"
+            subLabel={summary && `VIP và Vàng đạt ${formatNumber(summary.vipGoldVisitsPerMonth)} lần/tháng`}
             tone="primary"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -135,8 +95,8 @@ export default function CustomerReportPage() {
           />
           <StatCard
             label="Điểm Tích Lũy Đã Đổi"
-            value="1.450.000 pts"
-            subLabel="Đổi 14.500 ly trà sữa miễn phí"
+            value="—"
+            subLabel="Chưa có dữ liệu đổi điểm"
             tone="purple"
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -165,29 +125,19 @@ export default function CustomerReportPage() {
             <div className="h-[200px] flex items-center justify-center">
               <div className="relative w-36 h-36 rounded-full border-8 border-amber-500 flex items-center justify-center">
                 <div className="text-center">
-                  <div className="text-2xl font-black text-[var(--text)]">28.4k</div>
+                  <div className="text-2xl font-black text-[var(--text)]">{summary ? formatNumber(summary.totalMembers) : "—"}</div>
                   <div className="text-[10px] text-[var(--muted)]">Hội viên chuỗi</div>
                 </div>
               </div>
             </div>
           </div>
           <div className="space-y-1.5 border-t border-[var(--border)] pt-3 mt-3 text-xs">
-            <div className="flex justify-between items-center">
-              <span className="text-gray-500 font-semibold">Hạng Thành Viên: 0 - 199 điểm (Giảm 2k)</span>
-              <span className="font-bold">65% (18.490)</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-slate-500 font-semibold">Hạng Bạc (Silver): 200 - 499 điểm (Giảm 5k)</span>
-              <span className="font-bold">24% (6.840)</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-amber-500 font-semibold">Hạng Vàng (Gold): 500 - 999 điểm (Giảm 5%)</span>
-              <span className="font-bold">8% (2.280)</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-purple-600 font-semibold">Hạng VIP (Diamond): Từ 1.000 điểm trở lên (Giảm 10%)</span>
-              <span className="font-bold">3% (840)</span>
-            </div>
+            {monthly.data?.byTier.slice().reverse().map(row => (
+              <div key={row.tier} className="flex justify-between items-center">
+                <span className="font-semibold"><Badge variant={tierLabels[row.tier][1]}>{tierLabels[row.tier][0]}</Badge></span>
+                <span className="font-bold">{formatNumber(row.memberPercent)}% ({formatNumber(row.members)})</span>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -201,20 +151,15 @@ export default function CustomerReportPage() {
           </div>
           <div className="h-[250px] flex flex-col justify-end pt-4">
             <div className="flex items-end justify-between h-[200px] gap-6 px-4 border-b border-[var(--border)]">
-              {[
-                { week: "Tuần 1", rate: 64 },
-                { week: "Tuần 2", rate: 67 },
-                { week: "Tuần 3", rate: 71 },
-                { week: "Tuần 4", rate: 74 },
-              ].map((item) => (
+              {weeks.map((item) => (
                 <div key={item.week} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
                   <div
-                    className="w-16 rounded-t-lg bg-[#22B573] hover:opacity-90 transition-all flex items-start justify-center pt-2 text-xs font-bold text-white"
-                    style={{ height: `${item.rate}%` }}
+                    className="w-16 rounded-t-lg bg-[#22B573] hover:opacity-90 transition-all flex items-start justify-center text-xs font-bold text-white"
+                    style={{ height: `${item.ratePercent}%`, width: "min(100%, 4rem)" }}
                   >
-                    <span>{item.rate}%</span>
+                    <span>{item.ratePercent > 0 && formatNumber(item.ratePercent) + "%"}</span>
                   </div>
-                  <span className="text-xs font-semibold text-[var(--muted)]">{item.week}</span>
+                  <span className="text-xs font-semibold text-[var(--muted)]">{item.label}</span>
                 </div>
               ))}
             </div>
@@ -230,7 +175,7 @@ export default function CustomerReportPage() {
               Top Hội Viên Thân Thiết Có Doanh Số Cao Nhất (12 Tháng Qua)
             </h3>
             <span className="text-xs text-[var(--muted)]">
-              Áp dụng chính sách giữ hạng 12 tháng
+              {year.from.split("-").reverse().join("/")} – {today.split("-").reverse().join("/")}
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -248,30 +193,27 @@ export default function CustomerReportPage() {
                 </tr>
               </thead>
               <tbody>
-                {mockTopCustomers.map((c) => (
-                  <tr key={c.phone}>
-                    <td className="font-bold text-[var(--text)]">{c.name}</td>
+                {ranking.data?.topCustomers.length === 0 && <tr><td colSpan={8}>Chưa có hội viên mua hàng trong kỳ.</td></tr>}
+                {ranking.data?.topCustomers.map(c => (
+                  <tr key={c.customerId}>
+                    <td className="font-bold text-[var(--text)]">{c.name || "—"}</td>
                     <td className="font-mono text-xs">{c.phone}</td>
                     <td>
-                      <Badge variant={c.tierTone}>{c.tier}</Badge>
+                      <Badge variant={tierLabels[c.tier][1]}>{tierLabels[c.tier][0]}</Badge>
                     </td>
                     <td className="text-right font-bold text-[var(--primary)]">
-                      {c.totalSpent.toLocaleString("vi-VN")} ₫
+                      {c.netSalesVnd.toLocaleString("vi-VN")} ₫
                     </td>
-                    <td className="text-center font-semibold">{c.ordersCount} đơn</td>
+                    <td className="text-center font-semibold">{c.orderCount} đơn</td>
                     <td className="text-right font-semibold text-amber-600">
                       {c.points.toLocaleString("vi-VN")} pts
                     </td>
-                    <td>{c.favoriteBranch}</td>
+                    <td>{c.favoriteBranch ? `${c.favoriteBranch.code} — ${c.favoriteBranch.name}` : "—"}</td>
                     <td className="text-center">
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          toast.info(`Xem lịch sử tích điểm của ${c.name}`, {
-                            title: "Chi Tiết Điểm",
-                          })
-                        }
+                        disabled title="Chưa có API lịch sử tích điểm của hội viên"
                       >
                         Xem Lịch Sử
                       </button>

@@ -9,7 +9,7 @@ import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
 import KpiIcon from "../shared/KpiIcon";
 import {
-    createInventoryItem, getInventoryItem, listInventoryUnits, listManagedInventoryItems, updateInventoryItem,
+    createInventoryItem, getInventoryItem, inventoryItemChanges, listInventoryUnits, listManagedInventoryItems, updateInventoryItem,
     type InventoryGroup, type InventoryItem, type InventoryUnit,
 } from "./inventory-api";
 import { InventoryError, useInventoryQuery, useInventorySave } from "./inventory-ui";
@@ -105,6 +105,7 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
     const reload = () => {
         setSaved(undefined);
         detail.reload();
+        onUpdated();
     };
 
     return <Modal isOpen title="Các lô & ngưỡng tồn an toàn của nguyên liệu" size="lg" onClose={onClose}>
@@ -112,11 +113,12 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
         {detail.loading && <p role="status">Đang tải chi tiết nguyên liệu…</p>}
         {item && <div className="space-y-3">
             <p className="font-semibold">{item.code} · {item.name}</p>
-            <p className="text-sm text-[var(--muted)]">Đơn vị chuẩn: {item.baseUnit}. Bảo quản: {item.storage || "—"}.</p>
-            {canManage && <IngredientMinimum key={item.lockVersion} item={item} onReload={reload} onSaved={(updated) => {
+            <p className="text-sm text-[var(--muted)]">Nhóm {item.group ? GROUP_LABEL[item.group] : "—"} · Đơn vị chuẩn {item.baseUnit}</p>
+            {!canManage && <p className="text-sm text-[var(--muted)]">Bảo quản {item.storage || "—"} · Hạn dùng {item.shelfLifeDays ? item.shelfLifeDays + " ngày" : "—"}</p>}
+            {canManage && <IngredientEditor key={item.lockVersion} item={item} onReload={reload} onSaved={(updated) => {
                 setSaved(updated);
                 onUpdated();
-                toast.success(`Đã cập nhật ngưỡng an toàn cho ${updated.name}.`);
+                toast.success(`Đã cập nhật nguyên liệu ${updated.name}.`);
             }} />}
             <DataTable><table className="w-full text-sm"><thead><tr>{["Lô/mẻ", "Ngày SX", "Hạn dùng", "SL", "Vị trí", "Chất lượng"].map((label) => <th key={label} className="px-2 py-2 text-left">{label}</th>)}</tr></thead>
                 <tbody><tr><td colSpan={6} className="px-2 py-2 text-[var(--muted)]">Chưa có thông tin lô cho nguyên liệu này.</td></tr></tbody>
@@ -125,26 +127,51 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
     </Modal>;
 }
 
-function IngredientMinimum({ item, onSaved, onReload }: {
+function IngredientEditor({ item, onSaved, onReload }: {
     item: InventoryItem; onSaved: (updated: InventoryItem) => void; onReload: () => void;
 }) {
     const { saving, error, run } = useInventorySave();
     const [conflict, setConflict] = useState(false);
+    const [name, setName] = useState(item.name);
+    const [storage, setStorage] = useState(item.storage);
+    const [shelfLife, setShelfLife] = useState(String(item.shelfLifeDays ?? ""));
+    const [minimum, setMinimum] = useState(item.minimum);
+    const changes = inventoryItemChanges(item, {
+        name, storage, shelfLifeDays: shelfLife === "" ? null : Number(shelfLife), minimum: String(Number(minimum)),
+    });
+    const canSave = !conflict && !saving && !!name.trim() && minimum !== "" &&
+        minimumPattern.test(String(Number(minimum))) && Object.keys(changes).length > 0;
+
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const input = new FormData(event.currentTarget).get("minimum");
-        const minimum = input ? String(Number(input)) : "";
-        if (conflict || saving || !minimumPattern.test(minimum) || Number(minimum) === Number(item.minimum)) return;
-        void run(async () => onSaved(await updateInventoryItem(item, minimum)), (failure) => {
+        if (!canSave) return;
+        void run(async () => onSaved(await updateInventoryItem(item, changes)), (failure) => {
             if (failure instanceof ApiError && failure.code === "IN_VERSION_CONFLICT") setConflict(true);
         });
     }
 
     return <form className="space-y-2 p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]" onSubmit={submit}>
+        <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0" disabled={saving || conflict}>
+            <div>
+                <label className="form-label" htmlFor="ingredient-edit-name">Tên nguyên liệu</label>
+                <input id="ingredient-edit-name" name="name" className="form-input" required maxLength={160}
+                    value={name} onChange={event => setName(event.target.value)} />
+            </div>
+            <div>
+                <label className="form-label" htmlFor="ingredient-edit-days">Hạn dùng (ngày)</label>
+                <input id="ingredient-edit-days" name="shelfLifeDays" className="form-input" type="number" min="1" max="36500" step="1"
+                    value={shelfLife} onChange={event => setShelfLife(event.target.value)} />
+            </div>
+            <div className="sm:col-span-2">
+                <label className="form-label" htmlFor="ingredient-edit-storage">Bảo quản</label>
+                <textarea id="ingredient-edit-storage" name="storage" className="form-input" rows={2} maxLength={1000}
+                    value={storage} onChange={event => setStorage(event.target.value)} />
+            </div>
+        </fieldset>
         <div className="flex flex-wrap items-end gap-2">
-            <div className="flex-1 min-w-[180px]"><label className="form-label" htmlFor="ingredient-edit-min">Thiết lập ngưỡng tồn an toàn ({item.baseUnit})</label><input id="ingredient-edit-min" name="minimum" type="number" min="0" max="999999999.999" step="0.001" className="form-input" defaultValue={item.minimum} disabled={saving || conflict} required /></div>
+            <div className="flex-1 min-w-[180px]"><label className="form-label" htmlFor="ingredient-edit-min">Thiết lập ngưỡng tồn an toàn ({item.baseUnit})</label><input id="ingredient-edit-min" name="minimum" type="number" min="0" max="999999999.999" step="0.001" className="form-input" value={minimum} onChange={event => setMinimum(event.target.value)} disabled={saving || conflict} required /></div>
             {conflict ? <button type="button" className="btn btn-primary" onClick={onReload}>Tải dữ liệu mới</button>
-                : <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Đang cập nhật…" : "Cập nhật ngưỡng an toàn"}</button>}
+                : <button type="submit" className="btn btn-primary" disabled={!canSave}>{saving ? "Đang cập nhật…" : "Cập nhật nguyên liệu"}</button>}
         </div>
         <InventoryError message={error} />
     </form>;

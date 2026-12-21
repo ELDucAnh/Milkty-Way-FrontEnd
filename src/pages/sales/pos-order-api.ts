@@ -2,7 +2,7 @@ import { ApiError, staffRequest } from "../../utils/backend-auth";
 import { orderPaymentStatuses, orderStatuses, type OrderDetail } from "./order-api";
 import { posApiError, type CartLine } from "./pos-catalog-api";
 
-export type PosPayment = { method: "CASH"; tenderedVnd: number } | { method: "CARD" | "BANK_TRANSFER" };
+export type PosPayment = { method: "CASH"; tenderedVnd: number } | { method: "CARD" | "BANK_TRANSFER"; defer?: true };
 export const POS_CHANNEL = "COUNTER";
 export const MAX_POS_MONEY = 100_000_000;
 
@@ -36,7 +36,7 @@ export type CartQuote = {
 
 export type CheckoutAttempt = { key: string; body: string };
 type CheckoutDraft = { items: CartLine[]; quote: CartQuote; channel: typeof POS_CHANNEL | "TAKEAWAY"; customerPhone: string };
-export type PendingCheckout = CheckoutAttempt & CheckoutDraft;
+export type PendingCheckout = CheckoutAttempt & CheckoutDraft & { orderId?: string; paymentKey?: string };
 
 function orderLine({ variantId, quantity, options, clientUnitPriceVnd }: CartLine) {
   return {

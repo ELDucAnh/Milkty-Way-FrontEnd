@@ -7,7 +7,7 @@ import DashboardRange, { reportRange, useVietnamToday, vietnamDate, type Dashboa
 import {
   averageOrder, comparison, netRevenue, orderCountAt, peakWindow, percentLabel, useDashboardReports,
 } from "./useDashboardReports";
-import { BRANCH_TRAFFIC_PROFILES, TIME_UNIT_META, type TimeUnit } from "../../data/sales/charts";
+import { TIME_UNIT_META, type TimeUnit } from "../../data/sales/charts";
 import {
   ConfirmInline,
   EmptyState,
@@ -126,7 +126,6 @@ export default function DashboardPage() {
     cust: orderCount,
     rev: netSalesVnd,
     avgUnit: buckets?.length ? Math.round(orderCount / buckets.length).toLocaleString("vi-VN") : "—",
-    memberRate: BRANCH_TRAFFIC_PROFILES.find(p => p.branchId === branch.code)?.memberRate ?? "—",
     peakWindow: hours ? peakWindow(hours, branch.id) : "—",
     growth: growthPercent,
   })), [dashboard, hours, buckets]);
@@ -190,7 +189,7 @@ export default function DashboardPage() {
           <ManagementBreadcrumb />
           <h1 className="page-title">Tổng quan vận hành</h1>
           <p className="page-subtitle">
-            Theo dõi doanh thu, lượng khách, sản lượng ly theo chi nhánh và cảnh báo tồn kho ngưỡng an toàn.
+            Doanh thu và sản phẩm theo báo cáo hệ thống. Cảnh báo kho dùng dữ liệu mẫu và thay đổi trên máy.
           </p>
         </div>
 
@@ -234,7 +233,7 @@ export default function DashboardPage() {
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={storeOptions ?? demoState.stores}
+          stores={storeOptions ?? []}
           allLabel={storeOptions ? "Toàn chuỗi (" + storeOptions.length + " CN)" : "Toàn chuỗi"}
         />
       </div>
@@ -311,22 +310,20 @@ export default function DashboardPage() {
           {
             key: "returns",
             label: "Hủy / Hoàn đơn",
-            value: activeBranch === "ALL" ? "11 đơn" : "2 đơn",
-            subLabel: "tỷ lệ phát sinh",
+            value: placeholder,
+            subLabel: "Chưa có số đơn theo kỳ",
             icon: "transfer",
             tone: "warning",
-            delta: "0.8%",
-            deltaTone: "neutral",
             onClick: () => setKpiDrawerKey("returns"),
             info: {
-              summary: "Tổng đơn bị hủy hoặc phát sinh phiếu đổi/hoàn tiền trong kỳ.",
+              summary: "Báo cáo có số tiền hoàn nhưng chưa có tổng số đơn hủy hoặc hoàn trong kỳ.",
             },
           },
           {
             key: "lowstock",
             label: "NL dưới ngưỡng",
             value: `${lowStockItems.length} mặt hàng`,
-            subLabel: `tại ${warehouseKey}`,
+            subLabel: `Cục bộ · ${warehouseKey}`,
             icon: "warning",
             tone: lowStockItems.length > 0 ? "danger" : "success",
             valueTone: lowStockItems.length > 0 ? "warning" : "success",
@@ -475,7 +472,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <h2 className="text-sm font-semibold text-[var(--heading-color)] truncate">
-                  Nguyên liệu dưới ngưỡng
+                  Nguyên liệu dưới ngưỡng · Cục bộ
                 </h2>
                 <StatusPill
                   label={String(lowStockItems.length)}
@@ -605,7 +602,7 @@ export default function DashboardPage() {
           <section className="card p-4 border border-[var(--border)]">
             <div className="flex items-center justify-between gap-2 mb-2">
               <h2 className="text-sm font-semibold text-[var(--heading-color)]">
-                Lô cận hạn FEFO
+                Lô cận hạn FEFO · Cục bộ
               </h2>
               <StatusPill
                 label={`${stockSummary.expiringLots.length} lô`}
@@ -669,7 +666,7 @@ export default function DashboardPage() {
                   <th className="px-3.5 py-2 font-semibold">Chi nhánh</th>
                   <th className="px-3 py-2 font-semibold text-right">Tổng khách</th>
                   <th className="px-3 py-2 font-semibold text-right">TB / {timeMeta.label}</th>
-                  <th className="px-3 py-2 font-semibold">Cơ cấu / Cao điểm</th>
+                  <th className="px-3 py-2 font-semibold">Cao điểm</th>
                   <th className="px-3 py-2 font-semibold text-right">Tăng trưởng</th>
                 </tr>
               </thead>
@@ -694,7 +691,7 @@ export default function DashboardPage() {
                       {row.avgUnit}
                     </td>
                     <td className="px-3 py-2 text-xs text-[var(--muted)]">
-                      {row.memberRate} · <b className="text-[var(--text)]">{row.peakWindow}</b>
+                      <b className="text-[var(--text)]">{row.peakWindow}</b>
                     </td>
                     <td className={"px-3 py-2 text-right font-semibold tabular-nums " + growthClass(row.growth)}>
                       {percentLabel(row.growth)}
@@ -763,7 +760,7 @@ export default function DashboardPage() {
       <DetailModal
         isOpen={muteTarget !== null}
         onClose={() => setMuteTarget(null)}
-        title="Bỏ qua cảnh báo nguyên liệu"
+        title="Bỏ qua cảnh báo nguyên liệu trên máy"
         subtitle={
           muteTarget
             ? `${muteTarget.sku} · ${muteTarget.name} (${muteTarget.warehouse})`
@@ -851,7 +848,7 @@ export default function DashboardPage() {
         isOpen={compareIngredient !== null}
         onClose={() => setCompareThresholdIngId(null)}
         title={`Ngưỡng theo điểm kho — ${compareIngredient?.name ?? ""}`}
-        subtitle="Ngưỡng tối thiểu được hệ thống tính riêng cho quy mô tiêu thụ của từng quầy và Kho Tổng"
+        subtitle="Ngưỡng minh họa theo từng điểm kho trên máy này"
       >
         {compareIngredient && (
           <div className="space-y-3 text-xs">
@@ -891,7 +888,7 @@ export default function DashboardPage() {
         isOpen={mutedListDrawerOpen}
         onClose={() => setMutedListDrawerOpen(false)}
         title={`Nguyên liệu đã bỏ qua (${mutedRules.length})`}
-        subtitle="Các nguyên liệu đã khóa cảnh báo thừa — có thể khôi phục bất kỳ lúc nào"
+        subtitle="Danh sách cảnh báo đã ẩn trên máy này"
       >
         {mutedRules.length === 0 ? (
           <EmptyState title="Chưa có nguyên liệu nào bị khóa cảnh báo." />
@@ -936,7 +933,7 @@ export default function DashboardPage() {
         isOpen={allAlertsDrawerOpen}
         onClose={() => setAllAlertsDrawerOpen(false)}
         title={`Tất cả cảnh báo dưới ngưỡng (${lowStockItems.length})`}
-        subtitle={`Điểm kho: ${warehouseKey}`}
+        subtitle={`Dữ liệu cục bộ · ${warehouseKey}`}
       >
         {lowStockItems.length === 0 ? (
           <EmptyState title="Không còn cảnh báo tồn kho thấp." />
@@ -1004,10 +1001,10 @@ export default function DashboardPage() {
                 <b>Lượng khách theo chi nhánh</b>: Tổng hợp giao dịch theo từng chi nhánh và khung thời gian ({timeMeta.label}).
               </li>
               <li>
-                <b>Ngưỡng cảnh báo đặt hàng lại (ROP)</b>: Căn cứ tiêu thụ bình quân ngày của từng điểm kho, thời gian giao hàng và lượng tồn dự phòng an toàn.
+                <b>Ngưỡng cảnh báo cục bộ (ROP)</b>: Căn cứ tiêu thụ bình quân ngày của từng điểm kho, thời gian giao hàng và lượng tồn dự phòng an toàn.
               </li>
               <li>
-                <b>Tồn khả dụng</b>: Lượng tồn còn hạn sử dụng trừ đi lượng đang giữ cho mẻ/đơn chưa xuất.
+                <b>Tồn khả dụng trên máy</b>: Lượng tồn còn hạn sử dụng trừ đi lượng đang giữ cho mẻ/đơn chưa xuất.
               </li>
             </ul>
           </div>

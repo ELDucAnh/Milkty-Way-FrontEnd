@@ -1,6 +1,11 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import CashShiftReconciliationInbox from "../sales/CashShiftReconciliationInbox";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { getBackendStaff } from "../../utils/backend-auth";
+import { Link } from "react-router-dom";
+import { reportBranches } from "../reports/report-ui";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
+import { PaymentInbox } from "../sales/ShiftPayments";
+import { canOperate, listStaff, staffRoleLabels } from "../shared/operations-api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "../../components/common/useToast";
 import {
   ConfirmInline,
@@ -24,13 +29,11 @@ import {
   isCashier,
   isWarehouse,
   scopedBranch,
-  sessionUser,
 } from "../../utils/auth";
 import {
   getIngredient,
   getStore,
   theoreticalBalance,
-  type BranchStaffMember,
   type ReconciliationLine,
   type ReconciliationStatus,
   type Shift,
@@ -92,7 +95,11 @@ export default function ShiftReconciliationPage() {
   const toast = useToast();
   const [data, setData] = useDemoState();
   const branchScope = scopedBranch();
-  const currentUser = sessionUser();
+  const canReadStaff = canOperate("users.read");
+  const branches = useInventoryQuery(reportBranches);
+  const loadStaff = useCallback(() => canReadStaff ? listStaff() : Promise.resolve([]), [canReadStaff]);
+  const directory = useInventoryQuery(loadStaff);
+  const stores = (branches.data ?? []).map(branch => ({ id: branch.code, code: branch.code, name: branch.name }));
   const today = getTodayISO();
 
   const isAdminOversight = !branchScope && !isWarehouse() && !isCashier();
@@ -141,20 +148,23 @@ export default function ShiftReconciliationPage() {
     lines: [],
   });
 
-  // Admin staff management drawer state
   const [staffDrawerOpen, setStaffDrawerOpen] = useState(false);
-  const [staffBranchFilter, setStaffBranchFilter] = useState<string>("CN05");
-  const [newStaffForm, setNewStaffForm] = useState<{
-    name: string;
-    role: BranchStaffMember["role"];
-    phone: string;
-    storeId: string;
-  }>({
-    name: "",
-    role: "Thu ngân",
-    phone: "",
-    storeId: "CN05",
+  const [staffBranchFilter, setStaffBranchFilter] = useState("ALL");
+  // A manager sees subordinates in /users. Include the signed-in manager for local signatures only.
+  const manager = getBackendStaff();
+  const signers = directory.data && manager?.role === "BRANCH_MANAGER" &&
+    !directory.data.some(user => user.id === manager.id) ? [...directory.data, manager] : directory.data ?? [];
+  const staffRows = signers.flatMap(user => {
+    if (user.status !== "ACTIVE") return [];
+    return (branches.data ?? []).filter(branch => user.assignments.some(a => a.branchId === branch.id))
+      .map(branch => ({
+        id: user.id, code: user.employeeCode, storeId: branch.code,
+        name: user.fullName + " · " + user.employeeCode,
+        role: user.role === "POS_STAFF" ? "Thu ngân" : staffRoleLabels[user.role],
+      }));
   });
+  const visibleStaff = staffRows.filter(row => row.id !== manager?.id &&
+    (staffBranchFilter === "ALL" || row.storeId === staffBranchFilter));
 
   function buildSessionLines(storeId: string): ReconciliationLine[] {
     const snapshots = data.countSnapshots.filter(
@@ -221,8 +231,9 @@ export default function ShiftReconciliationPage() {
     }));
   }
 
-  function getStaffForStore(storeId: string): BranchStaffMember[] {
-    return data.branchStaff.filter((s) => s.storeId === storeId && s.active);
+  function getStaffForStore(storeId: string) {
+    if (canReadStaff) return staffRows.filter(row => row.storeId === storeId);
+    return data.branchStaff.filter(row => row.storeId === storeId && row.active);
   }
 
   function defaultRolesForStore(storeId: string) {
@@ -350,7 +361,11 @@ export default function ShiftReconciliationPage() {
     return list;
   }, [scopedReconciliations, ui.tab, ui.search, ui.sortBy]);
 
-  // Save Draft or Pending
+  function validSigners(record: Pick<ShiftReconciliation, "storeId" | "opener" | "counter" | "approver">) {
+    const staff = getStaffForStore(record.storeId);
+    return [record.opener, record.counter, record.approver].every(name => staff.some(person => person.name === name));
+  }
+
   function saveRecord(targetStatus: "draft" | "pending") {
     if (form.lines.length === 0) {
       toast.error("Chi nhánh này chưa có nguyên liệu quầy để kiểm kê.");
@@ -363,8 +378,8 @@ export default function ShiftReconciliationPage() {
       );
       return;
     }
-    if (!form.opener || !form.counter || !form.approver) {
-      toast.error("Vui lòng chọn đầy đủ nhân sự Mở ca, Đóng/Kiểm kê và Người duyệt.");
+    if (!validSigners(form)) {
+      toast.error("Vui lòng chọn lại người ký đang thuộc chi nhánh.");
       return;
     }
     if (form.counter === form.approver) {
@@ -399,8 +414,8 @@ export default function ShiftReconciliationPage() {
     setDrawerOpen(false);
     toast.success(
       targetStatus === "draft"
-        ? "Đã lưu nháp biên bản đối soát cuối ca."
-        : `Đã gửi duyệt biên bản đối soát ${form.storeId} (${form.shift}).`,
+        ? "Đã lưu nháp biên bản trên máy."
+        : `Đã chuyển biên bản ${form.storeId} sang chờ duyệt trên máy.`,
     );
   }
 
@@ -418,6 +433,10 @@ export default function ShiftReconciliationPage() {
 
   function handleApproveRec(rec: ShiftReconciliation) {
     if (rec.status === "approved") return;
+    if (!validSigners(rec)) {
+      toast.error("Cần chọn lại người ký đúng chi nhánh trước khi duyệt.");
+      return;
+    }
     if (rec.counter === rec.approver) {
       toast.error("Người kiểm đếm không thể đồng thời tự duyệt chốt ca.");
       return;
@@ -465,7 +484,7 @@ export default function ShiftReconciliationPage() {
 
     setDrawerOpen(false);
     toast.success(
-      `Đã duyệt chốt & cập nhật tồn kho quầy ${rec.storeId}. Biên bản đã được khóa cứng!`,
+      `Đã khóa biên bản và cập nhật tồn quầy ${rec.storeId} trên máy này.`,
     );
   }
 
@@ -492,42 +511,10 @@ export default function ShiftReconciliationPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `doi-soat-ca-${activeBranch}-${today}.csv`;
+    a.download = `doi-soat-kho-cuc-bo-${activeBranch}-${today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Đã xuất báo cáo đối soát ca (.CSV).");
-  }
-
-  // Admin staff transfer / add
-  function handleTransferStaff(staffId: string, nextStoreId: string) {
-    setData((current) => ({
-      ...current,
-      branchStaff: current.branchStaff.map((s) =>
-        s.id === staffId ? { ...s, storeId: nextStoreId } : s,
-      ),
-    }));
-    toast.success(`Đã điều chuyển nhân sự sang chi nhánh ${nextStoreId}.`);
-  }
-
-  function handleAddStaff(e: FormEvent) {
-    e.preventDefault();
-    if (!newStaffForm.name.trim()) return;
-    const seq = String(data.branchStaff.length + 1).padStart(2, "0");
-    const created: BranchStaffMember = {
-      id: makeId("st"),
-      code: `NV-${newStaffForm.storeId}-${seq}`,
-      name: newStaffForm.name.trim(),
-      role: newStaffForm.role,
-      storeId: newStaffForm.storeId,
-      phone: newStaffForm.phone.trim() || "0900 000 000",
-      active: true,
-    };
-    setData((current) => ({
-      ...current,
-      branchStaff: [created, ...current.branchStaff],
-    }));
-    setNewStaffForm((cur) => ({ ...cur, name: "", phone: "" }));
-    toast.success(`Đã thêm ${created.name} vào chi nhánh ${created.storeId}.`);
   }
 
   const formStaff = getStaffForStore(form.storeId);
@@ -550,7 +537,7 @@ export default function ShiftReconciliationPage() {
           <ManagementBreadcrumb />
           <h1 className="page-title">Đối soát nguyên liệu cuối ca</h1>
           <p className="page-subtitle">
-            Kiểm kê thực tế cuối ca theo từng chi nhánh, xác thực người bàn giao và khóa cứng biên bản sau duyệt.
+            Tiền theo ca lấy từ hệ thống. Biên bản kho, người ký và tồn quầy chỉ lưu trên máy, không thay đổi phân công tài khoản.
           </p>
         </div>
         <div className="page-header-actions flex-wrap">
@@ -561,16 +548,17 @@ export default function ShiftReconciliationPage() {
           >
             Xuất CSV
           </button>
-          {isAdminOversight && (
+          {canReadStaff && (
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                setStaffBranchFilter(activeBranch !== "ALL" ? activeBranch : "CN05");
+                setStaffBranchFilter(activeBranch);
+                directory.reload();
                 setStaffDrawerOpen(true);
               }}
             >
-              Phân công nhân sự
+              Nhân sự chi nhánh
             </button>
           )}
           {canOperateBranch && (
@@ -578,6 +566,7 @@ export default function ShiftReconciliationPage() {
               type="button"
               className="btn btn-primary"
               onClick={openCreateDrawer}
+              disabled={canReadStaff && (directory.loading || !getStaffForStore(activeBranch).length)}
             >
               + Lập đối soát cuối ca
             </button>
@@ -591,7 +580,7 @@ export default function ShiftReconciliationPage() {
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={data.stores}
+          stores={stores}
           allLabel="Toàn chuỗi (Giám sát)"
         />
         <InfoTip
@@ -604,7 +593,11 @@ export default function ShiftReconciliationPage() {
         />
       </div>
 
-      <CashShiftReconciliationInbox activeBranch={activeBranch} />
+      <InventoryError message={branches.error} retry={branches.reload} />
+      {canOperate("payments.read") && branches.data &&
+        <PaymentInbox key={activeBranch} branch={activeBranch} branches={branches.data} />}
+      <p className="page-subtitle mb-3">Kiểm kê kho cục bộ · Dữ liệu mẫu và thay đổi trên máy này.</p>
+      <InventoryError message={directory.error} retry={directory.reload} />
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip
@@ -684,8 +677,8 @@ export default function ShiftReconciliationPage() {
         {enrichedRows.length === 0 ? (
           <EmptyState
             title="Chưa có phiếu đối soát ca nào trong phạm vi hiển thị."
-            actionLabel={canOperateBranch ? "+ Lập đối soát đầu tiên" : undefined}
-            onAction={canOperateBranch ? openCreateDrawer : undefined}
+            actionLabel={canOperateBranch && getStaffForStore(activeBranch).length ? "+ Lập đối soát đầu tiên" : undefined}
+            onAction={canOperateBranch && getStaffForStore(activeBranch).length ? openCreateDrawer : undefined}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -879,8 +872,8 @@ export default function ShiftReconciliationPage() {
         }
         subtitle={
           readOnlyView
-            ? `Phiếu đã khóa hoặc chế độ giám sát chuỗi · ${formatDate(form.date)} · ${form.shift}`
-            : "Nhân sự Mở ca, Đếm ca và Người duyệt được ràng buộc theo đúng nhân viên chi nhánh"
+              ? `Biên bản trên máy · ${formatDate(form.date)} · ${form.shift}`
+              : "Chọn người ký biên bản trên máy. Phân công tài khoản giữ nguyên."
         }
         size="lg"
         footer={
@@ -912,7 +905,7 @@ export default function ShiftReconciliationPage() {
                     className="btn btn-primary"
                     onClick={() => saveRecord("pending")}
                   >
-                    Gửi chờ duyệt
+                Lưu chờ duyệt
                   </button>
                 </>
               )}
@@ -945,7 +938,7 @@ export default function ShiftReconciliationPage() {
                   }));
                 }}
               >
-                {data.stores.map((s) => (
+                {stores.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.id} · {s.name}
                   </option>
@@ -1002,6 +995,9 @@ export default function ShiftReconciliationPage() {
                   setForm((cur) => ({ ...cur, opener: e.target.value }))
                 }
               >
+                {!formStaff.some(s => s.name === form.opener) && (
+                  <option value={form.opener} disabled>{form.opener || "Chọn người ký"}</option>
+                )}
                 {formStaff.map((s) => (
                   <option key={s.id} value={s.name}>
                     {s.name} ({s.role})
@@ -1038,6 +1034,9 @@ export default function ShiftReconciliationPage() {
                   }));
                 }}
               >
+                {!formStaff.some(s => s.name === form.counter) && (
+                  <option value={form.counter} disabled>{form.counter || "Chọn người ký"}</option>
+                )}
                 {formStaff.map((s) => (
                   <option key={s.id} value={s.name}>
                     {s.name} ({s.role})
@@ -1059,6 +1058,9 @@ export default function ShiftReconciliationPage() {
                   setForm((cur) => ({ ...cur, approver: e.target.value }))
                 }
               >
+                {!fallbackApproverOptions.some(s => s.name === form.approver) && (
+                  <option value={form.approver} disabled>{form.approver || "Chọn người ký"}</option>
+                )}
                 {fallbackApproverOptions.map((s) => (
                   <option key={s.id} value={s.name}>
                     {s.name} ({s.role})
@@ -1242,8 +1244,8 @@ export default function ShiftReconciliationPage() {
       <DetailModal
         isOpen={staffDrawerOpen}
         onClose={() => setStaffDrawerOpen(false)}
-        title="Phân công nhân sự theo chi nhánh"
-        subtitle="Quản trị chuỗi phân bổ nhân sự Thu ngân / Pha chế / Ca trưởng để giới hạn danh sách đối soát tại từng cửa hàng"
+        title="Nhân sự chi nhánh"
+        subtitle="Tài khoản đang hoạt động theo phân công. Người ký biên bản kho được chọn riêng trên máy."
         size="lg"
         footer={
           <div className="flex justify-end">
@@ -1265,16 +1267,12 @@ export default function ShiftReconciliationPage() {
             <select
               id="staff-br-filter"
               value={staffBranchFilter}
-              onChange={(e) => {
-                setStaffBranchFilter(e.target.value);
-                if (e.target.value !== "ALL") {
-                  setNewStaffForm((c) => ({ ...c, storeId: e.target.value }));
-                }
-              }}
+                disabled={!!branchScope}
+                onChange={e => setStaffBranchFilter(e.target.value)}
               className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
             >
               <option value="ALL">Tất cả chi nhánh</option>
-              {data.stores.map((s) => (
+              {stores.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.id} · {s.name}
                 </option>
@@ -1282,98 +1280,25 @@ export default function ShiftReconciliationPage() {
             </select>
           </div>
 
-          {/* Quick Add Staff Form */}
-          <form
-            onSubmit={handleAddStaff}
-            className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-2"
-          >
-            <div className="text-xs font-semibold text-[var(--heading-color)]">
-              + Thêm nhân sự vào chi nhánh
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-              <input
-                type="text"
-                placeholder="Họ và tên *"
-                value={newStaffForm.name}
-                onChange={(e) =>
-                  setNewStaffForm((c) => ({ ...c, name: e.target.value }))
-                }
-                className="form-input text-xs"
-                required
-              />
-              <select
-                value={newStaffForm.role}
-                onChange={(e) =>
-                  setNewStaffForm((c) => ({
-                    ...c,
-                    role: e.target.value as BranchStaffMember["role"],
-                  }))
-                }
-                className="form-input form-select text-xs"
-              >
-                <option value="Thu ngân">Thu ngân</option>
-                <option value="Pha chế">Pha chế</option>
-                <option value="Ca trưởng">Ca trưởng</option>
-                <option value="Nhân viên kho">Nhân viên kho</option>
-                <option value="Quản lý chi nhánh">Quản lý chi nhánh</option>
-              </select>
-              <select
-                value={newStaffForm.storeId}
-                onChange={(e) =>
-                  setNewStaffForm((c) => ({ ...c, storeId: e.target.value }))
-                }
-                className="form-input form-select text-xs"
-              >
-                {data.stores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.id}
-                  </option>
-                ))}
-              </select>
-              <button type="submit" className="btn btn-primary btn-sm">
-                Thêm nhân sự
-              </button>
-            </div>
-          </form>
-
-          {/* Staff List with Transfer */}
+          {canOperate("staffAssignments.create") && <Link className="btn btn-primary" to="/users/operations">Phân công nhân sự</Link>}
+          <InventoryError message={directory.error} retry={directory.reload} />
+          {directory.loading && <p role="status">Đang tải nhân sự…</p>}
+          {directory.data && branches.data && visibleStaff.length === 0 && <p>Chưa có nhân sự được phân công.</p>}
           <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
-            {data.branchStaff
-              .filter(
-                (st) =>
-                  staffBranchFilter === "ALL" || st.storeId === staffBranchFilter,
-              )
-              .map((st) => (
+            {visibleStaff.map(st => (
                 <div
-                  key={st.id}
+                  key={st.id + st.storeId}
                   className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div>
                     <div className="font-semibold text-[var(--text)]">
-                      {st.name}{" "}
-                      <span className="font-mono text-[11px] text-[var(--muted)]">
-                        ({st.code})
-                      </span>
+                    {st.name}
                     </div>
                     <div className="text-[11px] text-[var(--muted)]">
-                      {st.role} · {st.phone}
+                    {st.role}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[11px] text-[var(--muted)]">Điều chuyển:</span>
-                    <select
-                      aria-label={`Chi nhánh của ${st.name}`}
-                      value={st.storeId}
-                      onChange={(e) => handleTransferStaff(st.id, e.target.value)}
-                      className="h-7 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
-                    >
-                      {data.stores.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.id}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <span className="font-mono">{st.storeId}</span>
                 </div>
               ))}
           </div>
