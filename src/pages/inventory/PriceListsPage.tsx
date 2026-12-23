@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -42,13 +43,15 @@ export default function PriceListsPage() {
       </div>
     </InventoryHeader>
     <InventoryError message={query.error} retry={query.reload} />
-    <section className="card overflow-hidden">
-      <div className="p-4"><label className="form-label max-w-xs">Trạng thái
-        <select className="form-input form-select" aria-label="Trạng thái" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
+    <PageFilter label="Bộ lọc bảng giá">
+      <PageFilterField label="Trạng thái" htmlFor="price-list-status">
+        <select className="form-input form-select" id="price-list-status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
           <option value="">Tất cả</option>
           {Object.entries(workflowStatuses).filter(([key]) => key !== "SUPERSEDED").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-      </label></div>
+      </PageFilterField>
+    </PageFilter>
+    <section className="card overflow-hidden">
       {!query.error && <DataTable<PriceList> caption="Danh sách bảng giá" data={query.data?.data} rowKey={(row) => row.id} pagination={false} loading={query.loading} columns={[
         { id: "code", header: "Mã", render: (row) => row.code },
         { id: "name", header: "Bảng giá", render: (row) => <button className="font-semibold text-[var(--primary)] hover:underline" onClick={() => setId(row.id)}>{row.name}</button> },

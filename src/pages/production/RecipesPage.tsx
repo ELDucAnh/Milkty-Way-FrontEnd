@@ -1,3 +1,4 @@
+import { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import DataTable from "../../components/common/DataTable";
@@ -736,7 +737,7 @@ export default function RecipesPage() {
         ]}
       />
 
-      {/* Sticky FilterBar */}
+      {/* Bộ lọc danh sách */}
       <FilterBar
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
@@ -754,44 +755,50 @@ export default function RecipesPage() {
         }
         filters={
           <>
-            <select
-              aria-label="Lọc nguyên liệu trong công thức"
-              value={ui.ingredientId}
-              onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)] max-w-[205px]"
-            >
-              <option value="ALL">Lọc theo NL: Tất cả nguyên liệu</option>
-              {data.ingredients.map((ing) => (
-                <option key={ing.id} value={ing.id}>
-                  {ing.code} · {ing.name} ({ing.tier ?? "F0"})
-                </option>
-              ))}
-            </select>
+            <PageFilterField label="Nguyên liệu">
+              <select
+                aria-label="Lọc nguyên liệu trong công thức"
+                value={ui.ingredientId}
+                onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
+                className="form-input form-select"
+              >
+                <option value="ALL">Tất cả nguyên liệu</option>
+                {data.ingredients.map((ing) => (
+                  <option key={ing.id} value={ing.id}>
+                    {ing.code} · {ing.name} ({ing.tier ?? "F0"})
+                  </option>
+                ))}
+              </select>
+            </PageFilterField>
 
-            <SegmentedControl
-              ariaLabel="Loại công thức"
-              value={ui.kind}
-              onChange={(next) => setUi((p) => ({ ...p, kind: next }))}
-              options={[
-                { value: "all", label: "Tất cả" },
-                { value: "drink", label: "Pha món" },
-                { value: "prep", label: "Cốt F1" },
-              ]}
-            />
+            <PageFilterField label="Loại công thức" wide>
+              <SegmentedControl
+                ariaLabel="Loại công thức"
+                value={ui.kind}
+                onChange={(next) => setUi((p) => ({ ...p, kind: next }))}
+                options={[
+                  { value: "all", label: "Tất cả" },
+                  { value: "drink", label: "Pha món" },
+                  { value: "prep", label: "Cốt F1" },
+                ]}
+              />
+            </PageFilterField>
 
-            <select
-              aria-label="Lọc trạng thái duyệt"
-              value={ui.approval}
-              onChange={(e) => setUi((p) => ({ ...p, approval: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="all">Mọi trạng thái</option>
-              {Object.entries(STATUS_LABEL).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
+            <PageFilterField label="Trạng thái duyệt">
+              <select
+                aria-label="Lọc trạng thái duyệt"
+                value={ui.approval}
+                onChange={(e) => setUi((p) => ({ ...p, approval: e.target.value }))}
+                className="form-input form-select"
+              >
+                <option value="all">Mọi trạng thái</option>
+                {Object.entries(STATUS_LABEL).map(([k, l]) => (
+                  <option key={k} value={k}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </PageFilterField>
           </>
         }
         sortMenu={
@@ -829,7 +836,7 @@ export default function RecipesPage() {
           {rowsWithMatch.length === 0 ? (
             <EmptyState
               title="Không có công thức phù hợp với tiêu chí lọc."
-              actionLabel="Xóa bộ lọc"
+              actionLabel="Xóa lọc"
               onAction={() =>
                 setUi({
                   search: "",

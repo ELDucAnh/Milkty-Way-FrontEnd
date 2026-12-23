@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import CashShiftReconciliationInbox from "../sales/CashShiftReconciliationInbox";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -586,23 +587,23 @@ export default function ShiftReconciliationPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
           stores={data.stores}
           allLabel="Toàn chuỗi (Giám sát)"
+          info={<InfoTip
+              title="Quy tắc kiểm kê & chốt ca"
+            summary={
+              isAdminOversight
+                ? "Quản trị chuỗi xem toàn bộ lịch sử đối soát và phân công nhân sự các chi nhánh. Quản lý từng chi nhánh chịu trách nhiệm lập và chốt ca của đúng chi nhánh mình. Biên bản Đã chốt được khóa cứng."
+                : "Nhân sự Mở ca / Kiểm kê / Người duyệt phải thuộc đúng chi nhánh hiện tại và Người duyệt khác Người đếm. Biên bản đã chốt sẽ khóa cứng để bảo toàn lịch sử."
+            }
+          />}
         />
-        <InfoTip
-          title="Quy tắc kiểm kê & chốt ca"
-          summary={
-            isAdminOversight
-              ? "Quản trị chuỗi xem toàn bộ lịch sử đối soát và phân công nhân sự các chi nhánh. Quản lý từng chi nhánh chịu trách nhiệm lập và chốt ca của đúng chi nhánh mình. Biên bản Đã chốt được khóa cứng."
-              : "Nhân sự Mở ca / Kiểm kê / Người duyệt phải thuộc đúng chi nhánh hiện tại và Người duyệt khác Người đếm. Biên bản đã chốt sẽ khóa cứng để bảo toàn lịch sử."
-          }
-        />
-      </div>
+      </PageFilter>
 
       <CashShiftReconciliationInbox activeBranch={activeBranch} />
 
@@ -659,16 +660,19 @@ export default function ShiftReconciliationPage() {
           }))
         }
         filters={
-          <SegmentedControl<"all" | ReconciliationStatus>
-            value={ui.tab}
-            onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
-            options={[
-              { value: "all", label: "Tất cả", badge: tabCounts.all },
-              { value: "pending", label: "Chờ duyệt", badge: tabCounts.pending },
-              { value: "draft", label: "Nháp", badge: tabCounts.draft },
-              { value: "approved", label: "Đã khóa", badge: tabCounts.approved },
-            ]}
-          />
+          <PageFilterField label="Trạng thái đối soát" wide>
+            <SegmentedControl<"all" | ReconciliationStatus>
+              ariaLabel="Trạng thái đối soát"
+              value={ui.tab}
+              onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
+              options={[
+                { value: "all", label: "Tất cả", badge: tabCounts.all },
+                { value: "pending", label: "Chờ duyệt", badge: tabCounts.pending },
+                { value: "draft", label: "Nháp", badge: tabCounts.draft },
+                { value: "approved", label: "Đã khóa", badge: tabCounts.approved },
+              ]}
+            />
+          </PageFilterField>
         }
         sortMenu={
           <SortMenu
@@ -1258,8 +1262,9 @@ export default function ShiftReconciliationPage() {
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-medium text-[var(--muted)]" htmlFor="staff-br-filter">
+          <PageFilter label="Bộ lọc phân công nhân sự">
+            <div>
+            <label className="form-label" htmlFor="staff-br-filter">
               Xem nhân sự chi nhánh:
             </label>
             <select
@@ -1271,7 +1276,7 @@ export default function ShiftReconciliationPage() {
                   setNewStaffForm((c) => ({ ...c, storeId: e.target.value }));
                 }
               }}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              className="form-input form-select"
             >
               <option value="ALL">Tất cả chi nhánh</option>
               {data.stores.map((s) => (
@@ -1280,7 +1285,8 @@ export default function ShiftReconciliationPage() {
                 </option>
               ))}
             </select>
-          </div>
+            </div>
+          </PageFilter>
 
           {/* Quick Add Staff Form */}
           <form

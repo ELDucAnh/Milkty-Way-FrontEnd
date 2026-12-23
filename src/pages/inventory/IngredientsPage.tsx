@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useState, type FormEvent } from "react";
 import { can } from "../../utils/auth";
@@ -59,12 +60,22 @@ export default function IngredientsPage() {
 
             <section className="card mb-6 border-l-4 border-[var(--warning)]"><h2 className="text-sm font-bold mb-1">Tồn khả dụng theo lô</h2><p className="text-sm text-[var(--muted)]">Tồn khả dụng là tổng số lượng các lô còn hạn, đạt chất lượng và chưa bị khóa tại vị trí đang xem. Lô cách ly/hết hạn không được tính vào khả dụng.</p></section>
 
-            <section className="card mb-6"><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-end">
-                <div><label className="form-label" htmlFor="ingredient-search">Tìm kiếm</label><input id="ingredient-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nguyên liệu..." /></div>
-                <div><label className="form-label" htmlFor="ingredient-group">Nhóm</label><select id="ingredient-group" className="form-input form-select" value={group} onChange={(event) => setGroup(event.target.value)}><option value="all">Tất cả nhóm</option>{Object.entries(GROUP_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-                <div><label className="form-label" htmlFor="ingredient-status">Trạng thái lô/tồn</label><select id="ingredient-status" className="form-input form-select" disabled><option>Chưa có dữ liệu lô/tồn</option></select></div>
-                <div className="flex gap-2"><button type="button" className="btn btn-secondary" onClick={clearFilters}>Xóa lọc</button><button type="button" className="btn btn-primary" onClick={() => setApplied({ search, group })}>Áp dụng</button></div>
-            </div></section>
+            <PageFilter onClear={clearFilters} onApply={() => setApplied({ search, group })}>
+                <PageFilterField label="Tìm kiếm" htmlFor="ingredient-search">
+                    <input id="ingredient-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nguyên liệu..." />
+                </PageFilterField>
+                <PageFilterField label="Nhóm" htmlFor="ingredient-group">
+                    <select id="ingredient-group" className="form-input form-select" value={group} onChange={(event) => setGroup(event.target.value)}>
+                        <option value="all">Tất cả nhóm</option>
+                        {Object.entries(GROUP_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                </PageFilterField>
+                <PageFilterField label="Trạng thái lô/tồn" htmlFor="ingredient-status">
+                    <select id="ingredient-status" className="form-input form-select" disabled>
+                        <option>Chưa có dữ liệu lô/tồn</option>
+                    </select>
+                </PageFilterField>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh mục nguyên liệu</h2><p className="text-sm text-[var(--muted)] mt-1">Một nguyên liệu có thể có nhiều lô với hạn dùng và chất lượng khác nhau.</p></div>{canManage && <button className="btn btn-primary" onClick={() => setAdding(true)}>Thêm nguyên liệu</button>}</div>
                 {items.error && <div className="p-4"><InventoryError message={items.error} retry={items.reload} /></div>}

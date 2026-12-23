@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import "./promotions.css";
 import PromotionActions, { ActionDialog } from "./PromotionActions";
@@ -513,18 +514,67 @@ export default function PromotionsPage() {
                 </p>
             )}
 
-            <section
-                aria-label="Danh sách khuyến mãi"
-                className="card data-list-card"
+            <PageFilter
+                label="Bộ lọc khuyến mãi"
+                onSubmit={event => {
+                    event.preventDefault();
+                    if (dataError) retryFailed();
+                    setFilters({ ...draftFilters });
+                }}
+                onClear={() => {
+                    setFilters(emptyFilters);
+                    setDraftFilters(emptyFilters);
+                }}
             >
-                <form
-                    className="data-list-toolbar"
-                    onSubmit={event => {
-                        event.preventDefault();
-                        if (dataError) retryFailed();
-                        setFilters({ ...draftFilters });
-                    }}
-                >
+                <PageFilterField label="Tìm kiếm" htmlFor="promotion-search">
+                    <input
+                        id="promotion-search"
+                        type="search"
+                        className="form-input"
+                        placeholder="Mã, tên, quy định..."
+                        value={draftFilters.search}
+                        onChange={event => setDraftFilters(current => ({
+                            ...current,
+                            search: event.target.value,
+                        }))}
+                    />
+                </PageFilterField>
+                <PageFilterField label="Trạng thái" htmlFor="promotion-status">
+                    <select
+                        id="promotion-status"
+                        className="form-input form-select"
+                        value={draftFilters.status}
+                        onChange={event => setDraftFilters(current => ({
+                            ...current,
+                            status: event.target.value,
+                        }))}
+                    >
+                        <option value="">Mọi trạng thái</option>
+                        {Object.entries(statusLabels).map(([value, label]) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
+                    </select>
+                </PageFilterField>
+                <PageFilterField label="Kênh bán" htmlFor="promotion-channel">
+                    <select
+                        id="promotion-channel"
+                        className="form-input form-select"
+                        value={draftFilters.channel}
+                        onChange={event => setDraftFilters(current => ({
+                            ...current,
+                            channel: event.target.value,
+                        }))}
+                    >
+                        <option value="">Mọi kênh</option>
+                        {Object.entries(channelLabels).map(([value, label]) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
+                    </select>
+                </PageFilterField>
+            </PageFilter>
+
+            <section aria-label="Danh sách khuyến mãi" className="card data-list-card">
+                <div className="p-4 border-b border-[var(--border)]">
                     <div className="data-list-summary">
                         <span>
                             Tổng <strong>{rows.length}</strong>
@@ -550,85 +600,7 @@ export default function PromotionsPage() {
                         </span>
                     </div>
 
-                    <div className="search-box data-list-search">
-                        <svg
-                            className="search-icon"
-                            width="15"
-                            height="15"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.65"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                        >
-                            <circle cx="10.5" cy="10.5" r="6.5" />
-                            <path d="m16 16 4 4" />
-                        </svg>
-
-                        <input
-                            aria-label="Tìm khuyến mãi"
-                            type="search"
-                            className="form-input"
-                            placeholder="Mã, tên, quy định..."
-                            value={draftFilters.search}
-                            onChange={event => setDraftFilters(current => ({
-                                ...current,
-                                search: event.target.value,
-                            }))}
-                        />
-                    </div>
-
-                    <select
-                        aria-label="Lọc trạng thái"
-                        className="form-input form-select data-list-status-filter"
-                        value={draftFilters.status}
-                        onChange={event => setDraftFilters(current => ({
-                            ...current,
-                            status: event.target.value,
-                        }))}
-                    >
-                        <option value="">Mọi trạng thái</option>
-                        {Object.entries(statusLabels).map(([value, label]) => (
-                            <option key={value} value={value}>
-                                {label}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        aria-label="Lọc kênh bán"
-                        className="form-input form-select data-list-channel-filter"
-                        value={draftFilters.channel}
-                        onChange={event => setDraftFilters(current => ({
-                            ...current,
-                            channel: event.target.value,
-                        }))}
-                    >
-                        <option value="">Mọi kênh</option>
-                        {Object.entries(channelLabels).map(([value, label]) => (
-                            <option key={value} value={value}>
-                                {label}
-                            </option>
-                        ))}
-                    </select>
-
-                    <button type="submit" className="btn btn-primary btn-sm">
-                        Lọc
-                    </button>
-
-                    <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                            setFilters(emptyFilters);
-                            setDraftFilters(emptyFilters);
-                        }}
-                    >
-                        Xóa lọc
-                    </button>
-                </form>
+                </div>
 
                 <DataTable>
                     <table className="data-table data-table--detail w-full table-fixed min-w-[1100px]">

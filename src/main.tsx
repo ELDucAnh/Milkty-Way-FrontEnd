@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "../assets/css/app.css";
 import "./input.css";
+import "./components/common/page-filter.css";
 
 const rootElement = document.getElementById("root");
 

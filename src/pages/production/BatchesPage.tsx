@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
 import { useMemo, useState, type FormEvent } from "react";
@@ -967,19 +968,19 @@ export default function BatchesPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
           stores={data.stores}
           allLabel="Toàn chuỗi (Bếp trung tâm)"
+          info={<InfoTip
+              title="Quản lý mẻ & truy vết 2 chiều"
+            summary="Theo dõi đầy đủ vòng đời từ Lô nguyên liệu F0 (NCC/PO) -> Mẻ bán thành phẩm F1 -> Phân phối về từng chi nhánh -> Món bán tại quầy POS."
+          />}
         />
-        <InfoTip
-          title="Quản lý mẻ & truy vết 2 chiều"
-          summary="Theo dõi đầy đủ vòng đời từ Lô nguyên liệu F0 (NCC/PO) -> Mẻ bán thành phẩm F1 -> Phân phối về từng chi nhánh -> Món bán tại quầy POS."
-        />
-      </div>
+      </PageFilter>
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip
@@ -1022,7 +1023,7 @@ export default function BatchesPage() {
         ]}
       />
 
-      {/* Sticky FilterBar */}
+      {/* Bộ lọc danh sách */}
       <FilterBar
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
@@ -1045,23 +1046,25 @@ export default function BatchesPage() {
           }))
         }
         filters={
-          <select
-            aria-label="Lọc trạng thái mẻ"
-            value={ui.status}
-            onChange={(e) =>
-              setUi((p) => ({
-                ...p,
-                status: e.target.value as "all" | BatchStatus,
-              }))
-            }
-            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-          >
-            <option value="all">Tất cả trạng thái</option>
-            <option value="processing">Đang chế biến</option>
-            <option value="planned">Kế hoạch</option>
-            <option value="completed">Đã hoàn thành</option>
-            <option value="held">Tạm giữ QC</option>
-          </select>
+          <PageFilterField label="Trạng thái mẻ">
+            <select
+              aria-label="Lọc trạng thái mẻ"
+              value={ui.status}
+              onChange={(e) =>
+                setUi((p) => ({
+                  ...p,
+                  status: e.target.value as "all" | BatchStatus,
+                }))
+              }
+              className="form-input form-select"
+            >
+              <option value="all">Tất cả trạng thái</option>
+              <option value="processing">Đang chế biến</option>
+              <option value="planned">Kế hoạch</option>
+              <option value="completed">Đã hoàn thành</option>
+              <option value="held">Tạm giữ QC</option>
+            </select>
+          </PageFilterField>
         }
         sortMenu={
           <SortMenu
@@ -1077,7 +1080,7 @@ export default function BatchesPage() {
         {filteredBatches.length === 0 ? (
           <EmptyState
             title="Không có mẻ chế biến nào khớp bộ lọc hiện tại."
-            actionLabel="Xóa bộ lọc"
+            actionLabel="Xóa lọc"
             onAction={() =>
               setUi((p) => ({ ...p, search: "", status: "all" }))
             }
@@ -1757,8 +1760,10 @@ export default function BatchesPage() {
       >
         {traceContext && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <PageFilter label="Bộ lọc truy vết">
+              <PageFilterField label="Hướng truy vết" wide>
               <SegmentedControl<TraceDirection>
+                ariaLabel="Hướng truy vết"
                 value={traceDirection}
                 onChange={setTraceDirection}
                 options={[
@@ -1766,11 +1771,14 @@ export default function BatchesPage() {
                   { value: "reverse", label: "Truy ngược (Món / Quầy → F0)" },
                 ]}
               />
+              </PageFilterField>
+              <PageFilterField label="Chi nhánh" htmlFor="trace-store-filter">
               <select
+                id="trace-store-filter"
                 aria-label="Lọc chi nhánh truy vết"
                 value={traceSelectedStore}
                 onChange={(e) => setTraceSelectedStore(e.target.value)}
-                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
+                className="form-input form-select"
               >
                 <option value="ALL">Tất cả chi nhánh</option>
                 {data.stores.map((s) => (
@@ -1779,7 +1787,8 @@ export default function BatchesPage() {
                   </option>
                 ))}
               </select>
-            </div>
+              </PageFilterField>
+            </PageFilter>
 
             {(() => {
               const stepF0 = (

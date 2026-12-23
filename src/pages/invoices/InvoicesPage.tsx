@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { can, isBranchScoped, isCashier, scopedBranch } from "../../utils/auth";
@@ -305,23 +306,20 @@ export default function InvoicesPage() {
           {invoiceLoadError}
         </div>
       )}
-      <div className="filter-bar mb-5">
-        <div className="search-box flex-1 min-w-[200px]">
-          <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
+      <PageFilter>
+        <PageFilterField label="Tìm kiếm" htmlFor="invoice-search">
+          <input id="invoice-search"
             type="text"
-            className="form-input h-[38px] text-[13px]"
+            className="form-input"
             placeholder="Tìm mã hóa đơn, tên khách, số điện thoại..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <select
-          className="form-input form-select h-[38px] text-[13px] min-w-[140px]"
-          aria-label="Lọc theo chi nhánh"
+        </PageFilterField>
+        <PageFilterField label="Chi nhánh" htmlFor="invoice-branch">
+          <select
+          className="form-input form-select"
+          id="invoice-branch"
           disabled={isBranchScoped()} value={scopedBranch() ?? selectedBranch}
           onChange={(e) => setSelectedBranch(e.target.value)}
         >
@@ -331,10 +329,12 @@ export default function InvoicesPage() {
               {b.code} - {b.name}
             </option>
           ))}
-        </select>
-        <select
-          className="form-input form-select h-[38px] text-[13px] min-w-[140px]"
-          aria-label="Lọc theo loại hóa đơn"
+          </select>
+        </PageFilterField>
+        <PageFilterField label="Loại hóa đơn" htmlFor="invoice-type">
+          <select
+          className="form-input form-select"
+          id="invoice-type"
           value={selectedType}
           onChange={(e) => setSelectedType(e.target.value)}
         >
@@ -343,10 +343,12 @@ export default function InvoicesPage() {
           <option value="Giao Hàng">Giao Hàng Online</option>
           <option value="Đơn Sỉ B2B">Đơn Bán Sỉ (B2B)</option>
           <option value="Hoàn Tiền">Biên Lai Hoàn Tiền</option>
-        </select>
-        <select
-          className="form-input form-select h-[38px] text-[13px] min-w-[140px]"
-          aria-label="Lọc theo trạng thái"
+          </select>
+        </PageFilterField>
+        <PageFilterField label="Trạng thái" htmlFor="invoice-status">
+          <select
+          className="form-input form-select"
+          id="invoice-status"
           value={selectedStatus}
           onChange={(e) => setSelectedStatus(e.target.value)}
         >
@@ -356,9 +358,9 @@ export default function InvoicesPage() {
           <option value="Chờ Thanh Toán">Chờ Thanh Toán</option>
           <option value="Hoàn Một Phần / Đã Điều Chỉnh">Hoàn Một Phần / Đã Điều Chỉnh</option>
           <option value="Đã Hoàn Tiền">Đã Hoàn Tiền</option>
-        </select>
-      </div>
-
+          </select>
+        </PageFilterField>
+        </PageFilter>
       {/* Bảng hóa đơn */}
       <section aria-label="Bảng danh sách hóa đơn">
         <div className="card p-0 overflow-hidden">

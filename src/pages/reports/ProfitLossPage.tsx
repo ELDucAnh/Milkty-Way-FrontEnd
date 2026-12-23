@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { useToast } from "../../components/common/useToast";
@@ -350,7 +351,7 @@ export default function ProfitLossPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
@@ -359,12 +360,12 @@ export default function ProfitLossPage() {
           }
           stores={data.stores}
           allLabel="Toàn chuỗi (12 CN)"
+          info={<InfoTip
+              title="Báo cáo tài chính & hiệu quả khuyến mãi"
+            summary="Tổng hợp doanh thu, tổng chi phí (giá vốn nguyên liệu + chi phí vận hành + khuyến mãi), nghĩa vụ thuế và lợi nhuận ròng sau thuế theo chi nhánh hoặc từng chiến dịch ưu đãi."
+          />}
         />
-        <InfoTip
-          title="Báo cáo tài chính & hiệu quả khuyến mãi"
-          summary="Tổng hợp doanh thu, tổng chi phí (giá vốn nguyên liệu + chi phí vận hành + khuyến mãi), nghĩa vụ thuế và lợi nhuận ròng sau thuế theo chi nhánh hoặc từng chiến dịch ưu đãi."
-        />
-      </div>
+      </PageFilter>
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip
@@ -454,19 +455,22 @@ export default function ProfitLossPage() {
           }))
         }
         filters={
-          <SegmentedControl<PlTab>
-            value={ui.tab}
-            onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
-            options={[
-              { value: "branches", label: "P&L Chi nhánh", badge: scopedRows.length },
-              {
-                value: "promotions",
-                label: "Kết quả Khuyến mãi",
-                badge: filteredPromotions.length,
-              },
-              { value: "trend", label: "Xu hướng 6 tháng" },
-            ]}
-          />
+          <PageFilterField label="Loại báo cáo" wide>
+            <SegmentedControl<PlTab>
+              ariaLabel="Loại báo cáo"
+              value={ui.tab}
+              onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
+              options={[
+                { value: "branches", label: "P&L Chi nhánh", badge: scopedRows.length },
+                {
+                  value: "promotions",
+                  label: "Kết quả Khuyến mãi",
+                  badge: filteredPromotions.length,
+                },
+                { value: "trend", label: "Xu hướng 6 tháng" },
+              ]}
+            />
+          </PageFilterField>
         }
         sortMenu={
           ui.tab === "branches" ? (
@@ -485,7 +489,7 @@ export default function ProfitLossPage() {
           {scopedRows.length === 0 ? (
             <EmptyState
               title="Không có dữ liệu chi nhánh phù hợp bộ lọc."
-              actionLabel="Đặt lại bộ lọc"
+              actionLabel="Xóa lọc"
               onAction={() =>
                 setUi((p) => ({
                   ...p,

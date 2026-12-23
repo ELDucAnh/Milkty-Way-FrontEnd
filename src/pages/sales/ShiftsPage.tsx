@@ -1,3 +1,4 @@
+import PageFilter from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getBackendStaff } from "../../utils/backend-auth";
@@ -299,7 +300,8 @@ export default function ShiftsPage() {
             </section>
 
             {!shiftSnapshot.error && (
-                <section className="card mb-4">
+                <PageFilter label="Chọn ca để xem và bàn giao">
+                    <div>
                     <label
                         className="form-label"
                         htmlFor="selected-shift"
@@ -331,10 +333,12 @@ export default function ShiftsPage() {
                             </option>
                         ))}
                     </select>
+                    </div>
+                    <div className="page-filter-actions">
 
                     <button
                         type="button"
-                        className="btn btn-secondary mt-3"
+                        className="btn btn-secondary"
                         onClick={refresh}
                     >
                         Tải lại dữ liệu
@@ -343,7 +347,8 @@ export default function ShiftsPage() {
                     <p className="text-xs text-[var(--muted)] mt-2">
                         Tải lại sẽ xóa phần kiểm kê chưa gửi.
                     </p>
-                </section>
+                    </div>
+                </PageFilter>
             )}
 
             {!shiftSnapshot.error && selectedId && !selectedShift && (

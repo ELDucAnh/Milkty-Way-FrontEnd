@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -226,19 +227,19 @@ export default function StoreIngredientsPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
           stores={data.stores}
           allLabel="Toàn chuỗi (Tổng hợp)"
+          info={<InfoTip
+              title="Quy tắc tồn quầy chi nhánh"
+            summary="Chỉ hiển thị tồn khả dụng của đúng chi nhánh đang phụ trách. Ngưỡng an toàn từng chi nhánh phản ánh nhu cầu thực tế trong ngày."
+          />}
         />
-        <InfoTip
-          title="Quy tắc tồn quầy chi nhánh"
-          summary="Chỉ hiển thị tồn khả dụng của đúng chi nhánh đang phụ trách. Ngưỡng an toàn từng chi nhánh phản ánh nhu cầu thực tế trong ngày."
-        />
-      </div>
+      </PageFilter>
 
       <KpiStrip
         items={[
@@ -300,22 +301,24 @@ export default function StoreIngredientsPage() {
           }))
         }
         filters={
-          <select
-            aria-label="Lọc trạng thái quầy"
-            value={ui.statusFilter}
-            onChange={(e) =>
-              setUi((p) => ({
-                ...p,
-                statusFilter: e.target.value as "all" | "low" | "expiring" | "ok",
-              }))
-            }
-            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-          >
-            <option value="all">Tất cả trạng thái</option>
-            <option value="low">Dưới ngưỡng quầy</option>
-            <option value="expiring">Cận hạn ≤ 3 ngày</option>
-            <option value="ok">Đủ định mức</option>
-          </select>
+          <PageFilterField label="Trạng thái">
+            <select
+              aria-label="Lọc trạng thái quầy"
+              value={ui.statusFilter}
+              onChange={(e) =>
+                setUi((p) => ({
+                  ...p,
+                  statusFilter: e.target.value as "all" | "low" | "expiring" | "ok",
+                }))
+              }
+              className="form-input form-select"
+            >
+              <option value="all">Tất cả trạng thái</option>
+              <option value="low">Dưới ngưỡng quầy</option>
+              <option value="expiring">Cận hạn ≤ 3 ngày</option>
+              <option value="ok">Đủ định mức</option>
+            </select>
+          </PageFilterField>
         }
         sortMenu={
           <SortMenu
@@ -330,7 +333,7 @@ export default function StoreIngredientsPage() {
         {filteredRows.length === 0 ? (
           <EmptyState
             title="Không có nguyên liệu quầy phù hợp bộ lọc."
-            actionLabel="Xóa bộ lọc"
+            actionLabel="Xóa lọc"
             onAction={() =>
               setUi((p) => ({ ...p, search: "", statusFilter: "all" }))
             }

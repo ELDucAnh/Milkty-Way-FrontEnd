@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import IngredientSearch from "../../components/common/IngredientSearch";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
@@ -700,7 +701,7 @@ export default function DistributionPlanningPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
@@ -710,12 +711,12 @@ export default function DistributionPlanningPage() {
           }}
           stores={data.stores}
           allLabel="Toàn chuỗi (Kho Tổng)"
+          info={<InfoTip
+              title="Quy tắc 2 lớp: Cố định & Tạm thời"
+            summary="Kế hoạch cố định là định mức ngày gốc tại Kho Tổng. Khi chi nhánh báo thiếu đột xuất, lượng tăng tạm thời chỉ cộng trong khoảng ngày hiệu lực và tự hết hạn — không làm lệch kế hoạch các tuần tiếp theo trừ khi được chọn Biến thành cố định."
+          />}
         />
-        <InfoTip
-          title="Quy tắc 2 lớp: Cố định & Tạm thời"
-          summary="Kế hoạch cố định là định mức ngày gốc tại Kho Tổng. Khi chi nhánh báo thiếu đột xuất, lượng tăng tạm thời chỉ cộng trong khoảng ngày hiệu lực và tự hết hạn — không làm lệch kế hoạch các tuần tiếp theo trừ khi được chọn Biến thành cố định."
-        />
-      </div>
+      </PageFilter>
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip
@@ -783,11 +784,8 @@ export default function DistributionPlanningPage() {
       {ui.tab === "matrix" && (
         <div className="space-y-3">
           {/* Matrix Controls Bar */}
-          <div className="card p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-[var(--muted)]">
-                Nguyên liệu:
-              </span>
+          <PageFilter label="Bộ lọc kế hoạch phân phối">
+            <PageFilterField label="Nguyên liệu">
               <IngredientSearch
                 value={activeIngredientId}
                 onChange={(next) => {
@@ -799,19 +797,21 @@ export default function DistributionPlanningPage() {
                   label: `${ing.code} · ${ing.name} (${ing.tier ?? "F0"})`,
                 }))}
               />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+            </PageFilterField>
+            <PageFilterField label="Ngày kế hoạch" htmlFor="planning-date">
               <input
                 type="date"
-                aria-label="Ngày kế hoạch"
-                className="form-input w-auto"
+                id="planning-date"
+                className="form-input"
                 value={selectedDate}
                 onChange={event => {
                   if (event.target.value) selectDate(event.target.value);
                 }}
               />
+            </PageFilterField>
+            <PageFilterField label="Khoảng ngày">
               <SegmentedControl<"7" | "14" | "30">
+                ariaLabel="Khoảng ngày"
                 value={String(ui.horizon) as "7" | "14" | "30"}
                 onChange={(next) => {
                   setSelectedCell(null);
@@ -823,37 +823,37 @@ export default function DistributionPlanningPage() {
                   { value: "30", label: "30 ngày" },
                 ]}
               />
-              <div className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] overflow-hidden text-xs">
-                <button
+            </PageFilterField>
+            <div className="page-filter-actions">
+              <button
                   type="button"
                   aria-label="Lùi khoảng ngày"
-                  className="px-2 py-1 hover:bg-[var(--surface)] inline-flex items-center"
+                  className="btn btn-secondary"
                   onClick={() => selectDate(relativeDateISO(-ui.horizon, selectedDate))}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                     <polyline points="15 18 9 12 15 6" />
                   </svg>
                 </button>
-                <button
+              <button
                   type="button"
-                  className="px-2.5 py-1 border-x border-[var(--border)] font-medium hover:bg-[var(--surface)]"
+                  className="btn btn-secondary"
                   onClick={() => selectDate(today)}
                 >
                   Hôm nay
                 </button>
-                <button
+              <button
                   type="button"
                   aria-label="Tiến khoảng ngày"
-                  className="px-2 py-1 hover:bg-[var(--surface)] inline-flex items-center"
+                  className="btn btn-secondary"
                   onClick={() => selectDate(relativeDateISO(ui.horizon, selectedDate))}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                     <polyline points="9 18 15 12 9 6" />
                   </svg>
                 </button>
-              </div>
             </div>
-          </div>
+          </PageFilter>
 
           {/* Selected Cell Interactive Action Bar / Popover */}
           {selectedCellDetail && (
@@ -1244,10 +1244,11 @@ export default function DistributionPlanningPage() {
 
       {/* TAB 3: DISTRIBUTION & OVERRIDE HISTORY */}
       {ui.tab === "history" && (
-        <section className="card p-0 overflow-hidden">
-          <div className="p-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+        <>
+          <PageFilter label="Bộ lọc lịch sử phân phối">
+            <PageFilterField label="Loại biến động" wide>
               <SegmentedControl<"all" | DistributionHistoryItem["actionType"]>
+                ariaLabel="Loại biến động"
                 value={ui.historyActionFilter}
                 onChange={(next) =>
                   setUi((p) => ({ ...p, historyActionFilter: next }))
@@ -1259,16 +1260,18 @@ export default function DistributionPlanningPage() {
                   { value: "promote_to_fixed", label: "Đã chuyển cố định" },
                 ]}
               />
-            </div>
-            <button
+            </PageFilterField>
+            <div className="page-filter-actions">
+              <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-secondary"
               onClick={exportHistoryCsv}
             >
               Xuất CSV lịch sử
             </button>
-          </div>
-
+            </div>
+          </PageFilter>
+          <section className="card p-0 overflow-hidden">
           {filteredHistory.length === 0 ? (
             <EmptyState title="Chưa có lịch sử phân phối phù hợp bộ lọc." />
           ) : (
@@ -1334,6 +1337,7 @@ export default function DistributionPlanningPage() {
             </div>
           )}
         </section>
+        </>
       )}
 
       {/* TAB 4: PER-SHIFT DISTRIBUTION PLANS */}

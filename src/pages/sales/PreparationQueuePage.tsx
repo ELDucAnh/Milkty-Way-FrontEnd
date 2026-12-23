@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { can, currentStaff } from "../../utils/auth";
 import { getBackendBranchId } from "../../utils/backend-auth";
@@ -181,13 +182,10 @@ export default function PreparationQueuePage() {
                 </div>
             </div>
 
-            <section
-                className="card overflow-hidden !p-0"
-                aria-label="Bộ lọc hàng đợi"
-            >
-                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-5">
+            <PageFilter label="Bộ lọc hàng đợi">
+                <PageFilterField label="Trạng thái pha chế" wide>
                     <div
-                        className="flex flex-wrap gap-2"
+                        className="page-filter-actions"
                         aria-label="Trạng thái pha chế"
                     >
                         {counters.map(counter => (
@@ -195,7 +193,7 @@ export default function PreparationQueuePage() {
                                 key={counter.value}
                                 type="button"
                                 aria-pressed={statusFilter === counter.value}
-                                className={`btn btn-sm ${statusFilter === counter.value
+                                className={`btn ${statusFilter === counter.value
                                         ? "btn-primary"
                                         : "btn-secondary"
                                     }`}
@@ -214,14 +212,15 @@ export default function PreparationQueuePage() {
                             </button>
                         ))}
                     </div>
-
+                </PageFilterField>
+                <PageFilterField label="Cách xem hàng đợi">
                     <div
-                        className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--background)] p-1"
+                        className="page-filter-actions"
                         aria-label="Cách xem hàng đợi"
                     >
                         <button
                             type="button"
-                            className={`btn btn-sm ${viewMode === "table"
+                            className={`btn ${viewMode === "table"
                                     ? "btn-primary"
                                     : "btn-secondary"
                                 }`}
@@ -233,7 +232,7 @@ export default function PreparationQueuePage() {
 
                         <button
                             type="button"
-                            className={`btn btn-sm ${viewMode === "cards"
+                            className={`btn ${viewMode === "cards"
                                     ? "btn-primary"
                                     : "btn-secondary"
                                 }`}
@@ -243,48 +242,31 @@ export default function PreparationQueuePage() {
                             Thẻ KDS gọn
                         </button>
                     </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 md:px-5">
-                    <div className="search-box min-w-0 flex-[1_1_240px]">
-                        <svg
-                            className="search-icon"
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                        >
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="m16 16 4 4" />
-                        </svg>
-
-                        <input
-                            aria-label="Tìm mã đơn hoặc tên món"
-                            placeholder="Tìm mã đơn / tên món"
-                            className="form-input"
-                            type="search"
-                            value={search}
-                            onChange={event => setSearch(event.target.value)}
-                        />
-                    </div>
-
+                </PageFilterField>
+                <PageFilterField label="Tìm kiếm" htmlFor="prep-search">
+                    <input
+                        id="prep-search"
+                        placeholder="Tìm mã đơn / tên món"
+                        className="form-input"
+                        type="search"
+                        value={search}
+                        onChange={event => setSearch(event.target.value)}
+                    />
+                </PageFilterField>
+                <PageFilterField label="Chi nhánh" htmlFor="prep-branch">
                     <select
-                        aria-label="Chi nhánh"
+                        id="prep-branch"
                         disabled
-                        className="form-input form-select !w-auto max-w-full flex-[1_1_220px] md:flex-none"
+                        className="form-input form-select"
                         value={branchId ?? ""}
                     >
                         <option value={branchId ?? ""}>{branchCode || "Chưa được phân công chi nhánh"}</option>
                     </select>
-
+                </PageFilterField>
+                <PageFilterField label="Số dòng hiển thị" htmlFor="prep-page-size">
                     <select
-                        aria-label="Số dòng hiển thị"
-                        className="form-input form-select !w-auto"
+                        id="prep-page-size"
+                        className="form-input form-select"
                         value={pageSize}
                         onChange={event =>
                             setPageSize(Number(event.target.value))
@@ -294,8 +276,8 @@ export default function PreparationQueuePage() {
                         <option value={10}>10 đơn/trang</option>
                         <option value={20}>20 đơn/trang</option>
                     </select>
-                </div>
-            </section>
+                </PageFilterField>
+            </PageFilter>
             {loadError && (<div
                 role="alert"
                 className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"

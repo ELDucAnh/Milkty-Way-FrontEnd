@@ -1,3 +1,4 @@
+import PageFilter from "../../components/common/PageFilter";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
@@ -37,7 +38,7 @@ function FilterSelect({ name, label, value, options, onChange, disabled, placeho
     return (
         <div className="min-w-0">
             <label className="form-label" htmlFor={`sale-${name}`}>{label}</label>
-            <select id={`sale-${name}`} className="form-input form-select w-full h-11" value={value}
+            <select id={`sale-${name}`} className="form-input form-select" value={value}
                 onChange={event => onChange(event.target.value)} disabled={disabled}>
                 <option value="">{placeholder}</option>
                 {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
@@ -214,15 +215,23 @@ export default function SalesListPage() {
                 </div>
             </section>}
 
-            <section className="card mb-6" aria-labelledby="sales-filter-title">
-                <h2 id="sales-filter-title" className="card-title mb-4">Bộ lọc đơn hàng</h2>
-                <form className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-end" onSubmit={event => {
+            <PageFilter label="Bộ lọc đơn hàng"
+                header={<h2 className="card-title mb-4">Bộ lọc đơn hàng</h2>}
+                onSubmit={event => {
                     event.preventDefault();
                     applyFilters({ ...filters, q: filters.q.trim() });
-                }}>
+                }}
+                onClear={() => { setFilters(emptyFilters); applyFilters(emptyFilters); }}
+                footer={(branchQuery.error || shifts.error) && (
+                    <div className="mt-3 space-y-2">
+                        <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
+                        <InventoryError message={shifts.error} retry={shifts.reload} />
+                    </div>
+                )}
+            >
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-search">Tìm đơn</label>
-                        <input id="sale-search" type="search" className="form-input w-full h-11" maxLength={100}
+                        <input id="sale-search" type="search" className="form-input" maxLength={100}
                             placeholder="Mã đơn, tên khách hoặc SĐT..." value={filters.q} onChange={event => changeFilter("q", event.target.value)} />
                     </div>
                     {groups.map(group => <FilterSelect key={group.name} name={group.name} label={group.label} options={group.options}
@@ -232,25 +241,15 @@ export default function SalesListPage() {
                             (group.name === "shift" && (!shiftBranchId || shifts.loading || !!shifts.error))} />)}
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-from">Từ ngày</label>
-                        <input id="sale-from" type="date" className="form-input w-full h-11" value={filters.from}
+                        <input id="sale-from" type="date" className="form-input" value={filters.from}
                             max={filters.to || undefined} onChange={event => changeFilter("from", event.target.value)} />
                     </div>
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-to">Đến ngày</label>
-                        <input id="sale-to" type="date" className="form-input w-full h-11" value={filters.to}
+                        <input id="sale-to" type="date" className="form-input" value={filters.to}
                             min={filters.from || undefined} onChange={event => changeFilter("to", event.target.value)} />
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-4 sm:col-span-2 xl:col-span-4">
-                        <button type="submit" className="btn btn-primary h-11">Áp dụng bộ lọc</button>
-                        <button type="button" className="btn btn-secondary h-11" onClick={() => {
-                            setFilters(emptyFilters);
-                            applyFilters(emptyFilters);
-                        }}>Xóa bộ lọc</button>
-                    </div>
-                </form>
-                <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
-                <InventoryError message={shifts.error} retry={shifts.reload} />
-            </section>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden">
                 <InventoryError message={orders.error} retry={orders.reload} />

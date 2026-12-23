@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState, useMemo } from "react";
 import StatCard from "../../components/common/StatCard";
@@ -118,44 +119,10 @@ export default function SalesReportPage() {
             Phân tích doanh thu theo chi nhánh, khung giờ cao điểm, kênh bán và món đồ uống bán chạy.
           </p>
         </div>
-        <div className="flex gap-2.5 flex-wrap items-center">
-          <select
-            className="form-input form-select text-xs w-auto"
-            disabled={!!branchScope}
-            value={selectedBranch}
-            onChange={(e) => setSelectedBranch(e.target.value)}
-          >
-            <option value="">Toàn chuỗi (12 Chi Nhánh)</option>
-            {branchList.map((b) => (
-              <option key={b.code} value={b.code}>
-                {b.code} — {b.name}
-              </option>
-            ))}
-          </select>
+        <div className="page-header-actions">
           <button
             type="button"
-            className={`btn btn-sm ${timeFilter === "day" ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setTimeFilter("day")}
-          >
-            Theo Ngày
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${timeFilter === "week" ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setTimeFilter("week")}
-          >
-            Theo Tuần
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${timeFilter === "month" ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setTimeFilter("month")}
-          >
-            Tháng 10/2026
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary"
             onClick={() =>
               toast.info("Đang khởi tạo tệp báo cáo PDF chuyên sâu...", {
                 title: "Xuất PDF",
@@ -171,6 +138,48 @@ export default function SalesReportPage() {
           </button>
         </div>
       </div>
+      <PageFilter label="Bộ lọc báo cáo doanh thu">
+        <PageFilterField label="Chi nhánh" htmlFor="sales-report-branch">
+          <select
+            id="sales-report-branch" className="form-input form-select"
+            disabled={!!branchScope}
+            value={selectedBranch}
+            onChange={(e) => setSelectedBranch(e.target.value)}
+          >
+            <option value="">Toàn chuỗi (12 Chi Nhánh)</option>
+            {branchList.map((b) => (
+              <option key={b.code} value={b.code}>
+                {b.code} — {b.name}
+              </option>
+            ))}
+          </select>
+        </PageFilterField>
+        <PageFilterField label="Khoảng thời gian" wide>
+          <div className="page-filter-actions">
+            <button
+            type="button"
+            className={`btn ${timeFilter === "day" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setTimeFilter("day")}
+          >
+            Theo Ngày
+          </button>
+<button
+            type="button"
+            className={`btn ${timeFilter === "week" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setTimeFilter("week")}
+          >
+            Theo Tuần
+          </button>
+<button
+            type="button"
+            className={`btn ${timeFilter === "month" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setTimeFilter("month")}
+          >
+            Tháng 10/2026
+          </button>
+          </div>
+        </PageFilterField>
+      </PageFilter>
 
       {/* KPI Summary Cards */}
       <section aria-label="Thống kê doanh thu">

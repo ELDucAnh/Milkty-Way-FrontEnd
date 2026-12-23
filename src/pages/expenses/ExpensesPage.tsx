@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import StatCard from "../../components/common/StatCard";
@@ -287,23 +288,20 @@ export default function ExpensesPage() {
       </section>
 
       {/* Filter Bar */}
-      <div className="filter-bar mb-5 flex flex-wrap gap-3">
-        <div className="search-box flex-1 min-w-[220px]">
-          <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
+      <PageFilter>
+        <PageFilterField label="Tìm kiếm" htmlFor="expense-search">
+          <input id="expense-search"
             type="text"
             className="form-input"
             placeholder="Tìm kiếm phiếu chi, nội dung chi, người lập..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <select
-          className="form-input form-select w-auto"
-          aria-label="Lọc theo chi nhánh"
+        </PageFilterField>
+        <PageFilterField label="Chi nhánh" htmlFor="expense-branch">
+          <select
+          className="form-input form-select"
+          id="expense-branch"
           value={selectedBranch}
           onChange={(e) => setSelectedBranch(e.target.value)}
         >
@@ -313,10 +311,12 @@ export default function ExpensesPage() {
               {b.code} — {b.name}
             </option>
           ))}
-        </select>
-        <select
-          className="form-input form-select w-auto"
-          aria-label="Lọc danh mục chi"
+          </select>
+        </PageFilterField>
+        <PageFilterField label="Danh mục chi" htmlFor="expense-category">
+          <select
+          className="form-input form-select"
+          id="expense-category"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
         >
@@ -327,9 +327,9 @@ export default function ExpensesPage() {
           <option value="Bảo trì máy">Bảo trì máy dập nắp &amp; tủ lạnh</option>
           <option value="Hủy cận date">Hủy nguyên liệu cận date</option>
           <option value="Vật tư quầy">Vật tư quầy &amp; Bao bì</option>
-        </select>
-      </div>
-
+          </select>
+        </PageFilterField>
+        </PageFilter>
       {/* Expense Table */}
       <section aria-label="Bảng sổ chi phí">
         <div className="card p-0 overflow-hidden">

@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useState, useMemo } from "react";
@@ -302,23 +303,19 @@ export default function UsersPage() {
       </section>)}
 
       {/* Filter Bar */}
-      <section aria-label="Bộ lọc nhân viên">
-        <div className="filter-bar mb-5 flex flex-wrap gap-3">
-          <div className="search-box flex-1 min-w-[240px]">
-            <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
+      <PageFilter label="Bộ lọc nhân viên">
+        <PageFilterField label="Tìm kiếm" htmlFor="staff-list-search">
+          <input id="staff-list-search"
               type="text"
               className="form-input"
               placeholder="Tìm theo tên nhân viên, mã nhân sự, số điện thoại..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-          </div>
-          {!branchScope && (<select
-            className="form-input form-select w-auto"
+        </PageFilterField>
+          {!branchScope && (<PageFilterField label="Chi nhánh" htmlFor="staff-list-branch">
+          <select id="staff-list-branch"
+            className="form-input form-select"
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
           >
@@ -331,9 +328,11 @@ export default function UsersPage() {
                 </option>
               );
             })}
-          </select>)}
-          <select
-            className="form-input form-select w-auto"
+          </select>
+        </PageFilterField>)}
+        <PageFilterField label="Vai trò" htmlFor="staff-list-role">
+          <select id="staff-list-role"
+            className="form-input form-select"
             value={selectedRole}
             onChange={(e) => setSelectedRole(e.target.value)}
           >
@@ -343,8 +342,10 @@ export default function UsersPage() {
             <option value="Thu Ngân">Thu Ngân Quầy POS</option>
             <option value="Nhân Viên Kho">Nhân Viên Kho Chi Nhánh</option>
           </select>
-          <select
-            className="form-input form-select w-auto"
+        </PageFilterField>
+        <PageFilterField label="Trạng thái" htmlFor="staff-list-status">
+          <select id="staff-list-status"
+            className="form-input form-select"
             value={selectedShift}
             onChange={(e) => setSelectedShift(e.target.value)}
           >
@@ -352,9 +353,8 @@ export default function UsersPage() {
             <option value="active">Đang trong ca trực</option>
             <option value="inactive">Nghỉ ca / Ngoài giờ</option>
           </select>
-        </div>
-      </section>
-
+        </PageFilterField>
+      </PageFilter>
       {/* Users Table */}
       <section aria-label="Bảng danh sách nhân viên">
         <div className="card p-0 overflow-hidden">

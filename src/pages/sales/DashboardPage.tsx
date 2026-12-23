@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -194,7 +195,27 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="page-header-actions flex-wrap">
+        <div className="page-header-actions">
+          <button
+            type="button"
+            onClick={() => setRulesDrawerOpen(true)}
+            className="btn btn-secondary"
+          >
+            <span>⋯</span>
+            <span>Thuyết minh chỉ số</span>
+          </button>
+        </div>
+      </div>
+
+      <PageFilter label="Bộ lọc tổng quan">
+        <ScopeBadge
+          branchScope={branchScope}
+          value={activeBranch}
+          onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
+          stores={storeOptions ?? demoState.stores}
+          allLabel={storeOptions ? "Toàn chuỗi (" + storeOptions.length + " CN)" : "Toàn chuỗi"}
+        />
+        <PageFilterField label="Đơn vị thời gian" wide>
           <SegmentedControl<TimeUnit>
             ariaLabel="Đơn vị thời gian toàn Dashboard"
             value={ui.timeUnit}
@@ -207,7 +228,8 @@ export default function DashboardPage() {
               { value: "quarter", label: "Quý" },
             ]}
           />
-          <DashboardRange
+        </PageFilterField>
+        <DashboardRange
             period={ui.rangePreset}
             date={date}
             today={today}
@@ -217,27 +239,7 @@ export default function DashboardPage() {
             }))}
             onDate={reportDate => setUi(p => ({ ...p, reportDate }))}
           />
-          <button
-            type="button"
-            onClick={() => setRulesDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
-          >
-            <span>⋯</span>
-            <span>Thuyết minh chỉ số</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
-        <ScopeBadge
-          branchScope={branchScope}
-          value={activeBranch}
-          onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={storeOptions ?? demoState.stores}
-          allLabel={storeOptions ? "Toàn chuỗi (" + storeOptions.length + " CN)" : "Toàn chuỗi"}
-        />
-      </div>
+      </PageFilter>
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip

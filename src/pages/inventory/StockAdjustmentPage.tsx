@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
@@ -434,6 +435,17 @@ export default function StockAdjustmentPage() {
         </div>
       </form>)}
 
+      <PageFilter label="Bộ lọc phiếu kiểm kê">
+        <PageFilterField label="Tìm phiếu kiểm kê" htmlFor="stock-count-search">
+          <input
+            id="stock-count-search"
+            className="form-input"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Tìm mã phiếu hoặc nguyên liệu..."
+          />
+        </PageFilterField>
+      </PageFilter>
       <section className="card p-0 overflow-hidden">
         <div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3">
           <div>
@@ -443,13 +455,6 @@ export default function StockAdjustmentPage() {
               tiêu hao; chênh lệch = lý thuyết − thực đếm.
             </p>
           </div>
-          <input
-            aria-label="Tìm phiếu kiểm kê"
-            className="form-input max-w-sm"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Tìm mã phiếu hoặc nguyên liệu..."
-          />
         </div>
         <DataTable>
           <table className="w-full min-w-[1500px] text-sm text-left">

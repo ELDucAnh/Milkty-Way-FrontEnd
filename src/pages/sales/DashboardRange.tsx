@@ -1,3 +1,4 @@
+import { PageFilterField } from "../../components/common/PageFilter";
 import { useEffect, useState } from "react";
 import type { TimeUnit } from "../../data/sales/charts";
 import { relativeDateISO } from "../shared/business-demo";
@@ -100,42 +101,51 @@ interface Props {
 }
 
 export default function DashboardRange({ period, date, today, onPeriod, onDate }: Props) {
-  const inputClass = "h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--text)]";
   return (
     <>
-      <select
-        aria-label="Khoảng dữ liệu"
-        className={inputClass}
-        value={period}
-        onChange={e => {
-          const next = e.target.value as DashboardPeriod;
-          onPeriod(next, defaultUnit[next]);
-        }}
-      >
-        {Object.entries(periods).map(([key, label]) => (
-          <option key={key} value={key}>{key === "today" ? label + " (" + today + ")" : label}</option>
-        ))}
-      </select>
+      <PageFilterField label="Khoảng dữ liệu" htmlFor="dashboard-period">
+        <select
+          id="dashboard-period"
+          className="form-input form-select"
+          value={period}
+          onChange={e => {
+            const next = e.target.value as DashboardPeriod;
+            onPeriod(next, defaultUnit[next]);
+          }}
+        >
+          {Object.entries(periods).map(([key, label]) => (
+            <option key={key} value={key}>{key === "today" ? label + " (" + today + ")" : label}</option>
+          ))}
+        </select>
+      </PageFilterField>
       {period === "pickDay" && (
-        <input type="date" aria-label="Chọn ngày" className={inputClass} value={date}
+        <PageFilterField label="Chọn ngày" htmlFor="dashboard-pickDay">
+          <input type="date" id="dashboard-pickDay" className="form-input" value={date}
           onChange={e => { if (e.target.value) onDate(e.target.value); }} />
+        </PageFilterField>
       )}
       {period === "pickWeek" && (
-        <input type="week" aria-label="Chọn tuần" className={inputClass} value={weekValue(date)}
+        <PageFilterField label="Chọn tuần" htmlFor="dashboard-pickWeek">
+          <input type="week" id="dashboard-pickWeek" className="form-input" value={weekValue(date)}
           onChange={e => {
             const [year, week] = e.target.value.split("-W");
             if (week) onDate(relativeDateISO((Number(week) - 1) * 7, monday(year + "-01-04")));
           }} />
+        </PageFilterField>
       )}
       {period === "pickMonth" && (
-        <input type="month" aria-label="Chọn tháng" className={inputClass} value={date.slice(0, 7)}
+        <PageFilterField label="Chọn tháng" htmlFor="dashboard-pickMonth">
+          <input type="month" id="dashboard-pickMonth" className="form-input" value={date.slice(0, 7)}
           onChange={e => { if (e.target.value) onDate(e.target.value + "-01"); }} />
+        </PageFilterField>
       )}
       {period === "pickYear" && (
-        <input type="number" aria-label="Chọn năm" min={1000} max={9999}
-          className={inputClass + " w-20"} defaultValue={date.slice(0, 4)}
+        <PageFilterField label="Chọn năm" htmlFor="dashboard-pickYear">
+          <input type="number" id="dashboard-pickYear" min={1000} max={9999}
+          className="form-input" defaultValue={date.slice(0, 4)}
           onChange={e => { if (/^[1-9]\d{3}$/.test(e.target.value)) onDate(e.target.value + "-01-01"); }}
           onBlur={e => { e.target.value = date.slice(0, 4); }} />
+        </PageFilterField>
       )}
     </>
   );
