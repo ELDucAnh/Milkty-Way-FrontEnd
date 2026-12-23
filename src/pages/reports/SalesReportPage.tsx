@@ -300,7 +300,7 @@ export default function SalesReportPage() {
         </div>
 
         {/* Top Món Bán Chạy */}
-        <div className="card p-0 overflow-hidden flex flex-col justify-between">
+        <div className="card p-0 overflow-hidden self-start">
           <div className="py-3 px-5 border-b border-[var(--border)] flex items-center justify-between">
             <h3 className="card-title text-[15px] mb-0">
               Top 5 Món Bán Chạy Nhất {selectedBranch ? `(${branchName ?? "—"})` : "Toàn Chuỗi"}

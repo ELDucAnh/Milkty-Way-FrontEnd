@@ -3815,3 +3815,71 @@ a:focus-visible {
 .overflow-x-auto > table td {
   white-space: nowrap;
 }
+
+@media screen and (max-width: 639px) {
+  .data-table-stacked thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .data-table-stacked tbody,
+  .data-table-stacked tbody tr {
+    display: block;
+  }
+
+  .data-table-stacked tbody tr + tr {
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .data-table-stacked tbody td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
+    gap: 4px 10px;
+    padding: 6px 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+  }
+
+  .data-table-stacked td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .data-table-stacked td[data-label]:has(> .data-table-value:empty) {
+    display: none;
+  }
+}
+
+@media screen and (max-width: 639px) {
+  body:has(.modal-backdrop) #toast-container {
+    top: 4px;
+    pointer-events: none;
+  }
+
+  body:has(.modal-backdrop) .toast-close {
+    pointer-events: auto;
+    top: 6px;
+  }
+
+  body:has(.modal-backdrop) .toast {
+    align-items: center;
+    padding: 5px 12px;
+    gap: 8px;
+  }
+
+  body:has(.modal-backdrop) .toast-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  body:has(.modal-backdrop) .toast-success .toast-default-title {
+    display: none;
+  }
+}

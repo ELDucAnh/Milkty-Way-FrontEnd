@@ -535,6 +535,7 @@ export default function PromotionsPage() {
             )}
 
             <PageFilter
+                className="apply-filters"
                 label="Bộ lọc khuyến mãi"
                 onSubmit={event => {
                     event.preventDefault();

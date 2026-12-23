@@ -1,4 +1,5 @@
 import { branchTerminal } from "../../utils/branch-terminal";
+import RosterButton from "./RosterButton";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -47,7 +48,9 @@ export default function StaffOperationsPage() {
   const canManage = (record: StaffRow) => actor?.id !== record.id && (admin || subordinate(record.role));
 
   return <div className="space-y-5">
-    <InventoryHeader title="Nhân viên" subtitle="Xem tài khoản, cập nhật quyền truy cập và phân công theo phạm vi quản lý." />
+    <InventoryHeader title="Nhân viên" subtitle="Xem tài khoản, cập nhật quyền truy cập và phân công theo phạm vi quản lý.">
+      <RosterButton management />
+    </InventoryHeader>
     <InventoryError message={query.error} retry={query.reload} />
     <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
     <section className="card overflow-hidden">

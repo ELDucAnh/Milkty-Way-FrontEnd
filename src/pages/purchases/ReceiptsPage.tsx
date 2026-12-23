@@ -1,3 +1,5 @@
+import { DirectReceipt } from "./DirectReceipt";
+import PurchaseDetails from "./PurchaseDetails";
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -37,6 +39,8 @@ interface ReceiptDraftLine {
 export default function ReceiptsPage() {
   const query = useInventoryQuery(loadReceiving, stockError);
   const data = query.data ?? { purchaseOrders: [], ingredients: [], lots: [], receipts: [], central: [] };
+  const [direct, setDirect] = useState(false);
+  const [detailId, setDetailId] = useState("");
   const { receive, actor } = purchaseRights();
   const { busy, run } = usePurchaseAction(query.reload);
   const [code, setCode] = useState("");
@@ -207,8 +211,14 @@ export default function ReceiptsPage() {
             Kiểm nhận đơn giao tại kho tổng theo lượng thực nhận, lô, hạn dùng và chất lượng.
           </p>
         </div>
-        <span className="text-xs text-[var(--muted)]">Không cộng tồn trước khi xác nhận</span>
+        <div className="page-header-actions flex-wrap">
+          <span className="text-xs text-[var(--muted)]">Không cộng tồn trước khi xác nhận</span>
+          {receive && <button className="btn btn-secondary" disabled={!query.data || busy}
+            onClick={() => setDirect(true)}>Nhập không theo đơn</button>}
+        </div>
       </div>
+      {direct && receive && <DirectReceipt data={data} close={() => setDirect(false)} reload={query.reload} />}
+      {detailId && <PurchaseDetails id={detailId} close={() => setDetailId("")} refresh={query.reload} />}
       {query.error && <InventoryError message={query.error} retry={query.reload} />}
       {query.loading && <p role="status">Đang tải dữ liệu…</p>}{" "}
       <section className="mb-6">
@@ -355,7 +365,12 @@ export default function ReceiptsPage() {
                     {receipt.code}
                   </td>
                   <td className="px-3 py-3">
-                    {data.purchaseOrders.find((order) => order.id === receipt.purchaseOrderId)?.code ?? "—"}
+                    {receipt.purchaseOrderId && data.purchaseOrders.some(order => order.id === receipt.purchaseOrderId) ? (
+                      <button className="text-left font-medium text-[var(--primary)]" disabled={busy}
+                        onClick={() => setDetailId(receipt.purchaseOrderId ?? "")}>
+                        {data.purchaseOrders.find(order => order.id === receipt.purchaseOrderId)?.code}
+                      </button>
+                    ) : "—"}
                   </td>
                   <td className="px-3 py-3">{receipt.document || "—"}</td>
                   <td className="px-3 py-3">{formatDate(getTodayISO(new Date(receipt.receivedAt)))}</td>

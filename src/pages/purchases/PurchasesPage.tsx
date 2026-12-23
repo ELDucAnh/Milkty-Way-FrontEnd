@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import PurchaseDetails from "./PurchaseDetails";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -25,6 +26,7 @@ export default function PurchasesPage() {
   const data = query.data ?? { purchaseOrders: [], ingredients: [], lots: [] };
   const { busy, run } = usePurchaseAction(query.reload);
   const { receive, manage } = purchaseRights();
+  const [detailId, setDetailId] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [applied, setApplied] = useState({ search: "", status: "all" });
@@ -214,6 +216,7 @@ export default function PurchasesPage() {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex flex-wrap gap-2">
+                          <button className="btn btn-secondary" disabled={busy} onClick={() => setDetailId(order.id)}>Chi tiết</button>
                           {manage && receivedStatus === "DRAFT" && (
                             <button
                               disabled={busy}
@@ -241,6 +244,7 @@ export default function PurchasesPage() {
           </table>
         </DataTable>
       </section>
+      {detailId && <PurchaseDetails id={detailId} close={() => setDetailId("")} refresh={query.reload} />}
     </div>
   );
 }

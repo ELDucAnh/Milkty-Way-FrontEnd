@@ -1,3 +1,5 @@
+import { WarehouseCreation } from "./WarehouseCreation";
+import { getBackendStaff } from "../../utils/backend-auth";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { InventoryError } from "../inventory/inventory-ui";
 import { useStockSettings } from "./useStockSettings";
@@ -16,6 +18,7 @@ export default function InventorySettingsPage() {
             Quy tắc xuất kho, cận hạn và kiểm kê áp dụng theo cấu hình. Lịch kiểm kê và hao hụt chỉ lưu tham chiếu, hệ thống không tự hủy hàng.
           </p>
         </div>
+        {getBackendStaff()?.role === "ADMIN" && <WarehouseCreation />}
       </div>
 
       <InventoryError message={settings.error} retry={settings.reload} />

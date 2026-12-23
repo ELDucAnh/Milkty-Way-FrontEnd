@@ -1,3 +1,4 @@
+import "./kds-filter.css";
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useShortage } from "../inventory/useShortage";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
@@ -152,7 +153,7 @@ export default function PreparationQueuePage() {
     ];
 
     return (
-        <div className="space-y-6">
+        <div className="kds-queue space-y-6">
             <div className="page-header">
                 <div>
                     <ManagementBreadcrumb groupTo="/sales" />
@@ -189,7 +190,7 @@ export default function PreparationQueuePage() {
             <PageFilter label="Bộ lọc hàng đợi">
                 <PageFilterField label="Trạng thái pha chế" wide>
                     <div
-                        className="page-filter-actions"
+                        className="page-filter-actions kds-status"
                         aria-label="Trạng thái pha chế"
                     >
                         {counters.map(counter => (

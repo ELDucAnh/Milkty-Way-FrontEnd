@@ -1,4 +1,4 @@
-import { DEMO_STORAGE_KEY, INITIAL_STORES } from "../../pages/shared/business-demo";
+import { DEMO_STORAGE_KEY } from "../../pages/shared/business-demo";
 
 export interface SalesBranch {
   id: string;
@@ -30,11 +30,9 @@ function parseBranches(stores: unknown): SalesBranch[] {
   });
 }
 
-export const salesBranches: readonly SalesBranch[] = parseBranches(INITIAL_STORES);
-
 export function getSalesBranches(): SalesBranch[] {
   const raw = localStorage.getItem(DEMO_STORAGE_KEY);
-  if (raw === null) return parseBranches(INITIAL_STORES);
+  if (raw === null) return [];
   let saved: unknown;
   try {
     saved = JSON.parse(raw);
@@ -44,8 +42,7 @@ export function getSalesBranches(): SalesBranch[] {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
     throw new Error("Dữ liệu cửa hàng đã lưu không hợp lệ.");
   }
-  // Older demo states may predate the stores field. An empty array is valid.
-  if (!("stores" in saved)) return parseBranches(INITIAL_STORES);
+  if (!("stores" in saved)) return [];
   return parseBranches(saved.stores);
 }
 

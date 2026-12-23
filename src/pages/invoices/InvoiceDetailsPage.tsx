@@ -5,8 +5,9 @@ import OrderReturnHistory from "../sales/OrderReturnHistory";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { findStaff, scopedBranch } from "../../utils/auth";
 import { shiftLabels } from "../sales/sales-support";
-import { useCallback, useEffect, useState, useMemo } from "react";
-import { loadBill, loadIssuedInvoice } from "./invoice-api";
+import { useCallback, useEffect, useState, useMemo, useRef } from "react";
+import { canIssue, issueInvoice, loadBill, loadIssuedInvoice } from "./invoice-api";
+import { ConfirmInline } from "../../components/shared/ui-kit";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
@@ -35,6 +36,23 @@ export default function InvoiceDetailsPage() {
   const invoice = backendBill.data?.invoice;
   const [processingCode, setProcessingCode] = useState<string>();
   const toast = useToast();
+  const issueLock = useRef(false);
+  const [issuing, setIssuing] = useState(false);
+  async function issue() {
+    if (issueLock.current || !backendOrder || invoice || backendBill.loading || !canIssue(backendOrder)) return;
+    issueLock.current = true;
+    setIssuing(true);
+    try {
+      const saved = await issueInvoice(backendOrder.id);
+      toast.success(`Đã phát hành hóa đơn ${saved.code}.`);
+    } catch (error) {
+      toast.error(orderReadError(error));
+    } finally {
+      backendBill.reload();
+      setIssuing(false);
+      issueLock.current = false;
+    }
+  }
 const general=useInventoryQuery(getGeneral).data?.value;
 const [chosenFormat,setPrintFormat]=useState<"k80"|"k57">();
 const printFormat=chosenFormat??general?.paperSize??"k80";
@@ -226,6 +244,12 @@ const printFormat=chosenFormat??general?.paperSize??"k80";
             </svg>
             {!issuedId && fromBackend ? "Danh sách đơn" : "Danh sách hóa đơn"}
           </Link>
+          {backendOrder && !invoice && !backendBill.loading && canIssue(backendOrder) && (
+            issuing ? <button className="btn btn-primary" disabled>Đang phát hành…</button> :
+              <ConfirmInline key={backendOrder.id} triggerLabel="Phát hành hóa đơn"
+                triggerClassName="btn btn-primary" confirmText={`Phát hành cho ${backendOrder.code}?`}
+                onConfirm={issue} />
+          )}
           <div className="inline-flex rounded-lg shadow-sm border border-[var(--border)] overflow-hidden">
             <button
               type="button"
@@ -349,8 +373,7 @@ const printFormat=chosenFormat??general?.paperSize??"k80";
           <div className="text-right">
             <div className="text-sm font-bold text-[var(--text)]">{branchName}</div>
             <div className="text-xs text-[var(--muted)] mt-0.5">{branchAddress}</div>
-            {!fromBackend && <div className="text-xs text-[var(--muted)]">TP. Hồ Chí Minh · Hotline: 1900 6868</div>}
-            <div className="text-xs text-[var(--muted)]">{fromBackend ? "MST: "+(general?.taxVat||"—") : "MST: 0314-888-999 · MilktyWay.vn"}</div>
+            {fromBackend && <div className="text-xs text-[var(--muted)]">MST: {general?.taxVat || "—"}</div>}
           </div>
         </div>
 

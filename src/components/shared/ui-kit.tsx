@@ -425,6 +425,7 @@ export interface ColumnToggleOption {
 }
 
 export function FilterBar({
+  className,
   search,
   onSearchChange,
   searchPlaceholder = "Tìm kiếm...",
@@ -438,6 +439,7 @@ export function FilterBar({
   onToggleDensity,
   rightActions,
 }: {
+  className?: string;
   search?: string;
   onSearchChange?: (next: string) => void;
   searchPlaceholder?: string;
@@ -500,7 +502,7 @@ export function FilterBar({
 
   return (
     <div ref={wrapRef}>
-      <PageFilter onClear={onClearAll} footer={
+      <PageFilter className={className} onClear={onClearAll} footer={
         chips.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 mt-4">
             {chips.map((chip) => (

@@ -215,7 +215,7 @@ function InvoiceHistory({ issued }: { issued: boolean }) {
           {invoiceLoadError}
         </div>
       )}
-      <PageFilter>
+      <PageFilter className={issued ? undefined : "directory-filters"}>
         <PageFilterField label="Tìm kiếm" htmlFor="invoice-search">
           <input id="invoice-search"
             type="text"

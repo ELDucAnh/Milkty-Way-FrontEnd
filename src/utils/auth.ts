@@ -44,113 +44,8 @@ function notifySessionChanged() {
 
 export const STAFF_SESSION_KEY = "milktyway.staff.session";
 
-/**
- * Chỉ giữ cho các caller cũ trong Chat 0B.
- * Không dùng hai hằng này để xác định CN của người đang đăng nhập.
- */
-export const counterBranch = "CN01";
-export const managerBranch = "CN05";
-
-export const primaryStaffIds: Readonly<Record<Role, string>> = {
-  owner: "NV-ADMIN-01",
-  manager: "NV-QL-CN05",
-  cashier: "NV-POS-01",
-  warehouse: "NV-KHO-01",
-};
-
-const branchIds = ["CN01", "CN02", "CN03", "CN05", "CN08"] as const;
-
-/**
- * Danh bạ dùng chung.
- *
- * Barista có trong danh bạ nhưng chưa có tài khoản đăng nhập,
- * vì ứng dụng hiện chỉ có bốn role đăng nhập.
- *
- * counterId là mã quầy cục bộ trong CN, không phải ID toàn chuỗi.
- * Khi liên kết dữ liệu quầy cần dùng cùng branchId.
- */
-export const staffDirectory: readonly StaffRecord[] = [
-  {
-    staffId: primaryStaffIds.owner,
-    name: "Nguyễn Hoàng Long",
-    businessRole: "owner",
-    loginRole: "owner",
-    email: "long.nh@milktyway.vn",
-    branchId: null,
-    counterId: null,
-    canVerifyShift: false,
-  },
-  {
-    staffId: primaryStaffIds.warehouse,
-    name: "Vũ Minh Khoa",
-    businessRole: "warehouse",
-    loginRole: "warehouse",
-    email: "khoa.vm@milktyway.vn",
-    branchId: null,
-    counterId: null,
-    canVerifyShift: false,
-  },
-  ...branchIds.flatMap((branchId): StaffRecord[] => [
-    {
-      staffId:
-        branchId === "CN01"
-          ? primaryStaffIds.cashier
-          : `NV-POS-${branchId}`,
-      name:
-        branchId === "CN01"
-          ? "Lê Quốc Tuấn Anh"
-          : `Thu ngân ${branchId}`,
-      businessRole: "cashier",
-      loginRole: "cashier",
-      email:
-        branchId === "CN01"
-          ? "anh.lqt@milktyway.vn"
-          : `pos.${branchId.toLowerCase()}@milktyway.vn`,
-      branchId,
-      counterId: "Q1",
-      canVerifyShift: false,
-    },
-    {
-      staffId: `NV-POS-B-${branchId}`,
-      name: `Ca trưởng ${branchId}`,
-      businessRole: "cashier",
-      loginRole: "cashier",
-      email: `pos.b.${branchId.toLowerCase()}@milktyway.vn`,
-      branchId,
-      counterId: "Q1",
-      canVerifyShift: true,
-    },
-    {
-      staffId: `NV-BAR-${branchId}`,
-      name: `Pha chế ${branchId}`,
-      businessRole: "barista",
-      loginRole: null,
-      email: null,
-      branchId,
-      counterId: null,
-      canVerifyShift: false,
-    },
-    {
-      staffId:
-        branchId === "CN05"
-          ? primaryStaffIds.manager
-          : `NV-QL-${branchId}`,
-      name:
-        branchId === "CN05"
-          ? "Trần Thu Hà"
-          : `Quản lý ${branchId}`,
-      businessRole: "manager",
-      loginRole: "manager",
-      email:
-        branchId === "CN05"
-          ? "ha.tt@milktyway.vn"
-          : `ql.${branchId.toLowerCase()}@milktyway.vn`,
-      branchId,
-      counterId: null,
-      canVerifyShift: true,
-    },
-  ]),
-];
+export const primaryStaffIds: Partial<Record<Role, string>> = {};
+export const staffDirectory: readonly StaffRecord[] = [];
 
 function isRole(value: unknown): value is Role {
   return (
@@ -207,14 +102,10 @@ export function displayName(staff: StaffRecord): string {
   catch { return staff.name; }
 }
 
-function expectedPassword(staff: StaffRecord): string {
-  return readStaffProfile(staff, "password") ?? "123456";
-}
-
 function decodeSession(raw: string): StaffRecord | null {
   // Migration phiên cũ chỉ lưu chuỗi role.
   if (isRole(raw)) {
-    return findStaff(primaryStaffIds[raw]);
+    return findStaff(primaryStaffIds[raw] ?? "");
   }
 
   let parsed: unknown;
@@ -298,8 +189,6 @@ export function logout(): void {
 /**
  * Chỉ kiểm tra thông tin đăng nhập, không đổi phiên.
  * Dùng khi cần xác thực riêng người ký thứ hai.
- *
- * Đây là mock frontend, không phải cơ chế bảo mật thay backend.
  */
 export function authenticateStaff(
   email: string,
@@ -317,7 +206,7 @@ export function authenticateStaff(
   if (!staff) return null;
 
   try {
-    return password === expectedPassword(staff) ? staff : null;
+    return password && password === readStaffProfile(staff, "password") ? staff : null;
   } catch {
     return null;
   }

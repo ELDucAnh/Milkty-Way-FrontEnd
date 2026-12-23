@@ -129,6 +129,9 @@ assert.equal(view.receipts[0].lines[0].quality, "pass");
 assert.equal(view.receipts[0].lines[2].quality, "unknown");
 assert.equal(view.receipts[0].lines[3].ingredientId, "i");
 const detail = await api.loadDetail("p");
+assert.deepEqual(api.paymentLimits({paid:"30.10", netTotalVnd:"80.20", refundedVnd:"10.10"}), {min:30.11, max:90.30});
+const fullyPaid = api.paymentLimits({paid:"100.00", netTotalVnd:"80.00", refundedVnd:"20.00"});
+assert.ok(fullyPaid.min > fullyPaid.max);
 assert.deepEqual(
   detail.sources.map((s) => s.available),
   [2, 2.5, 0, 0],

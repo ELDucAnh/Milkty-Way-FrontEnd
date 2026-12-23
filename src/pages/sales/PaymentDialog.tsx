@@ -150,6 +150,14 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
     setError("");
     setEditor({ action, payment });
   };
+  // Only a single transaction can share its action row with order-wide controls.
+  // The POS checkout keeps its separate parking controls.
+  const inlineActions = !onPark && history.data?.length === 1;
+  const orderActions = <>
+    {history.data && canStart && <button type="button" disabled={disabled} className="btn btn-primary btn-sm" onClick={() => open("create")}>{actions.create}</button>}
+    <button type="button" disabled={disabled} className="btn btn-secondary btn-sm" onClick={() => { setError(""); void refresh(); }}>Tải lại</button>
+    {onPark && <button type="button" disabled={disabled} className="btn btn-secondary btn-sm" onClick={onPark}>Để đơn chờ và bán đơn khác</button>}
+  </>;
   return <Modal open size="lg" title={`Thanh toán · ${order.code}`} onClose={() => { if (!busy.current) onClose(); }}>
     <div className="space-y-3 text-sm">
       <p><strong>{formatCurrency(order.totalVnd)}</strong> · {orderPaymentStatuses[order.paymentStatus]} · Mô phỏng, không chuyển tiền thật.</p>
@@ -184,14 +192,11 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
                   onClick={() => open(action, payment)}>{actions[action]}</button>)}
               {payment.status === "SUCCEEDED" && canOperate("payments.refund") &&
                 <RefundButton payment={payment} disabled={disabled} onClick={() => open("refund", payment)} />}
+              {inlineActions && orderActions}
             </div>
           </section>;
         })}
-        <div className="flex flex-wrap gap-2">
-          {history.data && canStart && <button type="button" disabled={disabled} className="btn btn-primary btn-sm" onClick={() => open("create")}>{actions.create}</button>}
-          <button type="button" disabled={disabled} className="btn btn-secondary btn-sm" onClick={() => { setError(""); void refresh(); }}>Tải lại</button>
-          {onPark && <button type="button" disabled={disabled} className="btn btn-secondary btn-sm" onClick={onPark}>Để đơn chờ và bán đơn khác</button>}
-        </div>
+        {!inlineActions && <div className="flex flex-wrap gap-2">{orderActions}</div>}
       </>}
     </div>
   </Modal>;

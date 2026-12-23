@@ -326,7 +326,7 @@ export default function StockTransfersPage() {
           xác nhận, lượng thực nhận mới cộng vào tồn vận hành tại quầy.
         </p>
       </section>
-      <PageFilter onClear={clearFilters} onApply={applyFilters}>
+      <PageFilter className="transfer-filters" onClear={clearFilters} onApply={applyFilters}>
           <div>
             <label className="form-label" htmlFor="allocation-search">
               Tìm kiếm

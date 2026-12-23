@@ -1,7 +1,9 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { ConfirmInline } from "../../components/shared/ui-kit";
+import RosterButton from "../users/RosterButton";
 import { can, canVisit, currentStaff, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
 import { getBackendBranchId, endRevokedSession, updateSignedInProfile } from "../../utils/backend-auth";
-import { readOperation, writeOperation } from "../shared/operations-api";
+import { canOperate, listStaff, readOperation, writeOperation } from "../shared/operations-api";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { myProfile, mySessions, type Profile } from "../users/StaffProfile";
 import { staffError, useStaffAction } from "../shared/useStaffAction";
@@ -29,12 +31,25 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
     sessions.reload();
   });
   const [currentPassword, setCurrentPassword] = useState("");
+  function revokeSession(id: string) {
+    void run(async () => {
+      const result = await writeOperation<{ reauthenticate: boolean }>(
+        `/users/me/sessions/${encodeURIComponent(id)}`, "DELETE",
+      );
+      if (result.reauthenticate) {
+        endRevokedSession(staff.staffId);
+        navigate("/login", { replace: true });
+      } else {
+        sessions.reload();
+      }
+    }, "Đã thu hồi phiên đăng nhập.");
+  }
   const [draft, setDraft] = useState<Profile>();
   const saved = profile.data;
   const fullName = draft?.fullName ?? saved?.fullName ?? staff.name;
   const phone = (draft ?? saved)?.phone ?? "";
   const address = (draft ?? saved)?.address ?? "";
-  const employeeCode = saved?.employeeCode ?? staff.staffId;
+  const employeeCode = saved?.employeeCode ?? "—";
   function update(fields: Partial<Profile>) {
     if (saved) setDraft({ ...(draft ?? saved), ...fields });
   }
@@ -74,13 +89,20 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
         : Promise.resolve([]),
     [branchId, role],
   );
-  const shift = useInventoryQuery(loadShifts).data?.[0];
+  const shifts = useInventoryQuery(loadShifts, staffError);
+  const shift = shifts.data?.find((s) => s.openedById === staff.staffId) ?? shifts.data?.[0];
+  const opener = shift?.openedById;
+  const loadOpener = useCallback(async () => {
+    if (!opener || opener === staff.staffId || !canOperate("users.read")) return null;
+    return (await listStaff()).find((person) => person.id === opener)?.fullName;
+  }, [opener, staff.staffId]);
+  const openerName = useInventoryQuery(loadOpener, staffError);
   const openBranchShift = shift
     ? {
         id: shift.id,
         counterName: shift.terminalCode,
         openingCash: shift.openingCashVnd,
-        staffName: shift.openedById === staff.staffId ? user.name : shift.openedById,
+        staffName: opener === staff.staffId ? saved?.fullName ?? staff.name : openerName.data,
       }
     : null;
 
@@ -119,6 +141,8 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
           <h1 className="page-title">Hồ Sơ Nhân Sự &amp; Thông Tin Ca Trực</h1>
           <p className="page-subtitle">Thông tin tài khoản, phân công ca trực và lịch sử phiên làm việc.</p>
         </div>
+        <div className="page-header-actions flex-wrap">
+        <RosterButton />
         <button
           type="submit"
           form="staff-profile"
@@ -132,6 +156,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
           </svg>
           Lưu Thay Đổi
         </button>
+        </div>
       </div>
       <InventoryError message={profile.error} retry={profile.reload} />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -199,14 +224,16 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
               <div className="card-header border-b border-emerald-100 pb-3 mb-3 flex items-center justify-between">
                 <h3 className="card-title text-emerald-900 m-0">Ca Làm Việc Chi Nhánh {staff.branchId}</h3>
                 <Badge variant={openBranchShift ? "success" : "gray"}>
-                  {openBranchShift ? `${openBranchShift.counterName} · Đang mở` : "Chưa có ca mở"}
+                  {openBranchShift ? `${openBranchShift.counterName} · Đang mở` : shifts.loading ? "Đang tải…" : shifts.error ? "Chưa rõ trạng thái" : "Chưa có ca mở"}
                 </Badge>
               </div>
+              <InventoryError message={shifts.error} retry={shifts.reload} />
+              <InventoryError message={openerName.error} retry={openerName.reload} />
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div className="p-2.5 rounded-lg bg-white border border-emerald-100">
                   <span className="text-[var(--muted)] block">Mã ca hiện tại:</span>
                   <strong className="text-sm text-[var(--text)]">
-                    {openBranchShift ? openBranchShift.id : "Chưa mở ca"}
+                    {openBranchShift?.id ?? (shifts.loading || shifts.error ? "—" : "Chưa mở ca")}
                   </strong>
                 </div>
                 <div className="p-2.5 rounded-lg bg-white border border-emerald-100">
@@ -218,14 +245,11 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                 <div className="p-2.5 rounded-lg bg-white border border-emerald-100">
                   <span className="text-[var(--muted)] block">Nhân sự mở ca:</span>
                   <strong className="text-sm text-[var(--text)]">
-                    {openBranchShift ? openBranchShift.staffName : user.name}
+                    {openBranchShift?.staffName || "—"}
                   </strong>
                 </div>
               </div>
               <div className="mt-3 flex justify-end gap-2">
-                <button type="button" className="btn btn-secondary btn-sm" disabled title="Chưa hỗ trợ đổi ca tại đây">
-                  Xin Đổi Ca Trực
-                </button>
                 {can("shift.closeRequestBranch") && canVisit("/sales/shifts") && (
                   <button
                     type="button"
@@ -352,7 +376,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
               {sessions.data?.map((session) => (
                 <div
                   key={session.id}
-                  className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border)]"
+                  className="flex flex-wrap gap-2 items-center justify-between p-2.5 rounded-lg border border-[var(--border)]"
                 >
                   <div>
                     <strong>{session.current ? "Phiên hiện tại" : "Phiên khác"}</strong>
@@ -362,6 +386,11 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                       {formatDateTime(session.idleExpiresAt)}
                     </p>
                   </div>
+                  {!busy && (
+                    <ConfirmInline triggerLabel="Thu hồi" tone="danger"
+                      confirmText={session.current ? "Đăng xuất thiết bị này?" : "Thu hồi phiên này?"}
+                      onConfirm={() => revokeSession(session.id)} />
+                  )}
                 </div>
               ))}
             </div>

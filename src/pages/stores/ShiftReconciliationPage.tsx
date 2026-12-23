@@ -347,10 +347,11 @@ export default function ShiftReconciliationPage() {
       status === "draft" ? "Đã lưu nháp." : "Đã gửi duyệt.",
     );
   }
-  function act(row: Reconciliation, action: "approve" | "delete") {
+  function act(row: Reconciliation, action: "approve" | "withdraw" | "delete") {
     void run(
       () => changeRecord(row, action),
       {
+        withdraw: "Đã rút biên bản về bản nháp.",
         approve: "Đã chốt và khóa biên bản.",
         delete: "Đã xóa biên bản.",
       }[action],
@@ -545,6 +546,7 @@ export default function ShiftReconciliationPage() {
 
       {/* Filter & Status Tabs */}
       <FilterBar
+        className="report-tab-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm theo nhân sự mở ca, người đếm, người duyệt hoặc ngày..."
@@ -688,7 +690,10 @@ export default function ShiftReconciliationPage() {
                       </td>
 
                       <td>
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div
+                          className="ml-auto flex flex-wrap items-center justify-end gap-1.5"
+                          style={rec.status === "pending" && owns(rec.row) ? { width: 215 } : undefined}
+                        >
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm inline-flex items-center gap-1"
@@ -734,6 +739,13 @@ export default function ShiftReconciliationPage() {
                                     onConfirm={() => act(rec.row, "approve")}
                                   />
                                 )}
+                              {owns(rec.row) && rec.status === "pending" && (
+                                <ConfirmInline
+                                  triggerLabel="Rút về nháp"
+                                  confirmText="Rút biên bản về nháp?"
+                                  onConfirm={() => act(rec.row, "withdraw")}
+                                />
+                              )}
                               {owns(rec.row) && (
                                 <ConfirmInline
                                   triggerLabel="Xóa"

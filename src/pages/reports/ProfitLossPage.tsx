@@ -267,6 +267,7 @@ export default function ProfitLossPage() {
 
       {/* Segmented Tabs + FilterBar */}
       <FilterBar
+        className="report-tab-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder={

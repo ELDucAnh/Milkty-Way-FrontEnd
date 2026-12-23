@@ -124,6 +124,13 @@ export const postInventory = <T = unknown>(path: string, body: unknown) =>
   writeOperation<T>("/inventory/" + path, "POST", body);
 export const placeOrder = ({ id, lockVersion }: Purchase) =>
   postInventory("purchase-orders/" + id + "/place", { lockVersion });
+export function paymentLimits(order: Purchase) {
+  const cents = (value: string) => Math.round(Number(value) * 100);
+  return {
+    min: (cents(order.paid) + 1) / 100,
+    max: (cents(order.netTotalVnd) + cents(order.refundedVnd)) / 100,
+  };
+}
 export async function loadDetail(id: string) {
   const [order, returns, refunds, receipts] = await Promise.all([
     getOrder(id),
@@ -218,7 +225,7 @@ export function usePurchaseAction(reload: () => void) {
   const toast = useToast();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
-  async function run(action: () => Promise<unknown>, success = "", onConflict = reload) {
+  async function run(action: () => Promise<unknown>, success = "", onConflict = reload, onUncertain?: () => void) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -229,6 +236,11 @@ export function usePurchaseAction(reload: () => void) {
         reload();
       }
     } catch (e) {
+      if (onUncertain && (!(e instanceof ApiError) || e.status >= 500)) {
+        toast.warning("Chưa xác định kết quả. Kiểm tra lại đơn trước khi gửi tiếp.");
+        onUncertain();
+        return;
+      }
       toast.error(stockError(e));
       if (e instanceof ApiError && [404, 409].includes(e.status)) onConflict();
     } finally {

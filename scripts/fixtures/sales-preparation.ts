@@ -1,6 +1,6 @@
-import { products, type PosProduct } from "../../data/sales/products";
-import { canVisit, currentStaff } from "../../utils/auth";
-import { POS_TOPPINGS } from "./sales-pricing";
+import { products, type PosProduct } from "../../src/data/sales/products";
+import { canVisit, currentStaff } from "../../src/utils/auth";
+import { POS_TOPPINGS } from "../../src/pages/shared/sales-pricing";
 import {
   CHECKOUT_PENDING_KEY,
   RETURN_PENDING_KEY,
@@ -10,7 +10,7 @@ import {
   type PreparationStatus,
   type SalesOrder,
   type SalesOrderItem,
-} from "./sales-orders-store";
+} from "../../src/pages/shared/sales-orders-store";
 
 export interface PreparationGroup {
   key: string;
@@ -230,7 +230,7 @@ export function buildPreparationRecipe(
   const product = mapping.product;
 
   if (
-    product.recipeSource !== "mock" ||
+    !("recipeSource" in product) || product.recipeSource !== "mock" ||
     !product.recipeItems?.length ||
     !product.prepSteps?.length
   ) {

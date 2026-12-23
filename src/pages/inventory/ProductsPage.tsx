@@ -444,6 +444,7 @@ export default function ProductsPage() {
 
       {/* Bộ lọc danh sách */}
       <FilterBar
+        className="product-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên món, mã SP hoặc nguyên liệu (vd: trà xanh)..."
@@ -673,7 +674,7 @@ export default function ProductsPage() {
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
                     Trạng thái
                   </th>
-                  <th className="w-12 px-3 py-2.5 text-right font-semibold">⋯</th>
+                  <th scope="col" className="w-24 px-3 py-2.5 text-center font-semibold whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -813,7 +814,7 @@ export default function ProductsPage() {
                         <StatusPill label={displayStatus.label} tone={displayStatus.tone} />
                       </td>
                       <td
-                        className={`px-3 ${rowPadding} text-right relative`}
+                        className={`px-3 ${rowPadding} text-center relative`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <RowActions

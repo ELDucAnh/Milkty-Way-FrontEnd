@@ -1,6 +1,7 @@
+import { seedStaff } from "./fixtures/staff.mjs";
 import { sampleOrder } from "./sales-fixture.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { build } from "esbuild";
 
 class MemoryStorage {
   values = new Map();
@@ -48,20 +49,23 @@ Object.defineProperty(globalThis, "sessionStorage", {
   value: session,
 });
 
-const server = await createServer({
-  server: { middlewareMode: true },
-  appType: "custom",
+const bundle = await build({
+  stdin: {
+    contents: `
+      import "./scripts/fixtures/catalogue";
+      export * as kds from "./scripts/fixtures/sales-preparation";
+      export * as store from "./src/pages/shared/sales-orders-store";
+      export * as auth from "./src/utils/auth";
+    `,
+    resolveDir: process.cwd(),
+  },
+  bundle: true, write: false, platform: "node", format: "esm",
 });
+const { auth, store, kds } = await import(
+  "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64")
+);
 
-try {
-  const kds = await server.ssrLoadModule(
-    "/src/pages/shared/sales-preparation.ts",
-  );
-  const store = await server.ssrLoadModule(
-    "/src/pages/shared/sales-orders-store.ts",
-  );
-  const auth = await server.ssrLoadModule("/src/utils/auth.ts");
-
+{
   function login(staffId) {
     session.setItem(
       auth.STAFF_SESSION_KEY,
@@ -105,6 +109,7 @@ try {
 
   function seed(orders) {
     local.clear();
+    seedStaff(auth);
     local.setItem(store.STORAGE_ORDERS, JSON.stringify(orders));
     local.setItem(store.STORAGE_INVOICES, '{"sentinel":"historical-bill"}');
     local.setItem("inventory-sentinel", '{"quantity":987}');
@@ -393,6 +398,4 @@ try {
   assert.equal(local.getItem(store.STORAGE_ORDERS), "{invalid-json");
 
   console.log("PASS: A2 grouping, recipes, scope, transitions, persistence and guards.");
-} finally {
-  await server.close();
 }

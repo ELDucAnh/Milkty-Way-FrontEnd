@@ -15,10 +15,7 @@ import {
   counterLabel, normalizeCounterId,
   sameCounter,
 } from "../../utils/counters";
-import {
-  DEMO_STORAGE_KEY,
-  INITIAL_DEMO_STATE,
-} from "./business-demo";
+import { DEMO_STORAGE_KEY } from "./business-demo";
 import {
   loadCashShifts,
   STORAGE_SHIFTS,
@@ -274,16 +271,13 @@ export function getShiftCashSummary(shift: CashShift): {
 
 /**
  * Đọc tồn quầy hiện tại làm lượng lý thuyết, chụp vào biên bản khi ký.
- * Chưa suy ra tiêu hao theo ca: không dùng recipe mock hoặc snapshot ca khác.
- * Không dùng loader có cơ chế tự bổ sung lại lô seed vào mảng [].
+ * Thiếu dữ liệu kiểm kê phải báo lỗi thay vì lập biên bản trống.
  */
 export function loadShiftInventoryManifest(
   branchId: string,
 ): ShiftInventoryManifestLine[] {
   const raw = localStorage.getItem(DEMO_STORAGE_KEY);
-  const state: unknown = raw === null
-    ? INITIAL_DEMO_STATE
-    : JSON.parse(raw);
+  const state: unknown = raw === null ? null : JSON.parse(raw);
 
   if (
     !isRecord(state) ||

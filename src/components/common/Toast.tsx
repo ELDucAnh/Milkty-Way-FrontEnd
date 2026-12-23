@@ -56,7 +56,7 @@ export default function Toast({ item, onDismiss }: ToastProps) {
             </div>
 
             <div className="min-w-0 flex-1 pr-4">
-                <div className="text-[13px] font-semibold text-[var(--text)]">
+                <div className={`${item.title === "Thành công" ? "toast-default-title " : ""}text-[13px] font-semibold text-[var(--text)]`}>
                     {item.title}
                 </div>
                 <div className="mt-1 break-words text-xs text-[var(--muted)]">

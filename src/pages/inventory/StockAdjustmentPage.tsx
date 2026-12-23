@@ -10,6 +10,7 @@ import { documentCode, purchaseRights, validQty } from "../purchases/purchase-ap
 import { vietnamToday } from "../reports/report-api";
 import { InventoryError, useInventoryQuery } from "./inventory-ui";
 import { loadCounting } from "./count-api";
+import { loadStaffNames } from "../shared/operations-api";
 import { saveFlow, staffName, useFlowAction } from "./workflow-api";
 const POSITION_LABEL = {
   CENTRAL: "Kho tổng",
@@ -26,8 +27,15 @@ const REASONS = [
   "Khác",
 ];
 
+async function loadAdjustment() {
+  const data = await loadCounting();
+  if (!data) return null;
+  const names = await loadStaffNames(data.standalone.flatMap(c => [c.countedBy, c.approvedBy]));
+  return { ...data, names };
+}
+
 export default function StockAdjustmentPage() {
-  const query = useInventoryQuery(loadCounting);
+  const query = useInventoryQuery(loadAdjustment);
   const data = query.data;
   const rights = purchaseRights();
   const counter = rights.actor?.fullName ?? "";
@@ -279,9 +287,9 @@ export default function StockAdjustmentPage() {
               </label>
               <textarea
                 id="count-note"
-                rows={2}
+                rows={1}
                 maxLength={2000}
-                className="form-input form-textarea"
+                className="form-input block min-h-[42px] resize-y"
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
               />
@@ -392,9 +400,9 @@ export default function StockAdjustmentPage() {
                     </td>
                     <td className="px-3 py-3">{record.reason}</td>
                     <td className="px-3 py-3">
-                      {staffName(record.countedBy)}
+                      {staffName(record.countedBy, data?.names)}
                       <div className="text-xs text-[var(--muted)]">
-                        {record.approvedBy ? staffName(record.approvedBy) : "Chưa duyệt"}
+                        {record.approvedBy ? staffName(record.approvedBy, data?.names) : "Chưa duyệt"}
                       </div>
                     </td>
                     <td className="px-3 py-3">

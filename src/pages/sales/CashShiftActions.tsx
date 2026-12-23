@@ -1,7 +1,7 @@
 import {getSales,openingAmount} from "../settings/chain-settings";
 import {useInventoryQuery} from "../inventory/inventory-ui";
 import { counterLabel, sameCounter } from "../../utils/counters";
-import { getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
+import { getBackendBranchId, getBackendStaff, getBackendTerminalId } from "../../utils/backend-auth";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { writeOperation, type Terminal } from "../shared/operations-api";
 import { useState } from "react";
@@ -33,6 +33,10 @@ import {
   formatCurrency,
   formatDateTime,
 } from "./sales-support";
+
+export function shiftLabel(shift: CashShift) {
+  return getBackendStaff() ? `CA-${shift.id.slice(0, 8).toUpperCase()}` : shift.id;
+}
 
 interface ActionProps {
   onSaved: (message: string) => void;
@@ -290,7 +294,7 @@ export function CashShiftHandover({
   return (
     <section className="card">
       <h2 className="card-title mb-3">
-        Đóng ca {shift.id} và bàn giao
+        Đóng ca {shiftLabel(shift)} và bàn giao
       </h2>
 
       <div className="text-sm space-y-1 mb-4">
@@ -299,7 +303,6 @@ export function CashShiftHandover({
         </p>
         <p>
           Người mở: {shift.staffName}
-          {shift.openedByStaffId && ` · ${shift.openedByStaffId}`}
         </p>
         <p>
           Tiền đầu ca: {formatCurrency(shift.openingCash)}
@@ -334,7 +337,7 @@ export function CashShiftHandover({
               <option value="">Chọn nhân sự</option>
               {branchStaff.map(staff => (
                 <option key={staff.staffId} value={staff.staffId}>
-                  {displayName(staff)} · {staff.staffId}
+                  {displayName(staff)}
                 </option>
               ))}
             </select>
@@ -397,7 +400,7 @@ export function CashShiftHandover({
                   <option value="">Chọn người xác thực</option>
                   {managers.map(manager => (
                     <option key={manager.staffId} value={manager.staffId}>
-                      {displayName(manager)} · {manager.staffId}
+                      {displayName(manager)}
                     </option>
                   ))}
                 </select>
@@ -596,7 +599,6 @@ export function CashShiftHandover({
 
           <p>
             Người đóng / bên giao: {handover.first.name}
-            {" · "}{handover.first.staffId}
             {" · "}{formatDateTime(handover.first.signedAt)}
           </p>
 
@@ -654,7 +656,6 @@ export function CashShiftHandover({
           {handover.second && (
             <p>
               Bên 2 xác thực: {handover.second.name}
-              {" · "}{handover.second.staffId}
               {" · "}{formatDateTime(handover.second.signedAt)}
             </p>
           )}

@@ -53,6 +53,12 @@ const request = {
   replacementId: "two",
 };
 const accepted = { ...request, status: "PENDING_APPROVAL" };
+const from = api.vnTime("2027-01-01T08:00");
+assert.equal(api.shiftTimeError(from, api.vnTime("2027-01-02T08:00"), 0), "");
+assert.ok(api.shiftTimeError(from, api.vnTime("2027-01-02T08:01"), 0));
+assert.ok(api.shiftTimeError(from, from, 0));
+assert.ok(api.shiftTimeError(from, api.vnTime("2027-01-01T09:00"), Date.parse(from)));
+assert.deepEqual(api.decisions({ ...request, shift: { ...shift, startsAt: "2000-01-01T00:00:00Z" } }, other), ["DECLINE"]);
 assert.deepEqual(api.decisions(request, actor), ["CANCEL"]);
 assert.deepEqual(api.decisions(request, other), ["ACCEPT", "DECLINE"]);
 assert.deepEqual(api.decisions(request, manager), ["REJECT"]);
@@ -123,6 +129,26 @@ assert.deepEqual(calls.slice(start), [
   "/api/v1/users/me/profile", "/api/v1/users/one/profile", "/api/v1/users/two/profile",
 ]);
 console.log("PASS 7A staff profile, self, role and assignment scope");
+const writes = [];
+globalThis.fetch = async (url, opts) => {
+  const path = new URL(url);
+  writes.push([opts.method ?? "GET", path.pathname + path.search, opts.body && JSON.parse(opts.body)]);
+  return Response.json({data: []});
+};
+const input = {branchId:"b", userId:"one", startsAt:from, endsAt:api.vnTime("2027-01-01T10:00"), note:""};
+await api.createShift(input);
+await api.cancelShift(shift, "cancel");
+await api.replacements("s");
+await api.requestChange(shift, "two", "change", "retry-id");
+await api.decideChange({...accepted, id:"req", lockVersion:2}, "APPROVE", "approved");
+assert.deepEqual(writes, [
+  ["POST", "/api/v1/staff/work-shifts", input],
+  ["POST", "/api/v1/staff/work-shifts/s/cancel", {lockVersion:1,reason:"cancel"}],
+  ["GET", "/api/v1/staff/shift-replacements?shiftId=s", undefined],
+  ["POST", "/api/v1/staff/shift-changes", {shiftId:"s",shiftVersion:1,replacementId:"two",reason:"change",clientRequestId:"retry-id"}],
+  ["POST", "/api/v1/staff/shift-changes/req/decision", {action:"APPROVE",lockVersion:2,reason:"approved"}],
+]);
+console.log("PASS 7E shift limits, versions and request payloads");
 console.log(
   "PASS 6: independent approvals, versions, calendar, opening amounts, pagination, profiles and password retry",
 );

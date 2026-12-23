@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { Link } from "react-router-dom";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
@@ -103,33 +104,41 @@ export default function OrderLookup({ returns = false }: { returns?: boolean }) 
             </div>
             <InventoryError message={counts.error} retry={counts.reload} />
         </section>}
-        <div className="filter-bar mb-5">
-            <div className="search-box flex-1 min-w-[200px]">
+        <PageFilter className="lookup-filters">
+          <PageFilterField label="Tìm đơn" htmlFor="lookup-search">
+            <div className="search-box">
           <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
-                <input type="search" className="form-input h-[38px] text-[13px]" maxLength={100}
+                <input id="lookup-search" type="search" className="form-input" maxLength={100}
                     aria-label="Tìm đơn" placeholder="Mã đơn, tên khách hoặc SĐT..." value={search} onChange={e => setSearch(e.target.value)} />
             </div>
-            <select className="form-input form-select h-[38px] text-[13px] min-w-[140px]" aria-label="Lọc theo chi nhánh"
+          </PageFilterField>
+          <PageFilterField label="Chi nhánh" htmlFor="lookup-branch">
+            <PageFilterSelect id="lookup-branch" aria-label="Lọc theo chi nhánh"
                 disabled={!branches.data?.length || branches.data.length === 1} value={filters.branchId}
                 onChange={e => filter("branchId", e.target.value)}>
                 <option value="">{branches.data?.length === 1 ? branches.data[0].code : "Tất cả chi nhánh được phép"}</option>
                 {branches.data?.length !== 1 && branches.data?.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
-            </select>
-            <select className="form-input form-select h-[38px] text-[13px] min-w-[140px]" aria-label="Lọc theo kênh"
+            </PageFilterSelect>
+          </PageFilterField>
+          <PageFilterField label="Kênh bán" htmlFor="lookup-channel">
+            <PageFilterSelect id="lookup-channel" aria-label="Lọc theo kênh"
                 value={filters.channel} onChange={e => filter("channel", e.target.value)}>
                 <option value="">Tất cả kênh</option>
                 {Object.entries(orderChannels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
-            <select className="form-input form-select h-[38px] text-[13px] min-w-[140px]" aria-label="Lọc theo trạng thái"
+            </PageFilterSelect>
+          </PageFilterField>
+          <PageFilterField label="Trạng thái" htmlFor="lookup-status">
+            <PageFilterSelect id="lookup-status" aria-label="Lọc theo trạng thái"
                 value={filters.paymentStatus} onChange={e => filter("paymentStatus", e.target.value)}>
                 <option value="">Tất cả trạng thái</option>
                 {Object.entries(orderPaymentStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
-            <button type="button" className="btn btn-secondary" disabled={orders.loading} onClick={refresh}>Tải lại</button>
-        </div>
+            </PageFilterSelect>
+          </PageFilterField>
+          <button type="button" className="btn btn-secondary" disabled={orders.loading} onClick={refresh}>Tải lại</button>
+        </PageFilter>
         <InventoryError message={branches.error} retry={branches.reload} />
         <section className="card p-0 overflow-hidden">
             <InventoryError message={orders.error} retry={refresh} />

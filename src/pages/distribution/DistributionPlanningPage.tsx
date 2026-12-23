@@ -1,3 +1,4 @@
+import { ShortageInbox } from "./ShortageInbox";
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import IngredientSearch from "../../components/common/IngredientSearch";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
@@ -496,6 +497,7 @@ export default function DistributionPlanningPage() {
         </div>
 
         <div className="page-header-actions flex-wrap">
+          {read && actor?.role !== "POS_STAFF" && <ShortageInbox ingredients={data.ingredients} />}
           {canEditPlans && (
             <>
               {manage && (
@@ -599,7 +601,7 @@ export default function DistributionPlanningPage() {
       {ui.tab === "matrix" && (
         <div className="space-y-3">
           {/* Matrix Controls Bar */}
-          <PageFilter label="Bộ lọc kế hoạch phân phối">
+          <PageFilter className="planning-filters" label="Bộ lọc kế hoạch phân phối">
             <PageFilterField label="Nguyên liệu">
               <IngredientSearch
                 value={activeIngredientId}

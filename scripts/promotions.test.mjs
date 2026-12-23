@@ -1,10 +1,11 @@
+import { seedStaff } from "./fixtures/staff.mjs";
 import assert from "node:assert/strict";
 import { sampleShift } from './sales-fixture.mjs';
 import { build } from "esbuild";
 
 const bundle = await build({
   stdin: {
-    contents: `
+    contents: `import "./scripts/fixtures/catalogue";
       export * as auth from "./src/utils/auth";
       export * as sales from "./src/pages/shared/sales-orders-store";
       export * as promotions from "./src/pages/shared/promotions-store";
@@ -29,11 +30,12 @@ class Storage {
 }
 globalThis.localStorage = new Storage();
 globalThis.sessionStorage = new Storage();
+assert.deepEqual(p.loadPromotions(), []);
 const login = email => auth.loginByEmail(email, "123456", false);
 const owner = () => login("long.nh@milktyway.vn");
 const cashier = () => login("anh.lqt@milktyway.vn");
 const campaign = {
-  ...p.initialPromotions[0], id: "TEST", code: "TEST",
+  id: "TEST", code: "TEST", name: "Test", version: 1, description: "",
   branchMode: "all", branchIds: [], channel: "all", shift: "all",
   startDate: "2020-01-01", endDate: "2099-12-31",
   hourFrom: "00:00", hourTo: "23:59", status: "active",
@@ -51,6 +53,12 @@ const quoteInput = {
 };
 function seed(overrides = {}) {
   localStorage.data.clear();
+  seedStaff(auth);
+  const stores = ["CN01","CN02","CN03","CN05"].map(code => ({
+    id: code, code, name: code, area: code, address: code, openingHours: "08-21", status: "active",
+  }));
+  localStorage.setItem("miltyway.user2.demo.v1", JSON.stringify({ stores }));
+
   localStorage.setItem(STORAGE_SHIFTS, JSON.stringify([sampleShift]));
   localStorage.setItem(p.STORAGE_PROMOTIONS, JSON.stringify([{ ...campaign, ...overrides }]));
   cashier();

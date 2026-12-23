@@ -103,6 +103,7 @@ export type Shortage = ShortageInput & {
 
 export function stockError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code === "IN_FEFO_REQUIRED" || error.code === "IN_INSUFFICIENT_STOCK") return error.message;
     if (error.status === 409)
       return "Dữ liệu đã thay đổi hoặc yêu cầu đã được ghi nhận. Tải lại và kiểm tra trước khi gửi tiếp.";
     if (error.code?.startsWith("IN_")) return error.message;

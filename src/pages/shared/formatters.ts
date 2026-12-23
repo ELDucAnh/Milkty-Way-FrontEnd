@@ -7,6 +7,11 @@ export function formatNumber(value: number, maximumFractionDigits = 2): string {
   return new Intl.NumberFormat("vi-VN", { maximumFractionDigits }).format(value);
 }
 
+export function formatQuantity(value: string | number | null | undefined): string {
+  if (value == null || String(value).trim() === "" || !Number.isFinite(Number(value))) return "—";
+  return formatNumber(Number(value), 3);
+}
+
 export function formatDate(value: string): string {
   if (!value) return "—";
   const date = new Date(`${value}T00:00:00`);

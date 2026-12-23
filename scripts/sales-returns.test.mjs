@@ -1,15 +1,16 @@
+import { seedStaff } from "./fixtures/staff.mjs";
 import { sampleOrder } from "./sales-fixture.mjs";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const bundle = await build({
   stdin: {
-    contents: `
+    contents: `import "./scripts/fixtures/catalogue";
       export * as auth from "./src/utils/auth";
       export * as sales from "./src/pages/shared/sales-orders-store";
       export * as returns from "./src/pages/shared/sales-returns-store";
       export * as shifts from "./src/pages/shared/cash-shift-workflow";
-      export * as kds from "./src/pages/shared/sales-preparation";
+      export * as kds from "./scripts/fixtures/sales-preparation";
     `,
     resolveDir: process.cwd(),
   },
@@ -53,6 +54,8 @@ const readOrder = id => sales.loadOrders().find(order => order.id === id);
 const readInvoice = id => sales.loadInvoices().find(invoice => invoice.orderId === id);
 function reset() {
   localStorage.data.clear();
+  seedStaff(auth);
+
   sessionStorage.data.clear();
   localStorage.setItem("miltyway_shifts_v1", "[]");
   sales.saveReturns([]);

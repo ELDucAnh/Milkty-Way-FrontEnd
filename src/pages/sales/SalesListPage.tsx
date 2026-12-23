@@ -199,7 +199,7 @@ export default function SalesListPage() {
                 </div>
             </section>}
 
-            <PageFilter label="Bộ lọc đơn hàng"
+            <PageFilter className="sales-filters" label="Bộ lọc đơn hàng"
                 header={<h2 className="card-title mb-4">Bộ lọc đơn hàng</h2>}
                 onSubmit={event => {
                     event.preventDefault();

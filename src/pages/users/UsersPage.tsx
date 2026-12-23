@@ -11,11 +11,13 @@ import { listStaff, canOperate, readOperation, writeOperation, type StaffRow } f
 import { fieldText, submitForm } from "../shared/operations-ui";
 import { reportBranches } from "../reports/report-ui";
 import { listShifts, type ShiftRecord } from "../sales/payment-api";
+import RosterButton from "./RosterButton";
 import { formatDateTime } from "../../utils/format";
 import { InventoryError, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { scopedBranch } from "../../utils/auth";
-import { loadStaffProfile } from "./StaffProfile";
-import { staffError } from "../shared/useStaffAction";
+import { loadStaffProfile, type Profile } from "./StaffProfile";
+import { staffError, useStaffAction } from "../shared/useStaffAction";
+import { getBackendStaff } from "../../utils/backend-auth";
 
 interface UserEmployee {
   id: string;
@@ -200,6 +202,12 @@ export default function UsersPage() {
   const [selectedShift, setSelectedShift] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  function closeEmployee() {
+    setEditing(false);
+    setSelectedId(null);
+  }
+  const save = useStaffAction(query.reload);
   const target = query.data?.find(row => row.id === selectedId);
   const loadProfile = useCallback(async () => target ? loadStaffProfile(target) : null, [target]);
   const { data: profile, error: profileError } = useInventoryQuery(loadProfile, staffError);
@@ -217,6 +225,28 @@ export default function UsersPage() {
   } : employee;
 
   const canAddEmployee = canOperate("users.create");
+  const editable = profile && profile.id === selectedId && profile.id !== getBackendStaff()?.id &&
+    canOperate("users.updateProfile") ? profile : null;
+  function saveProfile(original: Profile, fields: FormData) {
+    const name = fieldText(fields, "fullName");
+    const phone = fieldText(fields, "phone") || null;
+    const address = fieldText(fields, "address");
+    const reason = fieldText(fields, "reason");
+    if (name.length < 2 || reason.length < 5) return toast.warning("Kiểm tra họ tên và lý do chỉnh sửa.");
+    const patch: Partial<Pick<Profile, "fullName" | "phone" | "address">> = {};
+    if (name !== original.fullName) patch.fullName = name;
+    if (phone !== original.phone) patch.phone = phone;
+    if (address !== original.address) patch.address = address;
+    if (!Object.keys(patch).length) return toast.warning("Chưa có thay đổi trong hồ sơ.");
+    void save.run(async () => {
+      await writeOperation(`/users/${encodeURIComponent(original.id)}/profile`, "PATCH", {
+        ...patch, profileVersion: original.profileVersion, reason,
+      });
+      closeEmployee();
+      query.reload();
+    }, "Đã cập nhật hồ sơ nhân viên.", closeEmployee);
+  }
+
 
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
@@ -248,6 +278,7 @@ export default function UsersPage() {
           </p>
         </div>
         <div className="page-header-actions">
+          <RosterButton management />
           <Link to="/users/roles" className="btn btn-secondary">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -332,7 +363,7 @@ export default function UsersPage() {
       </section>)}
 
       {/* Filter Bar */}
-      <PageFilter label="Bộ lọc nhân viên">
+      <PageFilter className="directory-filters" label="Bộ lọc nhân viên">
         <PageFilterField label="Tìm kiếm" htmlFor="staff-list-search">
           <input id="staff-list-search"
               type="text"
@@ -467,14 +498,19 @@ export default function UsersPage() {
       {/* Employee Details Modal */}
       <Modal
         open={!!selectedEmployee}
-        onClose={() => setSelectedId(null)}
-        title="Hồ Sơ Nhân Sự &amp; Chi Nhánh Trực Ca"
+        onClose={() => { if (!save.busy) closeEmployee(); }}
+        title={editing ? "Sửa hồ sơ nhân viên" : "Hồ Sơ Nhân Sự & Chi Nhánh Trực Ca"}
         size="lg"
         footer={
-          <div className="flex justify-between items-center w-full">
+          editing && editable ? (
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" disabled={save.busy} onClick={() => setEditing(false)}>Hủy</button>
+              <button type="submit" form="edit-employee" className="btn btn-primary" disabled={save.busy}>Lưu thay đổi</button>
+            </div>
+          ) : <div className={`grid gap-2 w-full sm:flex sm:flex-wrap sm:justify-between sm:items-center ${editable ? "grid-cols-2" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
             <button
               type="button"
-              className="btn btn-secondary"
+              className={`btn btn-secondary max-sm:whitespace-normal max-sm:px-2 ${editable ? "col-span-full" : ""}`}
               onClick={() => {
                 setSelectedId(null);
                 navigate("/users/roles");
@@ -486,6 +522,7 @@ export default function UsersPage() {
               </svg>
               Ma Trận Phân Quyền Vai Trò
             </button>
+            {editable && <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}>Sửa hồ sơ</button>}
             <button
               type="button"
               className="btn btn-primary"
@@ -496,7 +533,25 @@ export default function UsersPage() {
           </div>
         }
       >
-        {selectedEmployee && (
+        {editing && editable ? (
+          <form id="edit-employee" key={editable.id} className="space-y-4" onSubmit={submitForm(fields => saveProfile(editable, fields))}>
+            <p className="text-sm text-[var(--muted)]">{editable.employeeCode} · {editable.email}</p>
+            <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-4" disabled={save.busy}>
+              <label className="form-label">Họ và tên *
+                <input name="fullName" className="form-input" required minLength={2} maxLength={150} defaultValue={editable.fullName} />
+              </label>
+              <label className="form-label">Số điện thoại
+                <input name="phone" className="form-input" type="tel" pattern="0[0-9]{9}" defaultValue={editable.phone ?? ""} />
+              </label>
+              <label className="form-label sm:col-span-2">Địa chỉ
+                <input name="address" className="form-input" maxLength={500} defaultValue={editable.address} />
+              </label>
+              <label className="form-label sm:col-span-2">Lý do chỉnh sửa *
+                <textarea name="reason" className="form-input" rows={3} minLength={5} maxLength={500} required />
+              </label>
+            </fieldset>
+          </form>
+        ) : selectedEmployee && (
           <div className="space-y-4 text-sm">
             <div className="flex items-center gap-4 p-4 rounded-xl bg-[var(--background)] border border-[var(--border)]">
               <div

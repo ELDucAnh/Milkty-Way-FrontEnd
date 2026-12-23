@@ -1,3 +1,4 @@
+import { ConversionCheck } from "./ConversionCheck";
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
@@ -12,6 +13,8 @@ import { useStockSave } from "./useStockSave";
 import type { IngredientDimension } from "../shared/business-demo";
 import {
   createConversion,
+  updateConversion,
+  type Conversion,
   listConversions,
   stockError,
 } from "./stock-api";
@@ -26,13 +29,16 @@ const DIMENSIONS: Record<IngredientDimension, { label: string; baseUnit: string;
 
 export default function UnitsPage() {
   const admin = getBackendStaff()?.role === "ADMIN";
+  const [checking, setChecking] = useState<Conversion>();
   const toast = useToast();
   const save = useStockSave();
   const conversions = useInventoryQuery(listConversions, stockError);
   const units = useInventoryQuery(listInventoryUnits);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Conversion | null>(null);
   const blank = {
+    isActive: true,
     unit: "",
     dimension: "mass" as IngredientDimension,
     baseUnit: "",
@@ -76,25 +82,22 @@ export default function UnitsPage() {
   const invalidCount = allUnits.length - activeCount;
 
   function close() {
+    setEditing(null);
     setModalOpen(false);
     setForm(blank);
   }
-  function addUnit(event: FormEvent) {
+  function saveUnit(event: FormEvent) {
     event.preventDefault();
     if (!admin || !baseId || !form.unit.trim()) return;
-    if (form.dimension === "count" && Number(form.factor) !== 1) {
+    if (!editing?.inventoryItemId && form.dimension === "count" && Number(form.factor) !== 1) {
       toast.error("Đơn vị đếm dùng chung phải có hệ số 1.");
       return;
     }
     const common = { factor: form.factor, example: form.example.trim() };
     void save.run(
-      () =>
-        createConversion({
-              ...common,
-              name: form.unit.trim(),
-              baseUnitId: baseId,
-          inventoryItemId: null,
-            }),
+      () => editing
+        ? updateConversion(editing.id, { ...common, isActive: form.isActive, lockVersion: editing.lockVersion })
+        : createConversion({ ...common, name: form.unit.trim(), baseUnitId: baseId, inventoryItemId: null }),
       () => {
         conversions.reload();
         close();
@@ -188,7 +191,7 @@ export default function UnitsPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-[var(--background)] text-[var(--muted)]">
               <tr>
-                {["Đơn vị", "Đại lượng", "Đơn vị cơ sở", "Hệ số", "Ví dụ", "Trạng thái"].map((label) => (
+                {["Đơn vị", "Đại lượng", "Đơn vị cơ sở", "Hệ số", "Ví dụ", "Trạng thái", "Thao tác"].map((label) => (
                   <th key={label} className="px-4 py-3 font-semibold">
                     {label}
                   </th>
@@ -198,7 +201,7 @@ export default function UnitsPage() {
             <tbody>
               {units.data && !rows.length && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-3">
+                  <td colSpan={7} className="px-4 py-3">
                     Không có đơn vị phù hợp.
                   </td>
                 </tr>
@@ -221,20 +224,34 @@ export default function UnitsPage() {
                       {item.active && item.factor > 0 ? "Đang dùng" : "Ngừng dùng"}
                     </Badge>
                   </td>
+                  <td className="px-4 py-3">
+                    {item.conversion && item.active && <button type="button" className="btn btn-secondary btn-sm mr-2"
+                      onClick={() => setChecking(item.conversion ?? undefined)}>Quy đổi</button>}
+                    {admin && item.conversion && <button type="button" className="btn btn-secondary btn-sm"
+                      aria-label={`Sửa quy đổi ${item.unit}`} onClick={() => {
+                        const conversion = item.conversion;
+                        if (!conversion) return;
+                        setEditing(conversion);
+                        setForm({ unit: conversion.name, dimension: item.dimension, baseUnit: conversion.baseUnitId,
+                          factor: conversion.factor, example: conversion.example, isActive: conversion.isActive });
+                        setModalOpen(true);
+                      }}>Sửa</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </DataTable>
       </section>
+      {checking && <ConversionCheck conversion={checking} close={() => setChecking(undefined)} />}
 
-      <Modal isOpen={modalOpen} title="Thêm đơn vị quy đổi" onClose={close}>
-        <form className="space-y-4" onSubmit={addUnit}>
+      <Modal isOpen={modalOpen} title={editing ? "Sửa đơn vị quy đổi" : "Thêm đơn vị quy đổi"} onClose={() => { if (!save.busy) close(); }}>
+        <form className="space-y-4" onSubmit={saveUnit}>
           <fieldset disabled={!admin || save.busy} className="space-y-3">
             <label className="form-label">
               Tên đơn vị *
               <input
-                id="unit-name"
+                id="unit-name" disabled={!!editing}
                 className="form-input"
                 required
                 maxLength={80}
@@ -245,7 +262,7 @@ export default function UnitsPage() {
             <label className="form-label">
               Loại đại lượng *
               <select
-                id="unit-dimension"
+                id="unit-dimension" disabled={!!editing}
                 className="form-input form-select"
                 value={form.dimension}
                 onChange={(e) =>
@@ -266,7 +283,7 @@ export default function UnitsPage() {
             <label className="form-label">
               Quy đổi về đơn vị cơ sở
               <select
-                id="unit-base"
+                id="unit-base" disabled={!!editing}
                 className="form-input form-select"
                 required
                 value={baseId}
@@ -302,9 +319,13 @@ export default function UnitsPage() {
                 onChange={(e) => setForm({ ...form, example: e.target.value })}
               />
             </label>
+            {editing && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.isActive} onChange={e => setForm({ ...form, isActive: e.target.checked })} />
+              Đang dùng
+            </label>}
           </fieldset>
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn btn-secondary" onClick={close}>
+            <button type="button" className="btn btn-secondary" disabled={save.busy} onClick={close}>
               Hủy
             </button>
             {admin && (

@@ -7,6 +7,7 @@ const supportsCustomPicker = typeof window !== "undefined"
     && CSS.supports("selector(select::picker(select))");
 
 interface PageFilterProps {
+    className?: string;
     children: ReactNode;
     label?: string;
     header?: ReactNode;
@@ -19,7 +20,7 @@ interface PageFilterProps {
 
 /** Shared management-list filter card. Each page retains ownership of its filter state. */
 export default function PageFilter({
-    children, label = "Bộ lọc", header, footer, onClear, onApply, onSubmit, onReset,
+    children, className, label = "Bộ lọc", header, footer, onClear, onApply, onSubmit, onReset,
 }: PageFilterProps) {
     const actions = (onClear || onApply || onSubmit || onReset) && (
         <div className="page-filter-actions">
@@ -33,7 +34,7 @@ export default function PageFilter({
     );
 
     return (
-        <section className="card page-filter mb-6" aria-label={label}>
+        <section className={`card page-filter mb-6 ${className ?? ""}`.trim()} aria-label={label}>
             {header}
             {onSubmit || onReset ? (
                 <form className="page-filter-grid" onSubmit={onSubmit} onReset={onReset}>

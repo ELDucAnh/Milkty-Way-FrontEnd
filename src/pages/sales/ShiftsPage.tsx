@@ -8,7 +8,7 @@ import {
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { canOperate, inBranchScope, listShiftTerminals, readOperation, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listShiftTerminals, loadStaffNames, readOperation, type Terminal } from "../shared/operations-api";
 import { canReconcileTerminal, listShifts, type ShiftRecord } from "./payment-api";
 import { useReconciliation } from "./ShiftPayments";
 import Badge from "../../components/common/Badge";
@@ -24,6 +24,7 @@ import { loadCashShifts } from "../shared/cash-shifts-store";
 import type { CashShift } from "../shared/cash-shifts-store";
 import {
     CashShiftHandover,
+    shiftLabel,
     OpenCashShiftForm,
 } from "./CashShiftActions";
 
@@ -43,11 +44,12 @@ async function loadShiftSnapshot() {
     const primary = branchTerminal(id, terminals, getBackendStaff()?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
     return { code, terminals: primary ? [primary] : [], shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)) };
   }));
+  const names = await loadStaffNames(data.flatMap(({ shifts }) => shifts.map(row => row.openedById)));
   return {
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),
     shifts: data.flatMap(({ code, shifts }) => shifts.map((row): CashShift => ({
       id: row.id, branchId: code, counterId: row.terminalCode, counterName: row.terminalCode,
-      openedByStaffId: row.openedById, staffName: currentStaff()?.staffId === row.openedById ? currentStaff()?.name ?? "—" : "—",
+      openedByStaffId: row.openedById, staffName: names.get(row.openedById) ?? "Chưa rõ tên",
       openedAt: row.openedAt, closedAt: row.closedAt, openingCash: row.openingCashVnd, expectedCash: null,
       countedCash: row.closingCashVnd, recipientId: null, handoverNote: row.note ?? "", pendingOrders: [],
       status: row.closedAt ? "closed" : "open",
@@ -120,11 +122,12 @@ export default function ShiftsPage() {
                 <button
                     type="button"
                     className="text-[var(--primary)] font-semibold"
-                    aria-label={`Chọn ca ${shift.id}`}
+                    title={shift.id}
+                    aria-label={`Chọn ca ${shiftLabel(shift)}`}
                     aria-pressed={selectedShift?.id === shift.id}
                     onClick={() => selectShift(shift.id)}
                 >
-                    {shift.id}
+                    {shiftLabel(shift)}
                 </button>
             ),
         },
@@ -219,7 +222,7 @@ export default function ShiftsPage() {
                             <div className="text-[22px] font-extrabold text-[var(--primary)] mt-1">
                                 {cashFromSales === null ? "Chưa có số liệu" : formatCurrency(cashFromSales)}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Ca {selectedShift?.id || "—"}</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Ca {selectedShift ? shiftLabel(selectedShift) : "—"}</div>
                         </div>
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Tiền chốt ca dự kiến</div>
@@ -254,7 +257,7 @@ export default function ShiftsPage() {
                                             <div className="font-bold text-sm flex items-center gap-2">
                                                 {counter.name}
                                                 <Badge variant={isDisabled ? "gray" : activeShift ? "success" : "info"}>
-                                                    {isDisabled ? "Tạm ngưng" : activeShift ? `Đang mở (${activeShift.id})` : "Sẵn sàng"}
+                                                    {isDisabled ? "Tạm ngưng" : activeShift ? `Đang mở (${shiftLabel(activeShift)})` : "Sẵn sàng"}
                                                 </Badge>
                                             </div>
                                             <div className="text-xs text-[var(--muted)] mt-0.5">{counter.desc}</div>
@@ -319,7 +322,7 @@ export default function ShiftsPage() {
 
                         {shifts.map(shift => (
                             <option key={shift.id} value={shift.id}>
-                                {shift.id}
+                                {shiftLabel(shift)}
                                 {" · "}{shift.branchId}
                                 {" · "}
                                 {shift.status === "open"

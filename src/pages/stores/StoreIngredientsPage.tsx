@@ -225,6 +225,7 @@ export default function StoreIngredientsPage() {
       />
 
       <FilterBar
+        className="stock-list-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên nguyên liệu, mã NL hoặc số lô tại quầy..."

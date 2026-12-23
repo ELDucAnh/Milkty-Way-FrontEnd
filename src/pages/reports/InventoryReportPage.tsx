@@ -1,3 +1,4 @@
+import { PeriodStock } from "./PeriodStock";
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,7 +37,8 @@ import {
   type StockItemRow,
 } from "../shared/stock-summary";
 import { useStockAlerts } from "../inventory/useStockAlerts";
-import { getLot, getPolicy, stockError } from "../inventory/stock-api";
+import { getLot, getPolicy, savePolicy, stockError } from "../inventory/stock-api";
+import { useStockSave } from "../inventory/useStockSave";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 
 type InvTab = "all" | "low" | "expiring" | "expired" | "ignored";
@@ -86,6 +88,7 @@ export default function InventoryReportPage() {
     return getPolicy({ warehouseId, inventoryItemId: ingredientId });
   }, [selectedRuleItem]);
   const policy = useInventoryQuery(loadPolicy, stockError);
+  const policySave = useStockSave();
   const { error: showError } = toast;
   useEffect(() => {
     if (policy.error) {
@@ -216,6 +219,7 @@ export default function InventoryReportPage() {
         </div>
 
         <div className="page-header-actions flex-wrap">
+          <PeriodStock />
           <button
             type="button"
             className="btn btn-secondary"
@@ -302,6 +306,7 @@ export default function InventoryReportPage() {
       />
 
       <FilterBar
+        className="report-tab-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm mã NL, tên nguyên liệu, số lô hoặc chi nhánh..."
@@ -573,7 +578,7 @@ export default function InventoryReportPage() {
       {/* DetailModal: Threshold Rule & Multi-Branch Comparison */}
       <DetailModal
         isOpen={!!selectedRuleItem}
-        onClose={() => setSelectedRuleId(null)}
+        onClose={() => { if (!policySave.busy) setSelectedRuleId(null); }}
         title={`Quy tắc ngưỡng an toàn · ${selectedRuleItem?.name ?? ""}`}
         subtitle={
           selectedRuleItem
@@ -581,10 +586,10 @@ export default function InventoryReportPage() {
             : ""
         }
         footer={
-          <div className="flex justify-between w-full">
+          <div className="flex justify-between flex-wrap gap-2 w-full">
             {((summary.central && canVisit("/purchases/new")) || canVisit("/production/planning")) && (
               <button
-                type="button"
+                type="button" disabled={policySave.busy}
                 className="btn btn-primary btn-sm"
                 onClick={() => {
                   setSelectedRuleId(null);
@@ -601,7 +606,7 @@ export default function InventoryReportPage() {
               </button>
             )}
             <button
-              type="button"
+              type="button" disabled={policySave.busy}
               className="btn btn-secondary btn-sm"
               onClick={() => setSelectedRuleId(null)}
             >
@@ -647,6 +652,28 @@ export default function InventoryReportPage() {
                     ))}
                   </div>
                 </div>
+              )}
+              {canMute && policy.data && (
+                <form key={selectedRuleItem.id} className="flex flex-wrap items-end gap-2" onSubmit={event => {
+                  event.preventDefault();
+                  if (!policy.data || policySave.busy) return;
+                  const minimum = String(new FormData(event.currentTarget).get("minimum") ?? "");
+                  if (!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(minimum))
+                    return toast.warning("Nhập ngưỡng không âm, tối đa 3 chữ số thập phân.");
+                  const { warehouseId, ingredientId } = selectedRuleItem;
+                  const { lockVersion } = policy.data;
+                  void policySave.run(
+                    () => savePolicy({ warehouseId, inventoryItemId: ingredientId, lockVersion, minimum }),
+                    () => { setSelectedRuleId(null); summary.reload(); },
+                  );
+                }}>
+                  <div className="flex-1 min-w-0">
+                    <label className="form-label" htmlFor="policy-minimum">Ngưỡng tại {selectedRuleItem.warehouse} ({selectedRuleItem.unit})</label>
+                    <input id="policy-minimum" name="minimum" type="number" min="0" step="0.001" required
+                      className="form-input" defaultValue={policy.data.minimum} disabled={policySave.busy} />
+                  </div>
+                  <button className="btn btn-primary btn-sm" type="submit" disabled={policySave.busy}>Lưu ngưỡng</button>
+                </form>
               )}
             </div>
           );

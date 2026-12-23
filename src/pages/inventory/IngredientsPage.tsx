@@ -81,7 +81,7 @@ export default function IngredientsPage() {
 
             <section className="card mb-6 border-l-4 border-[var(--warning)]"><h2 className="text-sm font-bold mb-1">Tồn khả dụng theo lô</h2><p className="text-sm text-[var(--muted)]">Tồn khả dụng là tổng số lượng các lô còn hạn, đạt chất lượng và chưa bị khóa tại vị trí đang xem. Lô cách ly/hết hạn không được tính vào khả dụng.</p></section>
 
-            <PageFilter onClear={clearFilters} onApply={() => setApplied({ search, group, status })}>
+            <PageFilter className="apply-filters" onClear={clearFilters} onApply={() => setApplied({ search, group, status })}>
                 <PageFilterField label="Tìm kiếm" htmlFor="ingredient-search">
                     <input id="ingredient-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nguyên liệu..." />
                 </PageFilterField>
@@ -156,7 +156,7 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
                 onUpdated();
                 toast.success(`Đã cập nhật nguyên liệu ${updated.name}.`);
             }} />}
-        <ItemStock inventoryItemId={id} />
+        <ItemStock inventoryItemId={id} onUpdated={onUpdated} />
         </div>}
     </Modal>;
 }

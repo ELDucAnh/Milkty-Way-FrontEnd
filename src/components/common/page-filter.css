@@ -231,3 +231,322 @@
 .page-filter .page-filter-suggestions {
     width: min(320px, 100cqw);
 }
+
+/* Fit these lists to the space left by the sidebar. */
+.lookup-filters .page-filter-grid,
+.sales-filters .page-filter-grid,
+.expense-filters .page-filter-grid {
+    grid-template-columns: 1fr;
+}
+
+@container (min-width: 400px) {
+    .lookup-filters .page-filter-grid,
+    .sales-filters .page-filter-grid,
+    .expense-filters .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lookup-filters .btn,
+    .sales-filters .page-filter-grid > :first-child,
+    .sales-filters .page-filter-actions {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (min-width: 620px) {
+    .expense-filters .page-filter-grid,
+    .sales-filters .page-filter-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .sales-filters .page-filter-actions,
+    .lookup-filters .btn {
+        grid-column: auto;
+    }
+
+    .lookup-filters .page-filter-grid {
+        grid-template-columns: 1fr 1fr auto;
+    }
+
+    .lookup-filters .page-filter-field:nth-child(2) {
+        grid-column: span 2;
+    }
+}
+
+@container (min-width: 840px) {
+    .lookup-filters .page-filter-grid {
+        grid-template-columns: 1.5fr 1.4fr 1fr 1fr auto;
+    }
+
+    .lookup-filters .page-filter-field:nth-child(2) {
+        grid-column: auto;
+    }
+}
+
+/* Seven order criteria, followed by the date pair and the two actions. */
+@container (min-width: 900px) {
+    .sales-filters .page-filter-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(204px, 1fr);
+    }
+
+    .sales-filters .page-filter-grid > :first-child {
+        grid-column: auto;
+    }
+}
+
+@container (min-width: 1200px) {
+    .expense-filters .page-filter-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+/* Product tools share one row with sorting and the optional branch checkbox. */
+.product-filters .page-filter-grid {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.product-filters .page-filter-field,
+.product-filters .page-filter-checkbox {
+    flex: 1 1 100%;
+}
+
+@container (min-width: 416px) {
+    .product-filters .page-filter-field,
+    .product-filters .page-filter-checkbox {
+        flex-basis: calc(50% - 8px);
+    }
+
+    .product-filters .page-filter-field:has(.page-filter-menu) {
+        flex-basis: 100%;
+    }
+}
+
+@container (min-width: 600px) {
+    .product-filters .page-filter-field:has(.page-filter-menu) {
+        flex-basis: 210px;
+    }
+}
+
+@container (min-width: 800px) {
+    .product-filters .page-filter-field,
+    .product-filters .page-filter-checkbox {
+        flex-basis: calc(25% - 12px);
+    }
+}
+
+/* Report tabs sometimes hide the sort menu. Keep density beside a field. */
+.report-tab-filters .page-filter-grid {
+    grid-template-columns: 1fr;
+}
+
+.report-tab-filters .page-filter-field-wide {
+    grid-column: 1 / -1;
+}
+
+@container (width < 420px) {
+    .report-tab-filters .page-filter-actions .btn {
+        width: 100%;
+    }
+
+    .report-tab-filters [role="tablist"]:has(> :nth-child(4)) [role="tab"] {
+        flex-basis: 45%;
+    }
+}
+
+@container (min-width: 420px) {
+    .report-tab-filters .page-filter-grid {
+        grid-template-columns: 1fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > :first-child {
+        grid-column: 1 / -1;
+    }
+
+    .report-tab-filters .page-filter-grid:not(:has(.page-filter-menu)) .page-filter-field-wide {
+        grid-row: 2;
+    }
+}
+
+@container (min-width: 720px) {
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) {
+        grid-template-columns: 1fr 1fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > :first-child {
+        grid-column: auto;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > :is(.page-filter-field-wide, :has(.page-filter-menu)) {
+        grid-column: span 2;
+    }
+}
+
+@container (min-width: 880px) {
+    .report-tab-filters .page-filter-grid:not(:has(.page-filter-menu)) {
+        grid-template-columns: 1fr 2fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:not(:has(.page-filter-menu)) .page-filter-field-wide {
+        grid-area: auto;
+    }
+}
+
+@container (min-width: 1000px) {
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) {
+        grid-template-columns: 1fr minmax(460px, 2fr) 1.15fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > .page-filter-field {
+        grid-column: auto;
+    }
+}
+
+/* Reserve both action buttons before distributing the available field width. */
+:is(.stock-list-filters, .supplier-list-filters) .page-filter-grid {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+:is(.stock-list-filters, .supplier-list-filters) .page-filter-field {
+    flex: 1 1 100%;
+}
+
+@container (min-width: 480px) {
+    .stock-list-filters .page-filter-field,
+    .supplier-list-filters .page-filter-field {
+        flex-basis: calc(50% - 8px);
+    }
+
+    .stock-list-filters .page-filter-field:has(.page-filter-menu) {
+        flex-basis: 200px;
+    }
+}
+
+@container (min-width: 640px) {
+    .supplier-list-filters .page-filter-field {
+        flex-basis: calc((100% - 32px) / 3);
+    }
+}
+
+@container (min-width: 860px) {
+    .stock-list-filters .page-filter-field {
+        flex-basis: 180px;
+    }
+}
+
+@container (min-width: 1060px) {
+    .supplier-list-filters .page-filter-field {
+        flex-basis: 180px;
+    }
+}
+
+@container (min-width: 600px) {
+    .transfer-filters .page-filter-grid {
+        grid-template-columns: 1fr 1fr 200px;
+    }
+
+    .transfer-filters .page-filter-grid > :first-child {
+        grid-column: span 2;
+    }
+}
+
+@container (min-width: 900px) {
+    .transfer-filters .page-filter-grid {
+        grid-template-columns: 1.5fr 1fr .85fr 1fr max-content;
+    }
+
+    .transfer-filters .page-filter-grid > :first-child {
+        grid-column: auto;
+    }
+}
+
+/* Keep four controls in pairs until the full row fits. */
+@container (416px <= width < 740px) {
+    :is(.directory-filters, .apply-filters) .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .directory-filters .page-filter-grid > :first-child:nth-last-child(3) {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (min-width: 740px) {
+    .directory-filters .page-filter-grid {
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    }
+
+    .apply-filters .page-filter-grid {
+        grid-template-columns: 1.25fr 1fr 1fr max-content;
+    }
+}
+
+@container (width < 460px) {
+    .planning-filters .page-filter-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .planning-filters .page-filter-actions .btn {
+        flex: 1;
+    }
+}
+
+@container (460px <= width < 790px) {
+    .planning-filters .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 790px) {
+    .planning-filters .page-filter-grid {
+        grid-template-columns: 1.3fr minmax(158px, 1fr) minmax(210px, 1.2fr) max-content;
+    }
+}
+
+/* Dashboard presets with a custom date add a fourth field. */
+.dashboard-filters .page-filter-grid {
+    grid-template-columns: 1fr;
+}
+
+.dashboard-filters .page-filter-field-wide {
+    grid-column: 1 / -1;
+}
+
+@container (min-width: 416px) {
+    .dashboard-filters .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dashboard-filters .page-filter-field-wide {
+        grid-row: 2;
+    }
+
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) > :first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (min-width: 740px) {
+    .dashboard-filters .page-filter-grid {
+        grid-template-columns: 1fr 1.9fr 1fr;
+    }
+
+    .dashboard-filters .page-filter-field-wide {
+        grid-area: auto;
+    }
+
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) {
+        grid-template-columns: 1fr 1.4fr;
+    }
+
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) > :first-child {
+        grid-column: auto;
+    }
+}
+
+@container (min-width: 1020px) {
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) {
+        grid-template-columns: 1fr 1.9fr 1fr 1fr;
+    }
+}

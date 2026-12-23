@@ -1,4 +1,4 @@
-import { allOperationRows, operationPage } from "../shared/operations-api";
+import { allOperationRows, operationPage, readOperation, writeOperation } from "../shared/operations-api";
 import type { BackendStaff } from "../../utils/backend-auth";
 export type WorkShift = {
   id: string;
@@ -19,6 +19,7 @@ export const changeLabels = {
 };
 export type Change = {
   id: string;
+  clientRequestId: string;
   shift: WorkShift;
   shiftId: string;
   shiftVersion: number;
@@ -53,14 +54,50 @@ export function decisions(c: Change, actor: BackendStaff): Action[] {
   return [];
 }
 export const vnTime = (value: string) => new Date(value + "+07:00").toISOString();
-export async function loadRoster(day: string) {
+export async function loadRoster(day: string, branchId = "", userId = "") {
   const from = vnTime(day + "T00:00");
   const to = new Date(Date.parse(from) + 31 * 86400000).toISOString();
   const [shifts, changes] = await Promise.all([
     allOperationRows<WorkShift>((page, size) =>
-      operationPage("/staff/work-shifts", page, { from, to }, size),
+      operationPage("/staff/work-shifts", page, { from, to, branchId, userId }, size),
     ),
-    allOperationRows<Change>((page, size) => operationPage("/staff/shift-changes", page, {}, size)),
+    allOperationRows<Change>((page, size) => operationPage("/staff/shift-changes", page, { branchId }, size)),
   ]);
-  return { shifts, changes };
+  return {
+    shifts,
+    changes: userId ? changes.filter((c) => c.requesterId === userId || c.replacementId === userId) : changes,
+  };
 }
+
+export function shiftTimeError(startsAt: string, endsAt: string, now = Date.now()) {
+  const start = Date.parse(startsAt);
+  const duration = Date.parse(endsAt) - start;
+  if (!Number.isFinite(duration) || start <= now) return "Ca phải bắt đầu trong tương lai.";
+  if (duration <= 0 || duration > 86400000) return "Giờ kết thúc phải sau giờ bắt đầu và cách tối đa 24 giờ.";
+  return "";
+}
+
+type Replacement = Pick<BackendStaff, "id" | "employeeCode" | "fullName" | "role">;
+export const replacements = (shiftId: string) =>
+  readOperation<Replacement[]>("/staff/shift-replacements?" + new URLSearchParams({ shiftId }));
+export const createShift = (input: Pick<WorkShift, "branchId" | "userId" | "startsAt" | "endsAt" | "note">) =>
+  writeOperation<WorkShift>("/staff/work-shifts", "POST", input);
+export const cancelShift = (s: WorkShift, reason: string) =>
+  writeOperation<WorkShift>(`/staff/work-shifts/${s.id}/cancel`, "POST", {
+    lockVersion: s.lockVersion,
+    reason,
+  });
+export const requestChange = (s: WorkShift, replacementId: string, reason: string, clientRequestId: string) =>
+  writeOperation<Change>("/staff/shift-changes", "POST", {
+    shiftId: s.id,
+    shiftVersion: s.lockVersion,
+    replacementId,
+    reason,
+    clientRequestId,
+  });
+export const decideChange = (c: Change, action: Action, reason: string) =>
+  writeOperation<Change>(`/staff/shift-changes/${c.id}/decision`, "POST", {
+    action,
+    lockVersion: c.lockVersion,
+    reason,
+  });

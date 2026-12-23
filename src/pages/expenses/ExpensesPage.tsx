@@ -1,6 +1,7 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import RowActions from "../../components/common/RowActions";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import type { BadgeVariant } from "../../components/common/Badge";
@@ -17,6 +18,14 @@ import { actions, categories, listExpenses, processExpense, saveExpense, statuse
 const variants: Record<Expense["status"], BadgeVariant> = {
   APPROVED: "success", PENDING: "warning", REJECTED: "danger", VOIDED: "gray",
 };
+
+function expensePages(page: number, last: number) {
+  if (last <= 5) return Array.from({ length: last }, (_, i) => i + 1);
+  const middle = Math.max(3, Math.min(page, last - 2));
+  return [1, middle - 1, middle, middle + 1, last];
+}
+
+const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]";
 
 export default function ExpensesPage() {
   const toast = useToast();
@@ -49,15 +58,39 @@ export default function ExpensesPage() {
   const total = summary?.totalVnd ?? 0;
   const rent = summary?.byCategory.RENT ?? 0;
   const offset = (page - 1) * operationPageSize;
+  const totalPages = Math.ceil((summary?.count ?? 0) / operationPageSize);
   useEffect(() => {
-    if (summary && page > 1 && offset >= summary.count) setPage(Math.max(1, Math.ceil(summary.count / operationPageSize)));
-  }, [summary, page, offset]);
+    if (summary && page > 1 && page > totalPages) setPage(Math.max(1, totalPages));
+  }, [summary, page, totalPages]);
 
   const [editor, setEditor] = useState<Expense | "new" | null>(null);
   const editing = editor === "new" ? null : editor;
   const [review, setReview] = useState<{ item: Expense; action: Action } | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+
+  function rowActions(exp: Expense) {
+    const pending = exp.status === "PENDING";
+    const canReview = pending && canApprove;
+    const canEdit = pending && canCreate && (canApprove || exp.createdBy?.id === staffId);
+    const canVoid = exp.status === "APPROVED" && canApprove;
+    if (!canReview && !canEdit && !canVoid) return "—";
+    return (
+      <RowActions label={`Thao tác ${exp.code}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold">
+        {canReview && <>
+          <button type="button" className={`${menuItem} text-[var(--primary)]`} onClick={() => setReview({ item: exp, action: "approve" })}>Duyệt chi</button>
+          <button type="button" className={menuItem} onClick={() => setReview({ item: exp, action: "reject" })}>Từ chối</button>
+        </>}
+        {canEdit && <>
+          <button type="button" className={menuItem} onClick={() => setEditor(exp)}>Sửa</button>
+          <button type="button" className={`${menuItem} text-[var(--danger)]`} onClick={() => setReview({ item: exp, action: "delete" })}>Xóa</button>
+        </>}
+        {canVoid && <button type="button" className={`${menuItem} text-[var(--danger)]`} onClick={() => setReview({ item: exp, action: "void" })}>Hủy phiếu</button>}
+      </RowActions>
+    );
+  }
+
   function close() {
     if (saving.current) return;
     setEditor(null);
@@ -194,7 +227,7 @@ export default function ExpensesPage() {
       </section>
 
       {/* Filter Bar */}
-      <PageFilter>
+      <PageFilter className="expense-filters">
         <PageFilterField label="Tìm kiếm" htmlFor="expense-search">
           <input id="expense-search"
             type="text"
@@ -272,12 +305,13 @@ export default function ExpensesPage() {
                   <th>Phê Duyệt</th>
                   <th>Chứng Từ</th>
                   <th>Trạng Thái</th>
+                  <th className="sticky right-0 !bg-[var(--background)] !text-center whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredExpenses.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="text-center py-8 text-[var(--muted)]">
+                    <td colSpan={11} className="text-center py-8 text-[var(--muted)]">
                       {expenses.data && "Không tìm thấy khoản chi phù hợp."}
                     </td>
                   </tr>
@@ -310,35 +344,32 @@ export default function ExpensesPage() {
                         </span> : "—"}
                       </td>
                       <td>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant={variants[exp.status]}>{statuses[exp.status]}</Badge>
-                          {exp.status === "PENDING" && canApprove && <>
-                            <button type="button" className="btn btn-primary btn-sm text-xs" onClick={() => setReview({ item: exp, action: "approve" })}>Duyệt chi</button>
-                            <button type="button" className="btn btn-secondary btn-sm text-xs" onClick={() => setReview({ item: exp, action: "reject" })}>Từ chối</button>
-                          </>}
-                          {exp.status === "PENDING" && canCreate && (canApprove || exp.createdBy?.id === staffId) && <>
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditor(exp)}>Sửa</button>
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReview({ item: exp, action: "delete" })}>Xóa</button>
-                          </>}
-                          {exp.status === "APPROVED" && canApprove &&
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReview({ item: exp, action: "void" })}>Hủy phiếu</button>}
-                        </div>
+                        <Badge variant={variants[exp.status]}>{statuses[exp.status]}</Badge>
                       </td>
+                      <td className="sticky right-0 bg-[var(--surface)] text-center">{rowActions(exp)}</td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
           </div>
-          <div className="px-5 py-4 border-t border-[var(--border)] flex items-center justify-between flex-wrap gap-3">
-            <div className="text-[13px] text-[var(--muted)]">
+          <div className="table-footer">
+            <div className="table-footer-info">
               {summary && (summary.count === 0 ? "Không có khoản chi nào phù hợp"
                 : `Hiển thị ${offset + 1}–${offset + filteredExpenses.length} / ${summary.count} khoản chi`)}
             </div>
-            {summary && summary.count > operationPageSize && <div className="flex items-center gap-2">
-              <button className="btn btn-secondary btn-sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Trang trước</button>
-              <button className="btn btn-secondary btn-sm" disabled={offset + operationPageSize >= summary.count} onClick={() => setPage(page + 1)}>Trang sau</button>
-            </div>}
+            {totalPages > 1 && <nav className="pagination max-sm:gap-1" aria-label="Phân trang chi phí">
+              <button type="button" className="page-btn" aria-label="Trang trước" disabled={page === 1} onClick={() => setPage(page - 1)}>‹</button>
+              {expensePages(page, totalPages).map((number, index, pages) => (
+                <Fragment key={number}>
+                  {index > 0 && number > pages[index - 1] + 1 && <span aria-hidden="true">…</span>}
+                  <button type="button" className={`page-btn ${page === number ? "active" : ""}`}
+                    aria-label={`Trang ${number}`} aria-current={page === number ? "page" : undefined}
+                    onClick={() => setPage(number)}>{number}</button>
+                </Fragment>
+              ))}
+              <button type="button" className="page-btn" aria-label="Trang sau" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>›</button>
+            </nav>}
           </div>
         </div>
       </section>

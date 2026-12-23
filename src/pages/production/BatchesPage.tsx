@@ -103,7 +103,9 @@ export default function BatchesPage() {
   const [kitchenId, setKitchenId] = useState("");
   const [batchCode, setBatchCode] = useState("");
   const [reason, setReason] = useState("");
+  const [cancelBatch, setCancelBatch] = useState<ProductionBatch | null>(null);
   const { busy, run } = useFlowAction(query.reload, () => {
+    setCancelBatch(null);
     setCompleteBatch(null);
     setDistributeBatch(null);
     setCreateOpen(false);
@@ -623,6 +625,7 @@ export default function BatchesPage() {
 
       {/* Bộ lọc danh sách */}
       <FilterBar
+        className="stock-list-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm mã mẻ (ME-...), nguyên liệu F0/F1, lô nhập hoặc mã chi nhánh..."
@@ -897,6 +900,7 @@ export default function BatchesPage() {
                             {canProduce &&
                               batch.actualQuantity === null &&
                               ["processing", "held"].includes(batch.status) && (
+                                <>
                                   <button
                                     type="button"
                                     className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
@@ -906,6 +910,12 @@ export default function BatchesPage() {
                                   >
                                     {batch.status === "held" ? "Mở khóa chế biến" : "Tạm giữ mẻ"}
                                   </button>
+                                  <button type="button" disabled={busy}
+                                    className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--danger)] text-left"
+                                    onClick={() => setCancelBatch(batch)}>
+                                    Hủy mẻ
+                                  </button>
+                                </>
                               )}
                           </RowActions>
                         </div>
@@ -918,6 +928,28 @@ export default function BatchesPage() {
           </div>
         )}
       </section>
+      <DetailModal isOpen={!!cancelBatch} title={`Hủy mẻ ${cancelBatch?.code ?? ""}`}
+        onClose={() => { if (!busy) setCancelBatch(null); }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setCancelBatch(null)}>Đóng</button>
+            <button className="btn btn-danger" type="submit" form="cancel-batch" disabled={busy}>Xác nhận hủy</button>
+          </div>
+        }>
+        {cancelBatch && <form id="cancel-batch" className="space-y-3" onSubmit={event => {
+          event.preventDefault();
+          const explanation = String(new FormData(event.currentTarget).get("reason") ?? "").trim();
+          if (!explanation) return toast.warning("Nhập lý do hủy mẻ.");
+          if (!canProduce || cancelBatch.actualQuantity !== null ||
+              !["processing", "held"].includes(cancelBatch.status)) return;
+          void run(() => transition("batches", cancelBatch, "cancel", { reason: explanation }),
+            "Đã hủy mẻ và giải phóng nguyên liệu giữ chỗ.", () => setCancelBatch(null));
+        }}>
+          <p className="text-sm text-[var(--muted)]">Nguyên liệu đã giữ chỗ cho mẻ này sẽ được giải phóng.</p>
+          <label className="form-label" htmlFor="batch-cancel-reason">Lý do hủy *</label>
+          <textarea className="form-input" id="batch-cancel-reason" name="reason" required maxLength={1000} rows={3} disabled={busy} />
+        </form>}
+      </DetailModal>
       <DetailModal
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}

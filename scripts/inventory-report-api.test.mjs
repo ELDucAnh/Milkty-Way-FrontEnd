@@ -3,7 +3,10 @@ import { build } from "esbuild";
 import { readFile } from "node:fs/promises";
 
 const bundle = await build({
-  entryPoints: ["src/pages/reports/inventory-report-api.ts"],
+  stdin: {
+    contents: 'export * from "./src/pages/reports/inventory-report-api"; export { formatQuantity } from "./src/pages/shared/formatters";',
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   write: false,
   platform: "node",
@@ -28,6 +31,12 @@ const bundle = await build({
 const api = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
+assert.equal(api.formatQuantity("192.000"), "192");
+assert.equal(api.formatQuantity("1234.125"), "1.234,125");
+assert.equal(api.formatQuantity("-0.010"), "-0,01");
+assert.equal(api.formatQuantity("0.000"), "0");
+assert.equal(api.formatQuantity(null), "—");
+assert.equal(api.formatQuantity(""), "—");
 const period = { dateFrom: "2024-01-01", dateTo: "2024-12-31", warehouseId: "w" };
 assert.equal(api.periodError(period), "");
 assert(api.periodError({ ...period, dateTo: "2025-01-01" }));

@@ -182,6 +182,7 @@ export default function SuppliersPage() {
     query.data?.stores.find((s) => s.id === branchKey || s.code === branchKey)?.id ?? branchScope ?? "ALL";
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierRecord | null>(null);
   const [showAddDrawer, setShowAddDrawer] = useState(false);
+  const [editing, setEditing] = useState<Supplier | null>(null);
 
   const blank = () => ({
     code: documentCode("NCC"),
@@ -289,10 +290,15 @@ export default function SuppliersPage() {
     if (!admin || !newForm.name.trim() || !newForm.code.trim()) return;
     void run(
       async () => {
-        await writeOperation("/inventory/suppliers", "POST", newForm);
+        if (editing) {
+          const { code: _code, ...fields } = newForm;
+          await writeOperation(`/inventory/suppliers/${editing.id}`, "PATCH", { ...fields, lockVersion: editing.lockVersion });
+        } else {
+          await writeOperation("/inventory/suppliers", "POST", newForm);
+        }
         setShowAddDrawer(false);
       },
-      "Đã thêm nhà cung cấp",
+      editing ? "Đã cập nhật nhà cung cấp" : "Đã thêm nhà cung cấp",
       () => {
         setShowAddDrawer(false);
         query.reload();
@@ -326,6 +332,7 @@ export default function SuppliersPage() {
             className="btn btn-primary"
             disabled={!admin || busy}
             onClick={() => {
+              setEditing(null);
               setNewForm(blank());
               setShowAddDrawer(true);
             }}
@@ -407,6 +414,7 @@ export default function SuppliersPage() {
         </section>
       )}
       <FilterBar
+        className="supplier-list-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên NCC, mã NCC, MST, người liên hệ hoặc SĐT..."
@@ -604,7 +612,7 @@ export default function SuppliersPage() {
         }
         footer={
           selectedSupplier && (
-            <div className="flex items-center justify-between w-full">
+            <div className="flex items-center justify-between flex-wrap gap-2 w-full">
               <button
                 disabled={!manage || !selectedSupplier.isActive}
                 type="button"
@@ -618,6 +626,18 @@ export default function SuppliersPage() {
               >
                 + Lập đơn mua PO với NCC này
               </button>
+              {admin && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
+                const source = selectedSupplier.source;
+                setEditing(source);
+                setNewForm({
+                  code: source.code, name: source.name, contactPerson: source.contactPerson, phone: source.phone,
+                  category: source.category, email: source.email, province: source.province, address: source.address,
+                  taxCode: source.taxCode, partnerSince: source.partnerSince, paymentTerm: source.paymentTerm,
+                  foodSafetyStandard: source.foodSafetyStandard, isActive: source.isActive,
+                });
+                setSelectedSupplier(null);
+                setShowAddDrawer(true);
+              }}>Sửa</button>}
               <button type="button" className="btn btn-secondary" onClick={() => setSelectedSupplier(null)}>
                 Đóng
               </button>
@@ -686,7 +706,7 @@ export default function SuppliersPage() {
         onClose={() => {
           if (!busy) setShowAddDrawer(false);
         }}
-        title="Thêm Nhà Cung Cấp Mới"
+        title={editing ? `Sửa nhà cung cấp · ${editing.code}` : "Thêm Nhà Cung Cấp Mới"}
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -708,7 +728,8 @@ export default function SuppliersPage() {
           </div>
         }
       >
-        <form id="add-supplier-form" onSubmit={handleAddSupplier} className="space-y-3 text-xs">
+        <form id="add-supplier-form" onSubmit={handleAddSupplier}>
+          <fieldset disabled={busy} className="space-y-3 text-xs">
           <div>
             <label className="form-label" htmlFor="sup-name">
               Tên Doanh Nghiệp / Nhà Cung Cấp *
@@ -781,29 +802,50 @@ export default function SuppliersPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="form-label" htmlFor="sup-contact">
-                Người liên hệ *
+                Người liên hệ {editing ? "" : "*"}
               </label>
               <input
                 id="sup-contact"
                 className="form-input"
                 value={newForm.contactPerson}
                 onChange={(e) => setNewForm((c) => ({ ...c, contactPerson: e.target.value }))}
-                required
+                required={!editing}
               />
             </div>
             <div>
               <label className="form-label" htmlFor="sup-phone">
-                Hotline *
+                Hotline {editing ? "" : "*"}
               </label>
               <input
                 id="sup-phone"
                 className="form-input"
                 value={newForm.phone}
                 onChange={(e) => setNewForm((c) => ({ ...c, phone: e.target.value }))}
-                required
+                required={!editing}
               />
             </div>
           </div>
+          {editing && <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="form-label">Email
+                <input type="email" className="form-input" value={newForm.email} onChange={e => setNewForm({ ...newForm, email: e.target.value })} />
+              </label>
+              <label className="form-label">Địa chỉ
+                <input className="form-input" value={newForm.address} onChange={e => setNewForm({ ...newForm, address: e.target.value })} />
+              </label>
+              <label className="form-label">Kỳ hạn thanh toán
+                <input className="form-input" value={newForm.paymentTerm} onChange={e => setNewForm({ ...newForm, paymentTerm: e.target.value })} />
+              </label>
+              <label className="form-label">Chuẩn ATVSTP
+                <input className="form-input" value={newForm.foodSafetyStandard} onChange={e => setNewForm({ ...newForm, foodSafetyStandard: e.target.value })} />
+              </label>
+            </div>
+            <label className="flex gap-2 items-center">
+              <input type="checkbox" checked={newForm.isActive} onChange={e => setNewForm({ ...newForm, isActive: e.target.checked })} />
+              Đang giao dịch
+            </label>
+          </>}
+          </fieldset>
         </form>
       </DetailModal>
     </div>

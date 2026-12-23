@@ -174,7 +174,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <PageFilter label="Bộ lọc tổng quan">
+      <PageFilter className="dashboard-filters" label="Bộ lọc tổng quan">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
@@ -604,7 +604,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Bottom Row: Customer Traffic by Branch + Top Selling Drinks */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <div className="mt-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <section className="card p-0 overflow-hidden border border-[var(--border)]">
           <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
             <div>

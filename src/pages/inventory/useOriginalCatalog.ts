@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useToast } from "../../components/common/useToast";
 import { ApiError, getBackendBranchId } from "../../utils/backend-auth";
 import { type DemoState, type Ingredient, type Product, type RecipeVersion, type StoreBranch } from "../shared/business-demo";
-import { allOperationRows, canOperate, inBranchScope, listTerminals, operationPage, writeOperation, type StaffRow } from "../shared/operations-api";
+import { allOperationRows, canOperate, inBranchScope, listTerminals, loadStaffNames, operationPage, writeOperation, type StaffRow } from "../shared/operations-api";
 import { uuidPattern } from "../shared/operations-ui";
 import { getRecipe, listCatalogProducts, recipePath, scaleLabels, type Recipe } from "./catalog-workflow-api";
 import { createProductLock, getProduct, getProductReadiness, listBranches, listCategories, listManagedBranches, listProductLocks, listProducts, releaseProductLock, setProductStatus, type Branch, type ProductDetail, type ProductLock, type ProductSummary } from "./inventory-api";
@@ -71,13 +71,15 @@ async function loadOriginalRecipes(products: Pick<ProductSummary, "id" | "varian
     }
   }
   const variants = new Map(products.flatMap((product) => product.variants.map((variant) => [variant.id, { product, variant }] as const)));
+  const names = await loadStaffNames([...details, ...summaries].map(row => row.reviewedById));
+  const reviewer = (id?: string | null) => id ? names.get(id) ?? "Chưa rõ tên" : "";
   const recipeHistory = productId ? summaries.flatMap((recipe) => {
     const target = recipe.variantId ? variants.get(recipe.variantId) : undefined;
     if (target?.product.id !== productId) return [];
     return [{
       id: recipe.id, code: recipe.code, version: recipe.versionNo,
       size: target.variant.sizeCode === "ONE" ? "Phần" : target.variant.sizeCode,
-      effectiveDate: recipe.approvedAt?.slice(0, 10) ?? "", approver: recipe.reviewedById ?? "",
+      effectiveDate: recipe.approvedAt?.slice(0, 10) ?? "", approver: reviewer(recipe.reviewedById),
       changeReason: recipe.changeReason, status: recipe.status,
     }];
   }) : [];
@@ -93,7 +95,7 @@ async function loadOriginalRecipes(products: Pick<ProductSummary, "id" | "varian
     return { id: recipe.id, code: recipe.code, kind, productId: target?.product.id ?? null, outputIngredientId: recipe.outputItemId,
       size: kind === "prep" ? "Mẻ" : target?.variant.sizeCode === "ONE" ? "Phần" : target?.variant.sizeCode ?? "Phần",
       yieldQuantity: Number(recipe.yieldQuantity), yieldUnit: kind === "prep" ? "—" : "ly", version: String(recipe.versionNo),
-      effectiveDate: recipe.approvedAt?.slice(0, 10) ?? "", approver: recipe.reviewedById ?? "", changeReason: recipe.changeReason,
+      effectiveDate: recipe.approvedAt?.slice(0, 10) ?? "", approver: reviewer(recipe.reviewedById), changeReason: recipe.changeReason,
       status: recipe.status === "APPROVED" ? "approved" : recipe.status === "PENDING_APPROVAL" ? "pending" : "draft", ingredients: lines,
     };
   });

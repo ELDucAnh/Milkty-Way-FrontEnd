@@ -122,6 +122,7 @@ return ()=>clearTimeout(timer);
 
     const trimmedNote = note.trim();
     const dialogLabel = actionsOnly ? "Xử lý đơn" : "Chi tiết đơn";
+    const showPaymentHistory = canOperate("payments.read") && !mode;
     const noteAction = !order ? null : mode === "reject" && canReview ? {
         label: "Lý do từ chối", button: "Xác nhận từ chối", required: true,
         run: () => rejectOnlineOrder(order.id, order.status, trimmedNote),
@@ -160,8 +161,6 @@ return ()=>clearTimeout(timer);
                 </div>
 
                 {actionError && <p role="alert" className="text-sm text-[var(--danger)]">{actionError}</p>}
-                {canOperate("payments.read") && !mode && <button type="button" className="btn btn-secondary btn-sm" disabled={disabled}
-                    onClick={() => setShowPayment(true)}>Lịch sử thanh toán</button>}
                 {showPayment && <PaymentDialog key={order.id} order={order} onClose={() => setShowPayment(false)}
                     onRefresh={() => {
                         detail.reload();
@@ -201,7 +200,9 @@ return ()=>clearTimeout(timer);
                             {collectCod ? "Đã giao và thu tiền" : "Hoàn tất giao hàng"}
                         </button>
                     </div>
-                </div> : (canReview || canComplete || reasons.length > 0 || canReviewRequest) && <div className="flex flex-wrap gap-2">
+                </div> : (showPaymentHistory || canReview || canComplete || reasons.length > 0 || canReviewRequest) && <div className="flex flex-wrap gap-2">
+                    {showPaymentHistory && <button type="button" className="btn btn-secondary btn-sm" disabled={disabled}
+                        onClick={() => setShowPayment(true)}>Lịch sử thanh toán</button>}
                     {canReview && <>
                         <button className="btn btn-primary btn-sm" type="button" disabled={disabled||expired}
                             onClick={() => void changeOrder(() => acceptOnlineOrder(order.id, order.status))}>Tiếp nhận đơn</button>
