@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import Modal from "../common/Modal";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../common/PageFilter";
 import InfoTip from "../common/HoverInfo";
 import type { StatTone } from "../common/StatCard";
 import KpiIcon, { type KpiIconKind } from "../../pages/shared/KpiIcon";
@@ -172,6 +174,7 @@ export function ScopeBadge({
   allValue = "ALL",
   allLabel = "Toàn chuỗi",
   extraOptions = [],
+  info,
 }: {
   branchScope: string | null;
   value: string;
@@ -180,47 +183,47 @@ export function ScopeBadge({
   allValue?: string;
   allLabel?: string;
   extraOptions?: readonly { id: string; label: string }[];
+  info?: ReactNode;
 }) {
+  const scopeId = useId();
   const lockedStore = branchScope
     ? stores.find((s) => s.id === branchScope || s.code === branchScope)
     : null;
 
   if (branchScope) {
     return (
-      <span
-        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200"
-        title="Bị giới hạn theo tài khoản chi nhánh — không thể xem chi nhánh khác"
-      >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          className="shrink-0 text-emerald-600 dark:text-emerald-400"
-          aria-hidden="true"
+      <PageFilterField label="Phạm vi chi nhánh" labelAction={info}>
+        <span
+          className="inline-flex items-center gap-1.5 min-h-[44px] rounded-[10px] border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200"
+          title="Bị giới hạn theo tài khoản chi nhánh — không thể xem chi nhánh khác"
         >
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-        </svg>
-        <span>
-          {lockedStore ? `${lockedStore.code} — ${lockedStore.name}` : branchScope}
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            className="shrink-0 text-emerald-600 dark:text-emerald-400"
+            aria-hidden="true"
+          >
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span>
+            {lockedStore ? `${lockedStore.code} — ${lockedStore.name}` : branchScope}
+          </span>
         </span>
-      </span>
+      </PageFilterField>
     );
   }
 
   return (
-    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 h-8">
-      <span className="text-[11px] text-[var(--muted)] font-medium whitespace-nowrap">
-        Phạm vi:
-      </span>
-      <select
-        aria-label="Chọn phạm vi chi nhánh"
+    <PageFilterField label="Phạm vi chi nhánh" htmlFor={scopeId} labelAction={info}>
+      <PageFilterSelect
+        id={scopeId} aria-label="Chọn phạm vi chi nhánh"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="bg-transparent text-xs font-semibold text-[var(--text)] focus:outline-none cursor-pointer pr-1"
       >
         <option value={allValue}>{allLabel}</option>
         {extraOptions.map((opt) => (
@@ -233,8 +236,8 @@ export function ScopeBadge({
             {store.code} — {store.name}
           </option>
         ))}
-      </select>
-    </div>
+      </PageFilterSelect>
+    </PageFilterField>
   );
 }
 
@@ -315,17 +318,19 @@ export function SortMenu<T extends string>({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--text)] hover:border-[var(--primary)] whitespace-nowrap"
+        className="btn btn-secondary page-filter-menu"
+        aria-label={`Sắp xếp: ${current?.label ?? ""}`}
+        aria-expanded={open}
+        title={current?.label}
       >
         <span aria-hidden="true">↕</span>
-        <span>Sắp xếp:</span>
         <span className="font-semibold text-[var(--heading-color)]">
           {current?.label}
         </span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
+        <div className="absolute right-0 top-full mt-1.5 z-50 w-72 page-filter-popover rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
           <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)] border-b border-[var(--border)] mb-1">
             Chọn tiêu chí sắp xếp
           </div>
@@ -335,15 +340,12 @@ export function SortMenu<T extends string>({
               <button
                 key={opt.key}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   onChange(opt.key);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
-                  active
-                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold"
-                    : "hover:bg-[var(--background)] text-[var(--text)]"
-                }`}
+                className="page-filter-sort-option w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
               >
                 <span>{opt.label}</span>
               </button>
@@ -398,7 +400,7 @@ export function SortableTh({
 }
 
 /* ============================================================================
- * 7. FilterBar (Sticky 48px toolbar + smart suggestions + active filter chips)
+ * 7. FilterBar (management filter card + smart suggestions + active filter chips)
  * ========================================================================== */
 
 export interface SearchSuggestion {
@@ -449,6 +451,7 @@ export function FilterBar({
   onToggleDensity?: () => void;
   rightActions?: ReactNode;
 }) {
+  const searchId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [colsOpen, setColsOpen] = useState(false);
@@ -496,97 +499,109 @@ export function FilterBar({
   }, [suggestions]);
 
   return (
-    <div ref={wrapRef} className="space-y-2.5 mb-6">
-      <div className="card !p-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+    <div ref={wrapRef}>
+      <PageFilter onClear={onClearAll} footer={
+        chips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-4">
+            {chips.map((chip) => (
+              <span key={chip.id} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
+                <span>{chip.label}</span>
+                <button type="button" onClick={chip.onRemove} aria-label={`Bỏ ${chip.label}`} className="font-bold hover:text-rose-600">×</button>
+              </span>
+            ))}
+          </div>
+        )
+      }>
           {onSearchChange !== undefined && (
-            <div className="relative flex-1 min-w-[210px] max-w-[340px]">
-              <svg
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={search ?? ""}
-                onFocus={() => setSuggestOpen(true)}
-                onChange={(e) => {
-                  onSearchChange(e.target.value);
-                  setSuggestOpen(true);
-                }}
-                placeholder={searchPlaceholder}
-                className="w-full h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] pl-8 pr-7 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:outline-none"
-              />
-              {search ? (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange("")}
-                  aria-label="Xóa từ khóa"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+            <PageFilterField label="Tìm kiếm" htmlFor={searchId}>
+              <div className="relative">
+                <svg
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
                 >
-                  ×
-                </button>
-              ) : (
-                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[var(--border)] px-1 text-[10px] text-[var(--muted)]">
-                  /
-                </span>
-              )}
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  ref={searchInputRef}
+                  id={searchId}
+                  type="text"
+                  value={search ?? ""}
+                  onFocus={() => setSuggestOpen(true)}
+                  onChange={(e) => {
+                    onSearchChange(e.target.value);
+                    setSuggestOpen(true);
+                  }}
+                  placeholder={searchPlaceholder}
+                  className="form-input !pl-8 !pr-7"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    onClick={() => onSearchChange("")}
+                    aria-label="Xóa từ khóa"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    ×
+                  </button>
+                ) : (
+                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[var(--border)] px-1 text-[10px] text-[var(--muted)]">
+                    /
+                  </span>
+                )}
 
-              {suggestOpen && search && groupedSuggestions.length > 0 && (
-                <div className="absolute left-0 top-full mt-1 z-50 w-80 max-w-[90vw] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl max-h-72 overflow-y-auto">
-                  {groupedSuggestions.map(([group, list]) => (
-                    <div key={group} className="mb-1 last:mb-0">
-                      <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                        {group}
-                      </div>
-                      {list.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => {
-                            s.onSelect();
-                            setSuggestOpen(false);
-                          }}
-                          className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--background)]"
-                        >
-                          <span className="font-medium text-[var(--text)] truncate">
-                            {s.label}
-                          </span>
-                          {s.subLabel && (
-                            <span className="text-[11px] text-[var(--muted)] shrink-0">
-                              {s.subLabel}
+                {suggestOpen && search && groupedSuggestions.length > 0 && (
+                  <div className="absolute left-0 top-full mt-1 z-50 w-80 page-filter-suggestions rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl max-h-72 overflow-y-auto">
+                    {groupedSuggestions.map(([group, list]) => (
+                      <div key={group} className="mb-1 last:mb-0">
+                        <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                          {group}
+                        </div>
+                        {list.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              s.onSelect();
+                              setSuggestOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--background)]"
+                          >
+                            <span className="font-medium text-[var(--text)] truncate">
+                              {s.label}
                             </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                            {s.subLabel && (
+                              <span className="text-[11px] text-[var(--muted)] shrink-0">
+                                {s.subLabel}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </PageFilterField>
           )}
 
           {filters}
-        </div>
+          {sortMenu && <PageFilterField label="Sắp xếp">{sortMenu}</PageFilterField>}
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
-          {sortMenu}
+          {(columns?.length || onToggleDensity || rightActions) ? <div className="page-filter-actions">
 
           {columns && columns.length > 0 && (
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setColsOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
+                className="btn btn-secondary"
               >
                 <svg
                   width="13"
@@ -603,7 +618,7 @@ export function FilterBar({
                 <span>Cột</span>
               </button>
               {colsOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl space-y-1">
+                <div className="absolute left-0 top-full mt-1.5 z-50 w-52 max-w-[100cqw] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl space-y-1">
                   <div className="text-[11px] font-semibold text-[var(--muted)] pb-1 border-b border-[var(--border)]">
                     Hiển thị cột
                   </div>
@@ -631,45 +646,15 @@ export function FilterBar({
               type="button"
               onClick={onToggleDensity}
               title="Đổi mật độ hàng bảng (Thường / Gọn)"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)]"
+              className="btn btn-secondary"
             >
               {density === "compact" ? "Mật độ: Gọn" : "Mật độ: Thường"}
             </button>
           )}
 
           {rightActions}
-        </div>
-      </div>
-
-      {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-1">
-          {chips.map((chip) => (
-            <span
-              key={chip.id}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200"
-            >
-              <span>{chip.label}</span>
-              <button
-                type="button"
-                onClick={chip.onRemove}
-                aria-label={`Bỏ ${chip.label}`}
-                className="font-bold hover:text-rose-600"
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {onClearAll && (
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="text-[11px] font-semibold text-[var(--muted)] hover:text-rose-600 px-1.5"
-            >
-              Xóa tất cả
-            </button>
-          )}
-        </div>
-      )}
+          </div> : null}
+      </PageFilter>
     </div>
   );
 }

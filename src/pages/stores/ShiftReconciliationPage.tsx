@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { getBackendStaff } from "../../utils/backend-auth";
 import { Link } from "react-router-dom";
@@ -575,23 +576,23 @@ export default function ShiftReconciliationPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
           stores={stores}
           allLabel="Toàn chuỗi (Giám sát)"
+          info={<InfoTip
+              title="Quy tắc kiểm kê & chốt ca"
+            summary={
+              isAdminOversight
+                ? "Quản trị chuỗi xem toàn bộ lịch sử đối soát và phân công nhân sự các chi nhánh. Quản lý từng chi nhánh chịu trách nhiệm lập và chốt ca của đúng chi nhánh mình. Biên bản Đã chốt được khóa cứng."
+                : "Nhân sự Mở ca / Kiểm kê / Người duyệt phải thuộc đúng chi nhánh hiện tại và Người duyệt khác Người đếm. Biên bản đã chốt sẽ khóa cứng để bảo toàn lịch sử."
+            }
+          />}
         />
-        <InfoTip
-          title="Quy tắc kiểm kê & chốt ca"
-          summary={
-            isAdminOversight
-              ? "Quản trị chuỗi xem toàn bộ lịch sử đối soát và phân công nhân sự các chi nhánh. Quản lý từng chi nhánh chịu trách nhiệm lập và chốt ca của đúng chi nhánh mình. Biên bản Đã chốt được khóa cứng."
-              : "Nhân sự Mở ca / Kiểm kê / Người duyệt phải thuộc đúng chi nhánh hiện tại và Người duyệt khác Người đếm. Biên bản đã chốt sẽ khóa cứng để bảo toàn lịch sử."
-          }
-        />
-      </div>
+      </PageFilter>
 
       <InventoryError message={branches.error} retry={branches.reload} />
       {canOperate("payments.read") && branches.data &&
@@ -652,16 +653,19 @@ export default function ShiftReconciliationPage() {
           }))
         }
         filters={
-          <SegmentedControl<"all" | ReconciliationStatus>
-            value={ui.tab}
-            onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
-            options={[
-              { value: "all", label: "Tất cả", badge: tabCounts.all },
-              { value: "pending", label: "Chờ duyệt", badge: tabCounts.pending },
-              { value: "draft", label: "Nháp", badge: tabCounts.draft },
-              { value: "approved", label: "Đã khóa", badge: tabCounts.approved },
-            ]}
-          />
+          <PageFilterField label="Trạng thái đối soát" wide>
+            <SegmentedControl<"all" | ReconciliationStatus>
+              ariaLabel="Trạng thái đối soát"
+              value={ui.tab}
+              onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
+              options={[
+                { value: "all", label: "Tất cả", badge: tabCounts.all },
+                { value: "pending", label: "Chờ duyệt", badge: tabCounts.pending },
+                { value: "draft", label: "Nháp", badge: tabCounts.draft },
+                { value: "approved", label: "Đã khóa", badge: tabCounts.approved },
+              ]}
+            />
+          </PageFilterField>
         }
         sortMenu={
           <SortMenu
@@ -1260,11 +1264,12 @@ export default function ShiftReconciliationPage() {
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-medium text-[var(--muted)]" htmlFor="staff-br-filter">
+          <PageFilter label="Bộ lọc phân công nhân sự">
+            <div>
+            <label className="form-label" htmlFor="staff-br-filter">
               Xem nhân sự chi nhánh:
             </label>
-            <select
+            <PageFilterSelect
               id="staff-br-filter"
               value={staffBranchFilter}
                 disabled={!!branchScope}
@@ -1277,8 +1282,9 @@ export default function ShiftReconciliationPage() {
                   {s.id} · {s.name}
                 </option>
               ))}
-            </select>
-          </div>
+            </PageFilterSelect>
+            </div>
+          </PageFilter>
 
           {canOperate("staffAssignments.create") && <Link className="btn btn-primary" to="/users/operations">Phân công nhân sự</Link>}
           <InventoryError message={directory.error} retry={directory.reload} />

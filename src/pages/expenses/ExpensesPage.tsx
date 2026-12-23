@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import StatCard from "../../components/common/StatCard";
@@ -193,13 +194,9 @@ export default function ExpensesPage() {
       </section>
 
       {/* Filter Bar */}
-      <div className="filter-bar mb-5 flex flex-wrap gap-3">
-        <div className="search-box flex-1 min-w-[220px]">
-          <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
+      <PageFilter>
+        <PageFilterField label="Tìm kiếm" htmlFor="expense-search">
+          <input id="expense-search"
             type="text"
             className="form-input"
             placeholder="Tìm kiếm mã phiếu chi, nội dung chi..."
@@ -207,45 +204,54 @@ export default function ExpensesPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <select
-          className="form-input form-select w-auto"
-          aria-label="Lọc theo chi nhánh"
-          value={filters.branchId}
-          disabled={!!scope}
-          onChange={(e) => filter({ branchId: e.target.value })}
-        >
-          {!scope && <option value="">Tất cả Chi Nhánh</option>}
-          {branchList.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.code} — {b.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="form-input form-select w-auto"
-          aria-label="Lọc danh mục chi"
-          value={filters.category}
-          onChange={(e) => filter({ category: e.target.value })}
-        >
-          <option value="">Tất cả danh mục chi</option>
-          <option value="RENT">Tiền thuê mặt bằng</option>
-          <option value="PAYROLL">Lương &amp; Thưởng ca Barista</option>
-          <option value="UTILITIES">Tiền điện &amp; Nước làm đá</option>
-          <option value="MAINTENANCE">Bảo trì máy dập nắp &amp; tủ lạnh</option>
-          <option value="WASTE">Hủy nguyên liệu cận date</option>
-          <option value="SUPPLIES">Vật tư quầy &amp; Bao bì</option>
-        </select>
-        <select className="form-input form-select w-auto" aria-label="Trạng thái phiếu chi"
-          value={filters.status} onChange={e => filter({ status: e.target.value })}>
-          <option value="">Tất cả trạng thái</option>
-          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-        <input className="form-input w-auto" type="date" aria-label="Từ ngày" min="2026-01-01" max={filters.to || vietnamToday()}
-          value={filters.from} onChange={e => filter({ from: e.target.value })} />
-        <input className="form-input w-auto" type="date" aria-label="Đến ngày" min={filters.from || "2026-01-01"} max={vietnamToday()}
-          value={filters.to} onChange={e => filter({ to: e.target.value })} />
-      </div>
+        </PageFilterField>
+        <PageFilterField label="Chi nhánh" htmlFor="expense-branch">
+          <PageFilterSelect
+            id="expense-branch"
+            aria-label="Lọc theo chi nhánh"
+            value={filters.branchId}
+            disabled={!!scope}
+            onChange={(e) => filter({ branchId: e.target.value })}
+          >
+            {!scope && <option value="">Tất cả Chi Nhánh</option>}
+            {branchList.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.code} — {b.name}
+              </option>
+            ))}
+          </PageFilterSelect>
+        </PageFilterField>
+        <PageFilterField label="Danh mục chi" htmlFor="expense-category">
+          <PageFilterSelect id="expense-category"
+            aria-label="Lọc danh mục chi"
+            value={filters.category}
+            onChange={(e) => filter({ category: e.target.value })}
+          >
+            <option value="">Tất cả danh mục chi</option>
+            <option value="RENT">Tiền thuê mặt bằng</option>
+            <option value="PAYROLL">Lương &amp; Thưởng ca Barista</option>
+            <option value="UTILITIES">Tiền điện &amp; Nước làm đá</option>
+            <option value="MAINTENANCE">Bảo trì máy dập nắp &amp; tủ lạnh</option>
+            <option value="WASTE">Hủy nguyên liệu cận date</option>
+            <option value="SUPPLIES">Vật tư quầy &amp; Bao bì</option>
+          </PageFilterSelect>
+        </PageFilterField>
+        <PageFilterField label="Trạng thái" htmlFor="expense-status">
+          <PageFilterSelect id="expense-status" aria-label="Trạng thái phiếu chi"
+            value={filters.status} onChange={e => filter({ status: e.target.value })}>
+            <option value="">Tất cả trạng thái</option>
+            {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </PageFilterSelect>
+        </PageFilterField>
+        <PageFilterField label="Từ ngày" htmlFor="expense-from">
+          <input id="expense-from" className="form-input w-auto" type="date" aria-label="Từ ngày" min="2026-01-01" max={filters.to || vietnamToday()}
+            value={filters.from} onChange={e => filter({ from: e.target.value })} />
+        </PageFilterField>
+        <PageFilterField label="Đến ngày" htmlFor="expense-to">
+          <input id="expense-to" className="form-input w-auto" type="date" aria-label="Đến ngày" min={filters.from || "2026-01-01"} max={vietnamToday()}
+            value={filters.to} onChange={e => filter({ to: e.target.value })} />
+        </PageFilterField>
+      </PageFilter>
       {invalidPeriod && <p role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
       <ReportStatus queries={[branches, expenses]} />
 

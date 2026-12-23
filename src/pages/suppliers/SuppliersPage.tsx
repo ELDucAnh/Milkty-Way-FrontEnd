@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -485,19 +486,19 @@ export default function SuppliersPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
           stores={data.stores}
           allLabel="Toàn chuỗi (Kho Tổng)"
+          info={<InfoTip
+              title="Thâm niên & phạm vi nhà cung cấp"
+            summary="Theo dõi mốc bắt đầu hợp tác (partnerSince), thâm niên cung ứng và lọc nhà cung cấp phục vụ theo từng chi nhánh hoặc Kho Tổng."
+          />}
         />
-        <InfoTip
-          title="Thâm niên & phạm vi nhà cung cấp"
-          summary="Theo dõi mốc bắt đầu hợp tác (partnerSince), thâm niên cung ứng và lọc nhà cung cấp phục vụ theo từng chi nhánh hoặc Kho Tổng."
-        />
-      </div>
+      </PageFilter>
 
       <KpiStrip
         items={[
@@ -581,30 +582,32 @@ export default function SuppliersPage() {
         }
         filters={
           <>
-            <select
-              aria-label="Lọc nhóm hàng"
-              value={ui.category}
-              onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="">Tất cả nhóm hàng</option>
-              <option value="Trà lá & Cà phê">Trà lá &amp; Cà phê</option>
-              <option value="Bột sữa & Topping trân châu">Bột sữa &amp; Topping trân châu</option>
-              <option value="Sữa tươi & Kem béo">Sữa tươi &amp; Kem béo</option>
-              <option value="Bao bì ly nắp & Vật tư">Bao bì ly nắp &amp; Vật tư</option>
-              <option value="Trái cây tươi & Nông sản">Trái cây tươi &amp; Nông sản</option>
-              <option value="Thiết bị Barista quầy bar">Thiết bị Barista quầy bar</option>
-            </select>
-            <select
-              aria-label="Lọc trạng thái"
-              value={ui.status}
-              onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="">Tất cả trạng thái</option>
-              <option value="Đang giao dịch">Đang giao dịch</option>
-              <option value="Tạm ngưng nhập">Tạm ngưng nhập</option>
-            </select>
+            <PageFilterField label="Nhóm hàng">
+              <PageFilterSelect
+                aria-label="Lọc nhóm hàng"
+                value={ui.category}
+                onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
+              >
+                <option value="">Tất cả nhóm hàng</option>
+                <option value="Trà lá & Cà phê">Trà lá &amp; Cà phê</option>
+                <option value="Bột sữa & Topping trân châu">Bột sữa &amp; Topping trân châu</option>
+                <option value="Sữa tươi & Kem béo">Sữa tươi &amp; Kem béo</option>
+                <option value="Bao bì ly nắp & Vật tư">Bao bì ly nắp &amp; Vật tư</option>
+                <option value="Trái cây tươi & Nông sản">Trái cây tươi &amp; Nông sản</option>
+                <option value="Thiết bị Barista quầy bar">Thiết bị Barista quầy bar</option>
+              </PageFilterSelect>
+            </PageFilterField>
+            <PageFilterField label="Trạng thái">
+              <PageFilterSelect
+                aria-label="Lọc trạng thái"
+                value={ui.status}
+                onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
+              >
+                <option value="">Tất cả trạng thái</option>
+                <option value="Đang giao dịch">Đang giao dịch</option>
+                <option value="Tạm ngưng nhập">Tạm ngưng nhập</option>
+              </PageFilterSelect>
+            </PageFilterField>
           </>
         }
         sortMenu={
@@ -620,7 +623,7 @@ export default function SuppliersPage() {
         {filteredSuppliers.length === 0 ? (
           <EmptyState
             title="Không tìm thấy nhà cung cấp nào phù hợp điều kiện lọc."
-            actionLabel="Xóa bộ lọc"
+            actionLabel="Xóa lọc"
             onAction={() =>
               setUi((p) => ({ ...p, search: "", category: "", status: "" }))
             }

@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -633,17 +634,19 @@ export default function CustomersPage() {
                 </div>
             </section>
 
-            <section className="card mb-6" aria-labelledby="customer-filter-title">
-                <h2 id="customer-filter-title" className="card-title mb-4">Bộ lọc hội viên</h2>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                    <div className="min-w-0 md:col-span-2">
+            <PageFilter label="Bộ lọc hội viên"
+                header={<h2 className="card-title mb-4">Bộ lọc hội viên</h2>}
+                onClear={() => { setSearch(""); setTier(""); setApplied({ search: "", tier: "" }); }}
+                onApply={() => setApplied({ search, tier })}
+            >
+                    <div className="min-w-0">
                         <label className="form-label" htmlFor="customer-search">
                             Tìm kiếm hội viên
                         </label>
                         <input
                             id="customer-search"
                             type="search"
-                            className="form-input w-full h-11"
+                            className="form-input"
                             placeholder="Nhập mã hội viên, họ tên hoặc số điện thoại..."
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
@@ -653,9 +656,8 @@ export default function CustomersPage() {
                         <label className="form-label" htmlFor="customer-tier">
                             Hạng thẻ hội viên
                         </label>
-                        <select
+                        <PageFilterSelect
                             id="customer-tier"
-                            className="form-input form-select w-full h-11"
                             value={tier}
                             onChange={(event) => setTier(event.target.value)}
                         >
@@ -663,30 +665,9 @@ export default function CustomersPage() {
                             {Object.entries(tierLabels).map(([value, label]) => (
                                 <option key={value} value={value}>{label}</option>
                             ))}
-                        </select>
+                        </PageFilterSelect>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            type="button"
-                            className="btn btn-primary h-11 flex-1"
-                            onClick={() => setApplied({ search, tier })}
-                        >
-                            Áp dụng
-                        </button>
-                        <button
-                            type="button"
-                            className="btn btn-secondary h-11"
-                            onClick={() => {
-                                setSearch("");
-                                setTier("");
-                                setApplied({ search: "", tier: "" });
-                            }}
-                        >
-                            Xóa bộ lọc
-                        </button>
-                    </div>
-                </div>
-            </section>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden mb-6" aria-label="Bảng danh sách khách hàng">
                 <DataTable<Customer>
@@ -752,13 +733,16 @@ export default function CustomersPage() {
                     );
                 })()}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h3 className="text-sm font-bold text-[var(--text)]">Lịch sử hóa đơn &amp; giao dịch tích điểm</h3>
-                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <PageFilter label="Lọc lịch sử hóa đơn và giao dịch"
+                    header={<h3 className="text-sm font-bold mb-4">Lịch sử hóa đơn &amp; giao dịch tích điểm</h3>}
+                    onClear={() => { setHistorySearchInput(""); setAppliedHistorySearch(""); }}
+                    onApply={() => setAppliedHistorySearch(historySearchInput.trim())}
+                >
+                    <PageFilterField label="Tìm giao dịch" htmlFor="customer-history-search">
                         <input
                             id="customer-history-search"
                             type="search"
-                            className="form-input h-9 text-xs sm:w-64"
+                            className="form-input"
                             placeholder="Nhập mã hóa đơn, nội dung, ngày..."
                             value={historySearchInput}
                             onChange={(e) => setHistorySearchInput(e.target.value)}
@@ -769,27 +753,8 @@ export default function CustomersPage() {
                                 }
                             }}
                         />
-                        <button
-                            type="button"
-                            className="btn btn-primary btn-sm h-9 px-3"
-                            onClick={() => setAppliedHistorySearch(historySearchInput.trim())}
-                        >
-                            Tìm kiếm
-                        </button>
-                        {appliedHistorySearch && (
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-sm h-9 px-3"
-                                onClick={() => {
-                                    setHistorySearchInput("");
-                                    setAppliedHistorySearch("");
-                                }}
-                            >
-                                Xóa lọc
-                            </button>
-                        )}
-                    </div>
-                </div>
+                    </PageFilterField>
+                </PageFilter>
 
                 <div className="overflow-x-auto">
                     <table className="data-table w-full">

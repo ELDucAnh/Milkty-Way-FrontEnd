@@ -33,7 +33,7 @@ export default function IngredientSearch({ options, value, onChange }: {
   }
 
   return (
-    <div className="relative min-w-0 w-72 max-w-full">
+    <div className="relative min-w-0 w-full max-w-full">
       <input
         className="form-input"
         role="combobox"

@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
@@ -126,38 +127,34 @@ function History({ id, branches }: { id: string; branches: Branch[] }) {
   }
 
   return <>
-    <form className="grid grid-cols-1 sm:grid-cols-2 gap-3" onReset={() => { setFromDate(""); apply(emptyFilters); }}
+    <PageFilter label="Bộ lọc lịch sử sử dụng" onReset={() => { setFromDate(""); apply(emptyFilters); }}
       onSubmit={submitForm(form => apply({
         code: fieldText(form, "code").toUpperCase(), status: fieldText(form, "status"),
         branchId: fieldText(form, "branchId"), from: fieldText(form, "from"), to: fieldText(form, "to"),
       }))}>
-      <label className="form-label sm:col-span-2">Mã đơn
-        <input className="form-input" name="code" type="search" placeholder="Tìm theo mã đơn" />
-      </label>
-      <label className="form-label">Chi nhánh
-        <select className="form-input form-select" name="branchId">
+      <PageFilterField label="Mã đơn" htmlFor="redemption-code">
+        <input className="form-input" id="redemption-code" name="code" type="search" placeholder="Tìm theo mã đơn" />
+      </PageFilterField>
+      <PageFilterField label="Chi nhánh" htmlFor="redemption-branchId">
+        <PageFilterSelect id="redemption-branchId" name="branchId">
           <option value="">Tất cả chi nhánh</option>
           {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
-        </select>
-      </label>
-      <label className="form-label">Trạng thái
-        <select className="form-input form-select" name="status">
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Trạng thái" htmlFor="redemption-status">
+        <PageFilterSelect id="redemption-status" name="status">
           <option value="">Tất cả trạng thái</option>
           <option value="APPLIED">Đã áp dụng</option>
           <option value="RELEASED">Đã hoàn lượt</option>
-        </select>
-      </label>
-      <label className="form-label">Từ ngày
-        <input className="form-input" name="from" type="date" onChange={event => setFromDate(event.target.value)} />
-      </label>
-      <label className="form-label">Đến ngày
-        <input className="form-input" name="to" type="date" min={fromDate} />
-      </label>
-      <div className="flex justify-end gap-2 sm:col-span-2">
-        <button type="reset" className="btn btn-secondary btn-sm">Xóa lọc</button>
-        <button type="submit" className="btn btn-primary btn-sm">Tìm kiếm</button>
-      </div>
-    </form>
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Từ ngày" htmlFor="redemption-from">
+        <input className="form-input" id="redemption-from" name="from" type="date" onChange={event => setFromDate(event.target.value)} />
+      </PageFilterField>
+      <PageFilterField label="Đến ngày" htmlFor="redemption-to">
+        <input className="form-input" id="redemption-to" name="to" type="date" min={fromDate} />
+      </PageFilterField>
+    </PageFilter>
     {query.loading ? <p role="status">Đang tải lịch sử…</p> :
       !query.data ? <InventoryError message={query.error} retry={query.reload} /> : <>
         {!rows?.length && <p>{Object.values(filters).some(Boolean) ? "Không có lượt dùng phù hợp." : "Chưa có lượt dùng."}</p>}

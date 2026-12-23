@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { isCashier, scopedBranch } from "../../utils/auth";
 import { Link, useSearchParams } from "react-router-dom";
@@ -139,20 +140,20 @@ function ReturnHistory() {
                 </div>
             </div>)}
 
-            <div className="card mb-6">
-                <label htmlFor="return-request-search" className="form-label">Tìm trong các yêu cầu đã tạo</label>
-                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+            <PageFilter label="Bộ lọc yêu cầu đổi trả">
+                <PageFilterField label="Tìm yêu cầu" htmlFor="return-request-search">
                     <input
                         id="return-request-search"
                         type="search"
-                        className="form-input w-full sm:w-80 h-11"
+                        className="form-input"
                         placeholder="Mã yêu cầu, mã đơn hoặc khách hàng..."
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                     />
-                    <select
-                        aria-label="Trạng thái yêu cầu đã tạo"
-                        className="form-input form-select w-full sm:w-48 h-11"
+                </PageFilterField>
+                <PageFilterField label="Trạng thái" htmlFor="return-request-status">
+                    <PageFilterSelect
+                        id="return-request-status"
                         value={status}
                         onChange={e => setStatus(e.target.value)}
                     >
@@ -160,9 +161,9 @@ function ReturnHistory() {
                         <option value="Pending">Chờ duyệt</option>
                         <option value="Approved">Đã duyệt</option>
                         <option value="Rejected">Từ chối</option>
-                    </select>
-                </div>
-            </div>
+                    </PageFilterSelect>
+                </PageFilterField>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden mb-8">
                 <div className="overflow-x-auto">

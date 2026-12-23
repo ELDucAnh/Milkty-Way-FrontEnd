@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -59,12 +60,19 @@ export default function CashOperationsPage() {
     {branchQuery.loading && <p role="status">Đang tải phân công chi nhánh…</p>}
     {branchQuery.data && !branches.length && <p className="card">Chưa có chi nhánh trong phạm vi được phân công.</p>}
     {branch && <>
-      <section className="card space-y-3 p-4">
-        <label className="form-label max-w-md">Chi nhánh
-          <select aria-label="Chi nhánh" className="form-input form-select" value={branchId} onChange={(event) => {
+      <PageFilter label="Bộ lọc quầy và ca bán">
+        <PageFilterField label="Chi nhánh" htmlFor="cash-list-branch">
+          <PageFilterSelect id="cash-list-branch" value={branchId} onChange={(event) => {
             setSelectedBranch(event.target.value); setPage(1);
-          }}>{branches.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select>
-        </label>
+          }}>{branches.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</PageFilterSelect>
+        </PageFilterField>
+        <PageFilterField label="Trạng thái ca" htmlFor="cash-list-status">
+          <PageFilterSelect id="cash-list-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+              <option value="">Tất cả</option><option value="OPEN">Đang mở</option><option value="CLOSED">Đã đóng</option>
+            </PageFilterSelect>
+        </PageFilterField>
+      </PageFilter>
+      <section className="card space-y-3 p-4">
         <InventoryError message={terminals.error} retry={terminals.reload} />
         <h2 className="font-semibold">Quầy được phép xem</h2>
         {terminals.loading ? <p role="status">Đang tải quầy…</p> : displayedTerminal ?
@@ -76,11 +84,6 @@ export default function CashOperationsPage() {
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 p-4">
           <h2 className="font-semibold">Lịch sử ca bán</h2>
-          <label className="form-label">Trạng thái ca
-            <select className="form-input form-select" aria-label="Trạng thái ca" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
-              <option value="">Tất cả</option><option value="OPEN">Đang mở</option><option value="CLOSED">Đã đóng</option>
-            </select>
-          </label>
         </div>
         {!shifts.error && <DataTable<CashShift> data={shifts.data?.data} caption="Lịch sử ca bán" rowKey={(row) => row.id} loading={shifts.loading} pagination={false} columns={[
           { id: "terminal", header: "Quầy", render: (row) => row.terminalCode },

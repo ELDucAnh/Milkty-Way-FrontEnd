@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getBackendStaff } from "../../utils/backend-auth";
@@ -298,7 +299,8 @@ export default function ShiftsPage() {
             </section>
 
             {!shiftSnapshot.error && (
-                <section className="card mb-4">
+                <PageFilter label="Chọn ca để xem và bàn giao">
+                    <div>
                     <label
                         className="form-label"
                         htmlFor="selected-shift"
@@ -306,9 +308,8 @@ export default function ShiftsPage() {
                         Chọn ca để xem và bàn giao
                     </label>
 
-                    <select
+                    <PageFilterSelect
                         id="selected-shift"
-                        className="form-input form-select"
                         value={selectedShift?.id ?? ""}
                         disabled={shifts.length === 0}
                         onChange={event => selectShift(event.target.value)}
@@ -329,11 +330,13 @@ export default function ShiftsPage() {
                                         : "Đã đóng"}
                             </option>
                         ))}
-                    </select>
+                    </PageFilterSelect>
+                    </div>
+                    <div className="page-filter-actions">
 
                     <button
                         type="button"
-                        className="btn btn-secondary mt-3"
+                        className="btn btn-secondary"
                         onClick={refresh}
                     >
                         Tải lại dữ liệu
@@ -342,7 +345,8 @@ export default function ShiftsPage() {
                     <p className="text-xs text-[var(--muted)] mt-2">
                         Tải lại sẽ xóa phần kiểm kê chưa gửi.
                     </p>
-                </section>
+                    </div>
+                </PageFilter>
             )}
 
             {!shiftSnapshot.error && selectedId && !selectedShift && (

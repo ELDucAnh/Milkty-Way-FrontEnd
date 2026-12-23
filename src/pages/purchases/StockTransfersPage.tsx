@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
@@ -435,8 +436,7 @@ export default function StockTransfersPage() {
           vào tồn vận hành tại quầy.
         </p>
       </section>
-      <section className="card mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-end">
+      <PageFilter onClear={clearFilters} onApply={applyFilters}>
           <div>
             <label className="form-label" htmlFor="allocation-search">
               Tìm kiếm
@@ -453,9 +453,8 @@ export default function StockTransfersPage() {
             <label className="form-label" htmlFor="allocation-store-filter">
               Cửa hàng
             </label>
-            <select
+            <PageFilterSelect
               id="allocation-store-filter"
-              className="form-input form-select"
               value={storeFilter}
               onChange={(event) => setStoreFilter(event.target.value)}
             >
@@ -465,15 +464,14 @@ export default function StockTransfersPage() {
                   {store.code} · {store.name}
                 </option>
               ))}
-            </select>
+            </PageFilterSelect>
           </div>
           <div>
             <label className="form-label" htmlFor="allocation-shift-filter">
               Ca
             </label>
-            <select
+            <PageFilterSelect
               id="allocation-shift-filter"
-              className="form-input form-select"
               value={shiftFilter}
               onChange={(event) => setShiftFilter(event.target.value)}
             >
@@ -481,15 +479,14 @@ export default function StockTransfersPage() {
               <option>Ca sáng</option>
               <option>Ca chiều</option>
               <option>Ca tối</option>
-            </select>
+            </PageFilterSelect>
           </div>
           <div>
             <label className="form-label" htmlFor="allocation-status-filter">
               Trạng thái
             </label>
-            <select
+            <PageFilterSelect
               id="allocation-status-filter"
-              className="form-input form-select"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
             >
@@ -499,26 +496,9 @@ export default function StockTransfersPage() {
                   {label}
                 </option>
               ))}
-            </select>
+            </PageFilterSelect>
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={clearFilters}
-            >
-              Xóa lọc
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={applyFilters}
-            >
-              Áp dụng
-            </button>
-          </div>
-        </div>
-      </section>
+      </PageFilter>
 
       <section className="card p-0 overflow-hidden">
         <div className="p-4 md:p-5 border-b border-[var(--border)]">

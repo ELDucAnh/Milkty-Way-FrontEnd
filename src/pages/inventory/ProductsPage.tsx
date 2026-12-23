@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
 import Modal from "../../components/common/Modal";
@@ -383,7 +384,7 @@ export default function ProductsPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
@@ -393,12 +394,12 @@ export default function ProductsPage() {
           }}
           stores={data.stores}
           allLabel="Toàn chuỗi (12 CN)"
+          info={<InfoTip
+              title="Quy tắc thực đơn theo chi nhánh"
+            summary="Mặc định mỗi chi nhánh chỉ thấy các món đang mở bán tại quầy của mình. Món đang tạm khóa được ẩn đi để tránh nhầm lẫn, bật 'Hiện món tạm khóa' để kiểm tra."
+          />}
         />
-        <InfoTip
-          title="Quy tắc thực đơn theo chi nhánh"
-          summary="Mặc định mỗi chi nhánh chỉ thấy các món đang mở bán tại quầy của mình. Món đang tạm khóa được ẩn đi để tránh nhầm lẫn, bật 'Hiện món tạm khóa' để kiểm tra."
-        />
-      </div>
+      </PageFilter>
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip
@@ -441,7 +442,7 @@ export default function ProductsPage() {
         ]}
       />
 
-      {/* Sticky FilterBar */}
+      {/* Bộ lọc danh sách */}
       <FilterBar
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
@@ -468,57 +469,60 @@ export default function ProductsPage() {
         }
         filters={
           <>
-            <select
-              aria-label="Lọc nhóm món"
-              value={ui.category}
-              onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="all">Tất cả nhóm</option>
-              {data.categories
-                .filter((c) => c.active)
-                .map((c) => (
-                  <option key={c.id} value={c.key}>
-                    {c.name}
+            <PageFilterField label="Nhóm món">
+              <PageFilterSelect
+                aria-label="Lọc nhóm món"
+                value={ui.category}
+                onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
+              >
+                <option value="all">Tất cả nhóm</option>
+                {data.categories
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.id} value={c.key}>
+                      {c.name}
+                    </option>
+                  ))}
+              </PageFilterSelect>
+            </PageFilterField>
+
+            <PageFilterField label="Nguyên liệu">
+              <PageFilterSelect
+                aria-label="Kiểm tra món chứa nguyên liệu"
+                value={ui.ingredientId}
+                onFocus={() => {
+                  setIngredientLookup(true);
+                  if (productRecipesError) reloadProductRecipes();
+                }}
+                onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
+              >
+                <option value="ALL">Tất cả nguyên liệu</option>
+                {data.ingredients.map((ing) => (
+                  <option key={ing.id} value={ing.id}>
+                    {ing.code} · {ing.name} ({ing.tier ?? "F0"})
                   </option>
                 ))}
-            </select>
+              </PageFilterSelect>
+            </PageFilterField>
 
-            <select
-              aria-label="Kiểm tra món chứa nguyên liệu"
-              value={ui.ingredientId}
-              onFocus={() => {
-                setIngredientLookup(true);
-                if (productRecipesError) reloadProductRecipes();
-              }}
-              onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)] max-w-[185px]"
-            >
-              <option value="ALL">Lọc theo nguyên liệu: Tất cả</option>
-              {data.ingredients.map((ing) => (
-                <option key={ing.id} value={ing.id}>
-                  {ing.code} · {ing.name} ({ing.tier ?? "F0"})
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Lọc trạng thái"
-              value={status}
-              onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="all">Mọi trạng thái</option>
-              {hasCreationDates && <option value="recent30">Mới 30 ngày qua</option>}
-              {Object.entries(STATUS_LABEL).map(([k, lbl]) => (
-                <option key={k} value={k}>
-                  {lbl}
-                </option>
-              ))}
-            </select>
+            <PageFilterField label="Trạng thái">
+              <PageFilterSelect
+                aria-label="Lọc trạng thái"
+                value={status}
+                onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
+              >
+                <option value="all">Mọi trạng thái</option>
+                {hasCreationDates && <option value="recent30">Mới 30 ngày qua</option>}
+                {Object.entries(STATUS_LABEL).map(([k, lbl]) => (
+                  <option key={k} value={k}>
+                    {lbl}
+                  </option>
+                ))}
+              </PageFilterSelect>
+            </PageFilterField>
 
             {activeBranch !== "ALL" && (
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 h-8 text-xs text-[var(--text)] cursor-pointer whitespace-nowrap">
+              <label className="page-filter-checkbox">
                 <input
                   type="checkbox"
                   checked={ui.showLocked}
@@ -604,7 +608,7 @@ export default function ProductsPage() {
                 ? `Không có món phù hợp tại ${activeBranch} (hoặc món đang tạm khóa).`
                 : "Không tìm thấy sản phẩm phù hợp với bộ lọc."
             }
-            actionLabel="Xóa bộ lọc"
+            actionLabel="Xóa lọc"
             onAction={() =>
               setUi((p) => ({
                 ...p,

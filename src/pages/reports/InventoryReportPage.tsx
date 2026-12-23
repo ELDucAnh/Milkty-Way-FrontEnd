@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -271,7 +272,7 @@ export default function InventoryReportPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
@@ -282,12 +283,12 @@ export default function InventoryReportPage() {
             { id: "Kho Tổng", label: "Kho Tổng" },
             { id: "Khu chế biến", label: "Khu chế biến (Bếp)" },
           ]}
+          info={<InfoTip
+              title="Báo cáo tồn kho & Lọc cảnh báo"
+            summary="Theo dõi các mã dưới ngưỡng an toàn (bao gồm tồn = 0), lô cận hạn hoặc quá hạn. Có thể ẩn cảnh báo cho các nguyên liệu ngừng dùng tại chi nhánh."
+          />}
         />
-        <InfoTip
-          title="Báo cáo tồn kho & Lọc cảnh báo"
-          summary="Theo dõi các mã dưới ngưỡng an toàn (bao gồm tồn = 0), lô cận hạn hoặc quá hạn. Có thể ẩn cảnh báo cho các nguyên liệu ngừng dùng tại chi nhánh."
-        />
-      </div>
+      </PageFilter>
 
       <UndoBanner
         message={undoMsg}
@@ -349,42 +350,44 @@ export default function InventoryReportPage() {
           }))
         }
         filters={
-          <SegmentedControl<InvTab>
-            className="max-w-full overflow-x-auto"
-            value={ui.tab}
-            onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
-            options={[
-              {
-                value: "low",
-                label: "Dưới ngưỡng",
-                badge: categorized.lowItems.length,
-              },
-              {
-                value: "expiring",
-                label: "Cận hạn",
-                badge: categorized.expiringSoon.length,
-              },
-              {
-                value: "expired",
-                label: "Hết hạn",
-                badge: categorized.expiredLots.length,
-              },
-              {
-                value: "all",
-                label: "Tất cả",
-                badge: categorized.activeItems.length,
-              },
-              ...(categorized.ignoredItems.length > 0
-                ? [
-                  {
-                    value: "ignored" as const,
-                    label: "Đã ẩn",
-                    badge: categorized.ignoredItems.length,
-                  },
-                ]
-                : []),
-            ]}
-          />
+          <PageFilterField label="Trạng thái tồn kho" wide>
+            <SegmentedControl<InvTab>
+              ariaLabel="Trạng thái tồn kho"
+              value={ui.tab}
+              onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
+              options={[
+                {
+                  value: "low",
+                  label: "Dưới ngưỡng",
+                  badge: categorized.lowItems.length,
+                },
+                {
+                  value: "expiring",
+                  label: "Cận hạn",
+                  badge: categorized.expiringSoon.length,
+                },
+                {
+                  value: "expired",
+                  label: "Hết hạn",
+                  badge: categorized.expiredLots.length,
+                },
+                {
+                  value: "all",
+                  label: "Tất cả",
+                  badge: categorized.activeItems.length,
+                },
+                ...(categorized.ignoredItems.length > 0
+                  ? [
+                    {
+                      value: "ignored" as const,
+                      label: "Đã ẩn",
+                      badge: categorized.ignoredItems.length,
+                    },
+                  ]
+                  : []),
+              ]}
+            />
+          </PageFilterField>
         }
         sortMenu={
           !showLotsTable ? (

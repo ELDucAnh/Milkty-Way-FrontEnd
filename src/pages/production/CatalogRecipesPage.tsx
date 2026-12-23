@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -44,28 +45,35 @@ export default function CatalogRecipesPage() {
       </div>
     </InventoryHeader>
     <InventoryError message={query.error} retry={query.reload} />
-    <section className="card overflow-hidden">
-      <div className="grid gap-3 p-4 sm:grid-cols-3">
-        <label className="form-label">Đối tượng công thức<select aria-label="Đối tượng công thức" className="form-input form-select" value={target} onChange={(event) => {
+    <PageFilter label="Bộ lọc công thức"
+      footer={products.error && <div className="mt-3"><InventoryError message={products.error} retry={products.reload} /></div>}
+    >
+      <PageFilterField label="Đối tượng công thức" htmlFor="recipe-target">
+        <PageFilterSelect id="recipe-target" value={target} onChange={(event) => {
           setTarget(event.target.value); setPage(1);
           if (event.target.value !== "VARIANT") setProductId("");
         }}>
           <option value="">Tất cả</option>
           {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="form-label">Trạng thái<select aria-label="Trạng thái" className="form-input form-select" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Trạng thái" htmlFor="recipe-workflow-status">
+        <PageFilterSelect id="recipe-workflow-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
           <option value="">Tất cả</option>
           {Object.entries(workflowStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="form-label">Món có công thức size<select aria-label="Món có công thức size" className="form-input form-select" value={productId} onChange={(event) => {
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Món có công thức size" htmlFor="recipe-product">
+        <PageFilterSelect id="recipe-product" value={productId} onChange={(event) => {
           setProductId(event.target.value); setPage(1);
           if (event.target.value) setTarget("VARIANT");
         }}>
           <option value="">Tất cả</option>
           {products.data?.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
-        </select></label>
-      </div>
-      <InventoryError message={products.error} retry={products.reload} />
+        </PageFilterSelect>
+      </PageFilterField>
+    </PageFilter>
+    <section className="card overflow-hidden">
       {!query.error && <DataTable<Recipe> caption="Danh sách công thức" data={query.data?.data} rowKey={(row) => row.id} pagination={false} loading={query.loading} columns={[
         { id: "code", header: "Công thức", render: (row) => <button className="font-semibold text-[var(--primary)] hover:underline" onClick={() => setId(row.id)}>{row.code}</button> },
         { id: "target", header: "Đối tượng", render: (row) => recipeTargetLabels[row.targetType] },

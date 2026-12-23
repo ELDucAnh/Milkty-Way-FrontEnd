@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useCallback, useState, useMemo } from "react";
@@ -313,31 +314,27 @@ export default function UsersPage() {
       </section>)}
 
       {/* Filter Bar */}
-      <section aria-label="Bộ lọc nhân viên">
-        <div className="filter-bar mb-5 flex flex-wrap gap-3">
-          <div className="search-box flex-1 min-w-[240px]">
-            <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
+      <PageFilter label="Bộ lọc nhân viên">
+        <PageFilterField label="Tìm kiếm" htmlFor="staff-list-search">
+          <input id="staff-list-search"
               type="text"
               className="form-input"
               placeholder="Tìm theo tên nhân viên, mã nhân sự, số điện thoại..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-          </div>
-          {!branchScope && (<select
-            className="form-input form-select w-auto"
+        </PageFilterField>
+          {!branchScope && (<PageFilterField label="Chi nhánh" htmlFor="staff-list-branch">
+          <PageFilterSelect id="staff-list-branch"
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
           >
             <option value="">Tất cả chi nhánh</option>
             {locations.data?.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
-          </select>)}
-          <select
-            className="form-input form-select w-auto"
+          </PageFilterSelect>
+        </PageFilterField>)}
+        <PageFilterField label="Vai trò" htmlFor="staff-list-role">
+          <PageFilterSelect id="staff-list-role"
             value={selectedRole}
             onChange={(e) => setSelectedRole(e.target.value)}
           >
@@ -346,19 +343,19 @@ export default function UsersPage() {
             <option value="Quản Lý">Quản Lý Chi Nhánh</option>
             <option value="Thu Ngân">Thu Ngân Quầy POS</option>
             <option value="Nhân Viên Kho">Nhân Viên Kho Chi Nhánh</option>
-          </select>
-          <select
-            className="form-input form-select w-auto"
+          </PageFilterSelect>
+        </PageFilterField>
+        <PageFilterField label="Trạng thái" htmlFor="staff-list-status">
+          <PageFilterSelect id="staff-list-status"
             value={selectedShift}
             onChange={(e) => setSelectedShift(e.target.value)}
           >
             <option value="">Tất cả trạng thái</option>
             <option value="active">Đang mở ca</option>
             <option value="unknown">Chưa xác định</option>
-          </select>
-        </div>
-      </section>
-
+          </PageFilterSelect>
+        </PageFilterField>
+      </PageFilter>
       {/* Users Table */}
       <section aria-label="Bảng danh sách nhân viên">
         <div className="card p-0 overflow-hidden">
