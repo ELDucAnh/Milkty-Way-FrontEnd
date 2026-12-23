@@ -1,4 +1,5 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import { useShortage } from "../inventory/useShortage";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { can, currentStaff } from "../../utils/auth";
 import { getBackendBranchId } from "../../utils/backend-auth";
@@ -28,6 +29,7 @@ export default function PreparationQueuePage() {
     const [statusFilter, setStatusFilter] = useState("");
     const [search, setSearch] = useState("");
     const [savingOrder, setSavingOrder] = useState("");
+    const shortage = useShortage();
     const inFlight = useRef(false);
     const branchId = getBackendBranchId();
     const branchCode = currentStaff()?.branchId ?? "";
@@ -129,14 +131,16 @@ export default function PreparationQueuePage() {
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm !text-rose-600"
-                                    onClick={() =>
-                                        toast.warning(
-                                            `Đơn ${order.code} tại ${order.branchCode}: ` +
-                                            "hãy liên hệ thu ngân/quản lý để xử lý thiếu nguyên liệu. " +
-                                            "Ứng dụng chưa có kênh gửi cảnh báo được lưu.",
-                                            { title: "Thiếu nguyên liệu" },
-                                        )
-                                    }
+                                    disabled={shortage.busy}
+                                    onClick={() => {
+                                        const ids = new Set(order.groups.flatMap(group =>
+                                            group.item.recipe?.perCup.map(item => item.inventoryItemId) ?? []));
+                                        if (ids.size !== 1 || order.groups.some(group => !group.item.recipe?.complete)) {
+                                            toast.info("Đơn có nhiều nguyên liệu hoặc thiếu công thức. Liên hệ quản lý để xác định nguyên liệu bị thiếu.");
+                                            return;
+                                        }
+                                        void shortage.send(order.branchId, { inventoryItemId: [...ids][0] }, `KDS báo thiếu nguyên liệu cho đơn ${order.code}`);
+                                    }}
                                 >
                                     Báo thiếu
                                 </button>

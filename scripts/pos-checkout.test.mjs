@@ -1,10 +1,11 @@
+import { sampleShift } from './sales-fixture.mjs';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 const bundled = await build({ stdin: { contents: `export * as catalogue from './src/data/sales/products'; export * as auth from './src/utils/auth'; export * as sales from './src/pages/shared/sales-orders-store'; export * as pricing from './src/pages/shared/sales-pricing'; export * as shifts from './src/pages/shared/cash-shifts-store'; export * as drafts from './src/pages/shared/pos-drafts-store';`, resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm' });
 const {catalogue,auth,sales,pricing,shifts,drafts} = await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 const storage=()=>{const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,String(v)),removeItem:k=>map.delete(k),clear:()=>map.clear()}};
 globalThis.localStorage=storage(); globalThis.sessionStorage=storage();
-function reset(){localStorage.clear();sessionStorage.clear();auth.loginByEmail('anh.lqt@milktyway.vn','123456',false)}
+function reset(){localStorage.clear();localStorage.setItem(shifts.STORAGE_SHIFTS,JSON.stringify([sampleShift]));sessionStorage.clear();auth.loginByEmail('anh.lqt@milktyway.vn','123456',false)}
 reset();
 const context={staffId:auth.currentStaff().staffId,branchId:'CN01',counterId:'Q1',shiftId:'CA-001'};
 const item={id:'line-1',productId:'TS01',name:'untrusted',size:'M',sugar:'50%',ice:'Vừa đá',toppings:[],note:'',quantity:1,unitPrice:39000};
@@ -16,7 +17,7 @@ assert.equal(localStorage.getItem(sales.STORAGE_ORDERS),null);
 const result=sales.createPosOrder(input);assert.equal(result.order.total,38610);assert.equal(result.order.items[0].productId,'TS01');assert.notEqual(result.order.items[0].name,'untrusted');assert.equal(result.order.shiftId,'CA-001');
 const count=sales.loadOrders().length;assert.equal(sales.createPosOrder(input).order.id,result.order.id);assert.equal(sales.loadOrders().length,count);assert.throws(()=>sales.createPosOrder({...input,paidAmount:60000}));
 result.order.items[0].toppings.push('changed');assert.equal(result.invoice.items[0].toppings.length,0);
-reset(); localStorage.setItem(shifts.STORAGE_SHIFTS,JSON.stringify(shifts.initialShifts.map(s=>({...s,status:'closing-requested'}))));assert.throws(()=>sales.createPosOrder(input));
+reset(); localStorage.setItem(shifts.STORAGE_SHIFTS,JSON.stringify([sampleShift].map(s=>({...s,status:'closing-requested'}))));assert.throws(()=>sales.createPosOrder(input));
 reset();assert.throws(()=>sales.createPosOrder({...input,shiftId:'new-shift'}));auth.loginByEmail('pos.cn02@milktyway.vn','123456',false);assert.throws(()=>sales.createPosOrder(input));
 reset();localStorage.setItem(sales.STORAGE_ORDERS,'[]');assert.deepEqual(sales.loadOrders(),[]);localStorage.setItem(sales.STORAGE_ORDERS,'{');assert.throws(()=>sales.createPosOrder(input));assert.equal(localStorage.getItem(sales.STORAGE_ORDERS),'{');
 reset();const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k===sales.STORAGE_INVOICES)throw Error('full');set(k,v)};assert.throws(()=>sales.createPosOrder(input));assert.equal(localStorage.getItem(sales.STORAGE_ORDERS),null);assert.equal(localStorage.getItem(sales.CHECKOUT_PENDING_KEY),null);localStorage.setItem=set;assert(sales.createPosOrder(input));

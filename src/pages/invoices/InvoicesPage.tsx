@@ -2,8 +2,11 @@ import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { isBranchScoped, isCashier, scopedBranch } from "../../utils/auth";
-import { getSalesBranches } from "../../data/sales/branches";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { listInvoices } from "./invoice-api";
+import { listScopedBranches } from "../inventory/inventory-api";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
+import { reportError } from "../reports/report-api";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import OrderLookup from "../sales/OrderLookup";
@@ -13,16 +16,18 @@ import { loadInvoices, type InvoiceRecord } from "../shared/sales-orders-store";
 
 export default function InvoicesPage() {
   const [params] = useSearchParams();
-  return params.get("history") === "1" ? <InvoiceHistory /> : <OrderLookup />;
+  if (params.get("issued") === "1") return <InvoiceHistory key="issued" issued />;
+  return params.get("history") === "1" ? <InvoiceHistory key="local" issued={false} /> : <OrderLookup />;
 }
 
-function InvoiceHistory() {
+function InvoiceHistory({ issued }: { issued: boolean }) {
   const navigate = useNavigate();
 
   const [invoiceLoadError, setInvoiceLoadError] = useState("");
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [localInvoices, setInvoices] = useState<InvoiceRecord[]>([]);
 
   useEffect(() => {
+    if (issued) return;
     function refreshInvoices() {
       try {
         setInvoices(loadInvoices());
@@ -44,38 +49,67 @@ function InvoiceHistory() {
       window.removeEventListener("storage", refreshInvoices);
       window.removeEventListener(RETURNS_CHANGED, refreshInvoices);
     };
-  }, []);
+  }, [issued]);
   const [search, setSearch] = useState("");
   const [selectedBranch, setSelectedBranch] = useState(scopedBranch() ?? "");
   const [selectedType, setSelectedType] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("");
   const [page, setPage] = useState(1);
+  const [params] = useSearchParams();
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+  useEffect(() => setPage(1), [search, from, to, selectedBranch, selectedStatus, selectedType]);
+
+  const branches = useInventoryQuery(useCallback(async () => issued ? listScopedBranches() : [], [issued]));
+  const branchId = branches.data?.find(b => b.code === selectedBranch)?.id;
+  const invalidRange = !!from && !!to && from > to;
+  const ready = issued && !invalidRange && (!selectedBranch || !!branchId);
+  const query = useInventoryQuery(useCallback(async () => ready
+    ? listInvoices({ branchId: branchId ?? "", q, from, to }) : [],
+  [ready, branchId, q, from, to]), reportError);
+  const reload = query.reload;
+  useEffect(() => {
+    if (!issued) return;
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [issued, reload]);
+  const loading = issued && (query.loading || q !== search.trim() || (!!selectedBranch && branches.loading));
   const branchOptions = useMemo(() => {
-    try {
-      return getSalesBranches();
-    } catch {
-      return [];
+    if (issued) return branches.data ?? [];
+    const scope = scopedBranch();
+    const names = new Map<string, string>();
+    for (const row of localInvoices) {
+      const [code, ...name] = row.branch.split(/\s+[-·]\s+/);
+      if (code && (!scope || code === scope)) names.set(code, name.join(" - "));
     }
-  }, []);
+    return Array.from(names, ([code, name]) => ({ code, name }));
+  }, [issued, branches.data, localInvoices]);
 
   const scopedInvoices = useMemo(() => {
+    if (issued) return loading ? [] : query.data ?? [];
     const branchScope = scopedBranch();
-    return invoices.filter((item) => !branchScope || item.branch.startsWith(branchScope));
-  }, [invoices]);
+    return localInvoices.filter((item) => !branchScope || item.branch.split(/\s+[-·]\s+/)[0] === branchScope);
+  }, [issued, loading, query.data, localInvoices]);
 
   const invoiceStats = useMemo(() => {
     const totalVal = scopedInvoices.reduce((s, i) => s + i.total, 0);
-    const paidInvoices = scopedInvoices.filter((i) => i.status === "Đã Thanh Toán");
+    const paidInvoices = issued ? scopedInvoices : scopedInvoices.filter((i) => i.status === "Đã Thanh Toán");
     const paidVal = paidInvoices.reduce((s, i) => s + i.paid, 0);
-    const pendingB2B = scopedInvoices.filter((i) => i.status !== "Đã Thanh Toán" && i.status !== "Đã Hoàn Tiền");
+    const pendingB2B = issued ? [] : scopedInvoices.filter((i) => i.status !== "Đã Thanh Toán" && i.status !== "Đã Hoàn Tiền");
     const pendingVal = pendingB2B.reduce((s, i) => s + Math.max(0, i.total - i.paid), 0);
     const refundedVal = scopedInvoices.reduce((s, i) => s + (i.refundedAmount ?? 0), 0);
     const paidRatio = scopedInvoices.length ? Math.round((paidInvoices.length / scopedInvoices.length) * 100) : 0;
     return { totalVal, paidVal, pendingCount: pendingB2B.length, pendingVal, refundedVal, paidRatio };
-  }, [scopedInvoices]);
+  }, [scopedInvoices, issued]);
 
   const filteredInvoices = useMemo(() => {
     return scopedInvoices.filter((item) => {
+      if (issued) return !selectedStatus || item.status === selectedStatus;
       const q = search.toLowerCase();
       const matchSearch =
         !q ||
@@ -83,14 +117,14 @@ function InvoiceHistory() {
         item.customerName.toLowerCase().includes(q) ||
         item.customerPhone.includes(q);
 
-      const matchBranch = !selectedBranch || item.branch.includes(selectedBranch);
-      const matchType = !selectedType || item.type === selectedType;
+      const matchBranch = !selectedBranch || item.branch.split(/\s+[-·]\s+/)[0] === selectedBranch;
+      const matchType = !selectedType || ("type" in item && item.type === selectedType);
       const matchStatus = !selectedStatus || item.status === selectedStatus;
 
       return matchSearch && matchBranch && matchType && matchStatus;
     });
-  }, [scopedInvoices, search, selectedBranch, selectedType, selectedStatus]);
-
+  }, [issued, scopedInvoices, search, selectedBranch, selectedType, selectedStatus]);
+  const invoiceUrl = (id: string) => `/invoices/${encodeURIComponent(id)}${issued ? "" : "?local=1"}`;
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -107,7 +141,7 @@ function InvoiceHistory() {
           <ManagementBreadcrumb />
           <h1 className="page-title">Hóa Đơn &amp; Chứng Từ</h1>
           <p className="page-subtitle">
-            Chứng từ cũ trên máy này · Chỉ xem, không phát hành hay đồng bộ.
+            {issued ? "Hóa đơn trên hệ thống." : "Chứng từ cũ trên máy này · Chỉ xem, không phát hành hay đồng bộ."}
           </p>
         </div>
         <div className="page-header-actions">
@@ -116,7 +150,7 @@ function InvoiceHistory() {
       </div>
 
       {/* Thẻ thống kê */}
-      {!isCashier() && <section aria-label="Thống kê hóa đơn">
+      {!isCashier() && (!issued || (ready && !loading && !!query.data)) && <section aria-label="Thống kê hóa đơn">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           <StatCard
             label="Tổng Hóa Đơn"
@@ -135,7 +169,7 @@ function InvoiceHistory() {
           <StatCard
             label="Đã Thanh Toán"
             value={formatCurrency(invoiceStats.paidVal)}
-            subLabel={`${invoiceStats.paidRatio}% số hóa đơn đã thu`}
+            subLabel={issued ? "Thực thu sau hoàn tiền" : `${invoiceStats.paidRatio}% số hóa đơn đã thu`}
             tone="primary"
             icon={
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -173,6 +207,9 @@ function InvoiceHistory() {
       </section>}
 
       {/* Bộ lọc */}
+      {issued && <InventoryError message={branches.error || query.error} retry={() => { branches.reload(); reload(); }} />}
+      {issued && invalidRange && <p role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
+      {issued && selectedBranch && branches.data && !branchId && <p role="alert">Chi nhánh ngoài phạm vi truy cập.</p>}
       {invoiceLoadError && (
         <div role="alert" className="card text-red-600">
           {invoiceLoadError}
@@ -183,6 +220,7 @@ function InvoiceHistory() {
           <input id="invoice-search"
             type="text"
             className="form-input"
+            maxLength={issued ? 60 : undefined}
             placeholder="Tìm mã hóa đơn, tên khách, số điện thoại..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -191,20 +229,22 @@ function InvoiceHistory() {
         <PageFilterField label="Chi nhánh" htmlFor="invoice-branch">
           <PageFilterSelect
           id="invoice-branch"
+            aria-label="Lọc theo chi nhánh"
           disabled={isBranchScoped()} value={scopedBranch() ?? selectedBranch}
           onChange={(e) => setSelectedBranch(e.target.value)}
         >
           <option value="">Toàn Chuỗi</option>
           {branchOptions.map((b) => (
             <option key={b.code} value={b.code}>
-              {b.code} - {b.name}
+                  {b.name ? `${b.code} - ${b.name}` : b.code}
             </option>
           ))}
           </PageFilterSelect>
         </PageFilterField>
-        <PageFilterField label="Loại hóa đơn" htmlFor="invoice-type">
+        {!issued && <PageFilterField label="Loại hóa đơn" htmlFor="invoice-type">
           <PageFilterSelect
           id="invoice-type"
+          aria-label="Lọc theo loại hóa đơn"
           value={selectedType}
           onChange={(e) => setSelectedType(e.target.value)}
         >
@@ -214,17 +254,18 @@ function InvoiceHistory() {
           <option value="Đơn Sỉ B2B">Đơn Bán Sỉ (B2B)</option>
           <option value="Hoàn Tiền">Biên Lai Hoàn Tiền</option>
           </PageFilterSelect>
-        </PageFilterField>
+        </PageFilterField>}
         <PageFilterField label="Trạng thái" htmlFor="invoice-status">
           <PageFilterSelect
           id="invoice-status"
+          aria-label="Lọc theo trạng thái"
           value={selectedStatus}
           onChange={(e) => setSelectedStatus(e.target.value)}
         >
           <option value="">Tất Cả Trạng Thái</option>
           <option value="Đã Thanh Toán">Đã Thanh Toán</option>
-          <option value="Thanh Toán 50%">Thanh Toán 50%</option>
-          <option value="Chờ Thanh Toán">Chờ Thanh Toán</option>
+          {!issued && <option value="Thanh Toán 50%">Thanh Toán 50%</option>}
+          {!issued && <option value="Chờ Thanh Toán">Chờ Thanh Toán</option>}
           <option value="Hoàn Một Phần / Đã Điều Chỉnh">Hoàn Một Phần / Đã Điều Chỉnh</option>
           <option value="Đã Hoàn Tiền">Đã Hoàn Tiền</option>
           </PageFilterSelect>
@@ -240,7 +281,7 @@ function InvoiceHistory() {
                   <th>Mã Hóa Đơn</th>
                   <th>Khách Hàng</th>
                   <th>Chi Nhánh</th>
-                  <th>Loại</th>
+                  <th>{issued ? "Mã đơn" : "Loại"}</th>
                   <th>Ngày Xuất</th>
                   <th>Tổng Tiền</th>
                   <th>Đã Thu</th>
@@ -252,7 +293,7 @@ function InvoiceHistory() {
                 {pagedInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="text-center py-8 text-[var(--muted)]">
-                      Không tìm thấy hóa đơn phù hợp.
+                  {loading ? "Đang tải hóa đơn…" : "Không tìm thấy hóa đơn phù hợp."}
                     </td>
                   </tr>
                 ) : (
@@ -260,7 +301,7 @@ function InvoiceHistory() {
                     <tr key={inv.id}>
                       <td>
                         <Link
-                          to={`/invoices/${inv.id}`}
+                          to={invoiceUrl(inv.id)}
                           className="font-mono font-bold text-[var(--primary)] no-underline hover:underline"
                         >
                           {inv.id}
@@ -270,7 +311,7 @@ function InvoiceHistory() {
                         <div className="flex items-center gap-2">
                           <div
                             className="avatar avatar-sm text-white font-bold flex items-center justify-center rounded-full w-8 h-8 text-xs shrink-0"
-                            style={{ background: inv.avatarBg }}
+                            style={{ background: "avatarBg" in inv ? inv.avatarBg : "var(--primary)" }}
                           >
                             {inv.initials}
                           </div>
@@ -286,7 +327,7 @@ function InvoiceHistory() {
                       </td>
                       <td className="text-[13px] text-[var(--text)]">{inv.branch}</td>
                       <td>
-                        <Badge variant={inv.typeVariant}>{inv.type}</Badge>
+                        {"type" in inv ? <Badge variant={inv.typeVariant}>{inv.type}</Badge> : inv.orderId}
                       </td>
                       <td className="text-xs text-[var(--muted)]">{inv.date}</td>
                       <td className="text-[13px] font-bold text-[var(--text)]">
@@ -297,7 +338,7 @@ function InvoiceHistory() {
                           </div>
                         )}
 
-                        {inv.parentOrderId && (
+                        {"parentOrderId" in inv && inv.parentOrderId && (
                           <div className="text-xs font-normal text-[var(--muted)]">
                             Chuyển tiếp từ {inv.parentOrderId}
                           </div>
@@ -312,7 +353,7 @@ function InvoiceHistory() {
                       </td>
                       <td>
                         <div className="flex gap-1.5">
-                          <Link to={`/invoices/${encodeURIComponent(inv.id)}`} className="btn btn-secondary btn-sm">
+                          <Link to={invoiceUrl(inv.id)} className="btn btn-secondary btn-sm">
                             Xem
                           </Link>
                           {!isCashier() && <button
@@ -321,7 +362,7 @@ function InvoiceHistory() {
                             aria-label="In biên lai"
                             title="In Biên Lai"
                             onClick={() => {
-                              navigate(`/invoices/${encodeURIComponent(inv.id)}`);
+                              navigate(invoiceUrl(inv.id));
                             }}
                           >
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

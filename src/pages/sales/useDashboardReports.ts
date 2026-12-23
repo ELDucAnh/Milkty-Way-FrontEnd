@@ -10,6 +10,11 @@ interface Totals {
   netSalesVnd: number;
   refundedVnd: number;
   drinkCount: number;
+  averageOrderVnd: number;
+  cancelledCount: number;
+  cancelledValueVnd: number;
+  actualCogsVnd: number;
+  estimatedCogsVnd: number;
 }
 
 interface Dashboard {
@@ -40,17 +45,13 @@ interface ProductRow {
   trend: { quantityPercent: number | null } | null;
 }
 
-// RP-1 reports sales after discounts, excluding shipping. Deduct a separate
-// refund only when the reported figure is still the pre-refund amount.
+// BE attributes refunds to the order's business date for both periods.
 export function netRevenue(totals: Totals) {
-  const beforeRefund = totals.grossSalesVnd - totals.discountVnd;
-  return totals.netSalesVnd === beforeRefund
-    ? totals.netSalesVnd - totals.refundedVnd
-    : totals.netSalesVnd;
+  return totals.netSalesVnd;
 }
 
 export function averageOrder(totals: Totals) {
-  return totals.orderCount ? Math.round(netRevenue(totals) / totals.orderCount) : 0;
+  return totals.averageOrderVnd;
 }
 
 export function percentLabel(value: number | null) {

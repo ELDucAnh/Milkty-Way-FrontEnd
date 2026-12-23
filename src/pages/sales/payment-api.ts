@@ -24,6 +24,11 @@ export type ShiftRecord = {
   openedAt: string; closedAt: string | null; openingCashVnd: number; closingCashVnd: number | null; note: string | null;
 };
 
+export function canReconcileTerminal(terminalId: string, actor = getBackendStaff()) {
+  return !!actor && (actor.role !== "POS_STAFF" ||
+    (!!terminalId && actor.assignments.some(a => a.terminalId === terminalId)));
+}
+
 export const cashMethod = (method: Method) => method === "CASH" || method === "COD";
 
 // The BE exposes no feature flag endpoint. Its public mock stylesheet is gated by

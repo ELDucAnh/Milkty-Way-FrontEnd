@@ -43,7 +43,7 @@ function toBranchRow(row: ProfitReport<{ branch: BranchRef }>["rows"][number]) {
     revenue: row.grossSalesVnd, cogs: row.estimatedCogsVnd,
     opexRent: row.expenses.rentVnd, opexStaff: row.expenses.payrollVnd,
     opexUtils: row.expenses.utilitiesVnd + row.expenses.otherVnd,
-    promoCost: row.promotionCostVnd, totalCost: row.totalCostVnd, preTaxBalance: row.preTaxProfitVnd,
+    promoCost: row.promotionCostVnd, refund: row.refundedVnd, totalCost: row.totalCostVnd, preTaxBalance: row.preTaxProfitVnd,
     taxAmount: row.estimatedTaxVnd, afterTaxProfit: row.afterTaxProfitVnd, netMarginPct: row.netMarginPercent,
     breakEven: row.breakEvenSalesVnd, breakEvenPercent: row.breakEvenPercent,
   };
@@ -188,7 +188,7 @@ export default function ProfitLossPage() {
           allLabel={`Toàn chuỗi (${stores.length} CN)`}
           info={<InfoTip
               title="Báo cáo tài chính & hiệu quả khuyến mãi"
-            summary="Giá vốn và thuế là ước tính. Chi phí vận hành chỉ gồm phiếu đã duyệt. Doanh thu gộp gồm cả phần được giảm giá, chiết khấu được tính trong chi phí."
+          summary="Giá vốn dùng chi phí thực tế khi đủ dữ liệu, phần còn lại tính theo tỷ lệ ước tính. Thuế là ước tính. Tổng chi phí gồm giá vốn, phiếu đã duyệt, ưu đãi và hoàn tiền."
           />}
         />
       </PageFilter>
@@ -209,7 +209,7 @@ export default function ProfitLossPage() {
             key: "cost",
             label: "Tổng chi phí",
             value: totals ? formatCurrency(totals.totalCostVnd) : "—",
-            subLabel: report.data ? `Giá vốn ước tính ${report.data.estimates.cogsPercent}% + vận hành + ưu đãi` : "—",
+            subLabel: totals?.refundedVnd != null ? `Đã gồm hoàn tiền ${formatCurrency(totals.refundedVnd)}` : "—",
             icon: "receipt",
             tone: "info",
           },
@@ -573,9 +573,13 @@ export default function ProfitLossPage() {
                 <span className="tabular-nums">{formatCurrency(selectedBranchDetail.revenue)}</span>
               </div>
               <div className="px-3 py-2 flex justify-between text-[var(--muted)]">
-                <span>Giá vốn nguyên vật liệu ước tính</span>
+                <span>Giá vốn nguyên vật liệu</span>
                 <span className="tabular-nums">-{formatCurrency(selectedBranchDetail.cogs)}</span>
               </div>
+              {selectedBranchDetail.refund > 0 && <div className="px-3 py-2 flex justify-between text-[var(--muted)]">
+                <span>Hoàn tiền</span>
+                <span className="tabular-nums">-{formatCurrency(selectedBranchDetail.refund)}</span>
+              </div>}
               <div className="px-3 py-2 flex justify-between text-[var(--muted)]">
                 <span>Chi phí mặt bằng</span>
                 <span className="tabular-nums">-{formatCurrency(selectedBranchDetail.opexRent)}</span>

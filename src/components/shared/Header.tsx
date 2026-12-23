@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { canOperate } from "../../pages/shared/operations-api";
 import { InventoryError, useInventoryQuery } from "../../pages/inventory/inventory-ui";
 import { listCancelRequests, orderReadError } from "../../pages/sales/order-api";
-import { formatDateTime } from "../../utils/format";
+import {useInbox,categoryNames} from "./useInbox";
 import { Link } from "react-router-dom";
 import avatar from "../../../assets/img/avator/1.jpg";
 import { navigationItems } from "../../routes/navigation";
@@ -45,16 +45,9 @@ export default function Header({
   const loadRequests = useCallback(() => canReview && staffKey
     ? listCancelRequests(1, "", 15) : Promise.resolve(null), [canReview, staffKey]);
   const requests = useInventoryQuery(loadRequests, orderReadError);
-  const [marks, setMarks] = useState<Record<string, "read" | "hidden">>({});
-  const notificationsList = (requests.data?.data ?? []).map(request => {
-    const id = staffKey + ":" + request.id;
-    return {
-      id, title: "Yêu cầu hủy · " + request.order.code, message: request.reason,
-      time: formatDateTime(request.createdAt), tone: "warning", unread: !marks[id],
-    };
-  }).filter(item => marks[item.id] !== "hidden");
-  const status = requests.loading ? "Đang tải…" : requests.error ? "Chưa tải được thông báo"
-    : !canReview ? "Chưa có nguồn thông báo cho tài khoản này." : "Không có thông báo mới.";
+const inbox=useInbox(staffKey,showAllModal,()=>{setNotifications(false);setShowAllModal(false)});
+const {rows:notificationsList,unreadCount}=inbox;
+const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được thông báo":"Không có thông báo mới.";
   const requestLink = canReview && <Link to="/sales?cancelRequests=1" className="text-xs text-[var(--primary)] hover:underline"
     onClick={() => { setNotifications(false); setShowAllModal(false); }}>
     Xem yêu cầu hủy {requests.data && `(${requests.data.meta?.total ?? requests.data.data.length})`}
@@ -62,24 +55,7 @@ export default function Header({
   const [userOpen, setUserOpen] = useState(false);
   const [query, setQuery] = useState("");
 
-  const unreadCount = notificationsList.filter((n) => n.unread).length;
 
-  function handleMarkAllAsRead() {
-    setMarks(current => ({ ...current, ...Object.fromEntries(notificationsList.map(item => [item.id, "read" as const])) }));
-  }
-
-  function handleClearRead() {
-    setMarks(current => ({ ...current, ...Object.fromEntries(notificationsList.filter(item => !item.unread).map(item => [item.id, "hidden" as const])) }));
-  }
-
-  function handleToggleRead(id: string) {
-    setMarks(current => {
-      const next = { ...current };
-      if (current[id]) delete next[id];
-      else next[id] = "read";
-      return next;
-    });
-  }
 
   return (
     <header id="app-header" data-theme={isDark ? "dark" : "light"}>
@@ -212,6 +188,7 @@ export default function Header({
           <button
             onClick={() => {
                 if (!notifications && canReview) requests.reload();
+if(!notifications)inbox.reload();
               setNotifications((v) => !v);
               setUserOpen(false);
             }}
@@ -271,12 +248,12 @@ export default function Header({
             </div>
             <div style={{ overflowY: "auto", maxHeight: "320px" }}>
               {!notificationsList.length && <p className="p-3 text-xs text-[var(--muted)]">{status}</p>}
-              <InventoryError message={requests.error} retry={requests.reload} />
+<InventoryError message={inbox.error} retry={inbox.reload}/>
               {notificationsList.slice(0, 5).map((item) => (
                 <div
                   key={item.id}
                   className={`notification-item ${item.unread ? "unread" : ""}`}
-                  onClick={() => handleToggleRead(item.id)}
+onClick={()=>inbox.open(item)}
                   style={{ cursor: "pointer" }}
                 >
                   <div
@@ -325,7 +302,7 @@ export default function Header({
                 }}
                 className="w-full text-center text-xs font-semibold text-[var(--primary)] hover:underline bg-transparent border-0 cursor-pointer py-1"
               >
-                Thông báo gần đây ({notificationsList.length}) →
+Thông báo gần đây ({inbox.total}) →
               </button>
             </div>
           </div>
@@ -487,7 +464,6 @@ export default function Header({
           <div className="flex justify-between items-center flex-wrap gap-2.5 pb-2 border-b border-[var(--border)]">
             <div className="flex flex-wrap gap-2 items-center">
               {requestLink}
-              <span className="text-xs text-[var(--muted)]">Tối đa 15 yêu cầu · Chỉ đánh dấu trong phiên này</span>
             </div>
 
             <div className="flex gap-2">
@@ -495,7 +471,7 @@ export default function Header({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={handleMarkAllAsRead}
+disabled={inbox.busy} onClick={()=>inbox.bulk("READ")}
                 >
                   Đánh dấu tất cả đã đọc
                 </button>
@@ -503,9 +479,9 @@ export default function Header({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm !text-[var(--danger)]"
-                onClick={handleClearRead}
+disabled={inbox.busy} onClick={()=>inbox.bulk("ARCHIVE_READ")}
               >
-                Ẩn thông báo đã đọc
+Lưu trữ đã đọc
               </button>
             </div>
           </div>
@@ -514,13 +490,13 @@ export default function Header({
           <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-1">
             {notificationsList.length === 0 ? (
               <div className="text-center py-10 text-[var(--muted)] text-sm">
-                {status}<InventoryError message={requests.error} retry={requests.reload} />
+{status}<InventoryError message={inbox.error} retry={inbox.reload}/>
               </div>
             ) : (
               notificationsList.map((item) => (
                 <div
                   key={item.id}
-                  onClick={() => handleToggleRead(item.id)}
+onClick={()=>inbox.open(item)}
                   className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3.5 ${item.unread
                       ? "bg-[rgba(34,181,115,0.04)] border-[var(--primary)] shadow-sm"
                       : "bg-[var(--surface)] border-[var(--border)] hover:bg-[var(--background)]"
@@ -560,7 +536,7 @@ export default function Header({
                     </p>
                     <div className="flex gap-2 items-center mt-2">
                       <span className="badge badge-gray text-[10px]">
-                        Yêu cầu hủy đơn
+{categoryNames[item.category]}
                       </span>
                       <span className="text-[11px] text-[var(--primary)] hover:underline">
                         {item.unread ? "Nhấp để đánh dấu đã đọc" : "Đã đọc"}

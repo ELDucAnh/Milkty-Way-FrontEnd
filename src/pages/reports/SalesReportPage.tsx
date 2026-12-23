@@ -122,7 +122,8 @@ export default function SalesReportPage() {
           <StatCard
             label="Tổng Doanh Thu Bán Hàng"
             value={totals ? formatCurrency(totals.netSalesVnd) : "—"}
-            subLabel={change == null ? "Chưa có kỳ so sánh" : percentLabel(change) + " so với kỳ trước"}
+            subLabel={[change == null ? "Chưa có kỳ so sánh" : percentLabel(change) + " so với kỳ trước",
+              totals && `Hoàn ${formatCurrency(totals.refundedVnd)}`].filter(Boolean).join(" · ")}
             tone="primary"
             trend={!change ? undefined : change > 0 ? "up" : "down"}
             icon={
@@ -207,7 +208,7 @@ export default function SalesReportPage() {
                         className="w-8 rounded-t-lg bg-[#3B82F6] hover:opacity-90 transition-all flex flex-col justify-between py-1 items-center text-[10px] text-white font-bold"
                         style={{ height: `${(Math.abs(item.profit) / maxVal) * 100}%`, padding: 0,
                           backgroundColor: item.profit < 0 ? "var(--danger)" : undefined }}
-                        title={`Lợi nhuận gộp ước tính: ${formatCurrency(item.profit)}`}
+                        title={`Lợi nhuận gộp: ${formatCurrency(item.profit)}`}
                       >
                         <span>{item.profit !== 0 && million(item.profit)}</span>
                       </div>

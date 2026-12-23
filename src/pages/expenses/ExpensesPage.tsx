@@ -205,9 +205,9 @@ export default function ExpensesPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </PageFilterField>
-        <PageFilterField label="Chi nhánh" htmlFor="expense-branch">
+        <PageFilterField label="Chi nhánh" htmlFor="expense-filter-branch">
           <PageFilterSelect
-            id="expense-branch"
+            id="expense-filter-branch"
             aria-label="Lọc theo chi nhánh"
             value={filters.branchId}
             disabled={!!scope}

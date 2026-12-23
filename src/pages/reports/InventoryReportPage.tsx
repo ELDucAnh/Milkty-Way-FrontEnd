@@ -1,6 +1,6 @@
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 import {
@@ -23,20 +23,21 @@ import {
   type PillTone,
   type SortOption,
 } from "../../components/shared/ui-kit";
-import { can, canVisit, scopedBranch, sessionUser } from "../../utils/auth";
-import { getIngredient, getStore } from "../shared/business-demo";
+import { canVisit, scopedBranch } from "../../utils/auth";
 import {
   formatCurrency,
   formatNumber,
   getTodayISO,
-  makeId,
+
 } from "../shared/formatters";
 import {
-  buildStockSummary,
+
   type ExpiringLotRow,
   type StockItemRow,
 } from "../shared/stock-summary";
-import { useDemoState } from "../shared/useDemoState";
+import { useStockAlerts } from "../inventory/useStockAlerts";
+import { getLot, getPolicy, stockError } from "../inventory/stock-api";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 
 type InvTab = "all" | "low" | "expiring" | "expired" | "ignored";
 type InvSortKey = "ratio-asc" | "ratio-desc" | "name-asc" | "name-desc" | "value-desc" | "value-asc";
@@ -53,10 +54,8 @@ const SORT_OPTIONS: SortOption<InvSortKey>[] = [
 export default function InventoryReportPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const [data, setData] = useDemoState();
+
   const branchScope = scopedBranch();
-  const currentUser = sessionUser();
-  const canMute = can("ingredient.manage");
   const today = getTodayISO();
 
   const [ui, setUi] = usePageUiState<{
@@ -65,7 +64,7 @@ export default function InventoryReportPage() {
     search: string;
     sortBy: InvSortKey;
     density: "normal" | "compact";
-  }>("mw_ui_inv_report_v1", {
+  }>("mw_ui_inv_report_v2", {
     branch: branchScope ?? "ALL",
     tab: "low",
     search: "",
@@ -74,21 +73,26 @@ export default function InventoryReportPage() {
   });
 
   const activeBranch = branchScope ?? ui.branch;
-  const [selectedRuleItem, setSelectedRuleItem] = useState<StockItemRow | null>(
-    null,
-  );
+  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   const [undoRuleId, setUndoRuleId] = useState<string | null>(null);
   const [undoMsg, setUndoMsg] = useState<string | null>(null);
 
-  const warehouseFilter = activeBranch === "ALL" ? "" : activeBranch;
-
-  const summary = useMemo(
-    () =>
-      buildStockSummary(data, warehouseFilter, today, {
-        includeIgnored: true,
-      }),
-    [data, warehouseFilter, today],
-  );
+  const summary = useStockAlerts(activeBranch);
+  const { canMute } = summary;
+  const selectedRuleItem = summary.stockItems.find(row => row.id === selectedRuleId);
+  const loadPolicy = useCallback(async () => {
+    if (!selectedRuleItem) return null;
+    const { warehouseId, ingredientId } = selectedRuleItem;
+    return getPolicy({ warehouseId, inventoryItemId: ingredientId });
+  }, [selectedRuleItem]);
+  const policy = useInventoryQuery(loadPolicy, stockError);
+  const { error: showError } = toast;
+  useEffect(() => {
+    if (policy.error) {
+      setSelectedRuleId(null);
+      showError(policy.error);
+    }
+  }, [policy.error, showError]);
 
   const categorized = useMemo(() => {
     const lowItems = summary.stockItems.filter(
@@ -117,7 +121,7 @@ export default function InventoryReportPage() {
     let base: StockItemRow[] = [];
     if (ui.tab === "low") base = categorized.lowItems;
     else if (ui.tab === "ignored") base = categorized.ignoredItems;
-    else base = categorized.activeItems;
+    else base = summary.stockItems;
 
     const searched = q
       ? base.filter((item) =>
@@ -155,81 +159,41 @@ export default function InventoryReportPage() {
       : base;
   }, [categorized, ui.tab, ui.search]);
 
-  function muteIngredientThreshold(row: StockItemRow) {
-    const newId = makeId("ign");
-    setData((current) => ({
-      ...current,
-      ignoredThresholds: [
-        ...current.ignoredThresholds,
-        {
-          id: newId,
-          ingredientId: row.ingredientId,
-          scope: row.warehouse,
-          reason: "Ngừng dùng / lọc cảnh báo thừa từ Báo cáo tồn kho",
-          ignoredBy: currentUser.name,
-          ignoredAt: today,
-        },
-      ],
-    }));
-    setUndoRuleId(newId);
-    setUndoMsg(`Đã ẩn cảnh báo ngưỡng cho "${row.name}" tại ${row.warehouse}.`);
+  async function muteIngredientThreshold(row:StockItemRow) {
+    const id = await summary.mute(row,"Ẩn cảnh báo từ báo cáo tồn kho");
+    if (!id) return;
+    setUndoRuleId(id);
+    setUndoMsg(`Đã ẩn cảnh báo cho ${row.name} tại ${row.warehouse}.`);
   }
 
-  function restoreMuted(row: StockItemRow) {
-    setData((current) => ({
-      ...current,
-      ignoredThresholds: current.ignoredThresholds.filter(
-        (r) =>
-          !(
-            r.ingredientId === row.ingredientId &&
-            (branchScope
-              ? r.scope === branchScope
-              : r.scope === row.warehouse || r.scope === "ALL")
-          ),
-      ),
-    }));
-    toast.success(`Đã khôi phục theo dõi ngưỡng cho "${row.name}".`);
+  function restoreMuted(row:StockItemRow) {
+    const rule = summary.matchingRule(row);
+    if (rule && (rule.warehouseId || window.confirm("Khôi phục cảnh báo toàn chuỗi?"))) void summary.restore(rule.id);
   }
 
   function undoLastMute() {
-    if (!undoRuleId) return;
-    setData((current) => ({
-      ...current,
-      ignoredThresholds: current.ignoredThresholds.filter(
-        (r) => r.id !== undoRuleId,
-      ),
-    }));
-    setUndoRuleId(null);
+    if (undoRuleId) void summary.restore(undoRuleId);
     setUndoMsg(null);
-    toast.info("Đã hoàn tác việc ẩn cảnh báo.");
   }
 
   function exportCsv() {
     const header =
       "Ma NL,Ten nguyen lieu,Kho / Chi nhanh,Ton hien tai,Nguong an toan,Don vi,Gia tri ton VND,Trang thai";
-    const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
-    const rows = summary.stockItems.map((i) =>
-      [
-        i.sku,
-        esc(i.name),
-        esc(i.warehouse),
-        i.stockActual,
-        i.stockMin,
-        i.unit,
-        i.totalValue,
-        esc(i.ignored ? "Đã ẩn cảnh báo" : i.status),
-      ].join(","),
-    );
-    const blob = new Blob(["\uFEFF" + [header, ...rows].join("\n")], {
+    const esc = (s:string) => `"${String(s).replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
+    const rows = showLotsTable
+      ? filteredLots.map(l => [l.batchId,l.name,l.warehouse,l.quantity,l.expDate,l.remainingText].map(esc).join(","))
+      : filteredStockRows.map(i => [esc(i.sku),esc(i.name),esc(i.warehouse),i.stockActual,i.stockMin,esc(i.unit),
+          i.totalValue,esc(i.ignored ? "Đã ẩn cảnh báo" : i.status)].join(","));
+    const blob = new Blob(["\uFEFF" + [showLotsTable ? "Lo,Nguyen lieu,Kho,So luong,Han dung,Trang thai" : header, ...rows].join("\n")], {
       type: "text/csv;charset=utf-8;",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bao-cao-ton-kho-cuc-bo-${activeBranch}-${today}.csv`;
+    a.download = `bao-cao-ton-kho-${activeBranch}-${today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Đã xuất báo cáo tồn kho trên máy (.CSV).");
+    toast.success("Đã xuất báo cáo tồn kho (.CSV).");
   }
 
   const TONE_MAP: Record<StockItemRow["statusTone"], PillTone> = {
@@ -247,7 +211,7 @@ export default function InventoryReportPage() {
           <ManagementBreadcrumb />
           <h1 className="page-title">Báo cáo tồn kho &amp; Cảnh báo ngưỡng</h1>
           <p className="page-subtitle">
-              Tồn kho, lô, hạn dùng và ngưỡng lấy từ dữ liệu mẫu và thay đổi trên máy này. Tệp CSV chỉ chứa dữ liệu cục bộ.
+            Tồn khả dụng, giá trị tồn và cảnh báo hiện tại theo kho được phân quyền.
           </p>
         </div>
 
@@ -255,7 +219,7 @@ export default function InventoryReportPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={exportCsv}
+            onClick={exportCsv} disabled={!summary.ready}
           >
             Xuất CSV tồn kho
           </button>
@@ -277,12 +241,8 @@ export default function InventoryReportPage() {
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={data.stores}
-          allLabel="Toàn chuỗi (Kho Tổng + CN)"
-          extraOptions={[
-            { id: "Kho Tổng", label: "Kho Tổng" },
-            { id: "Khu chế biến", label: "Khu chế biến (Bếp)" },
-          ]}
+          stores={summary.stores}
+          allLabel="Tất cả kho"
           info={<InfoTip
               title="Báo cáo tồn kho & Lọc cảnh báo"
             summary="Theo dõi các mã dưới ngưỡng an toàn (bao gồm tồn = 0), lô cận hạn hoặc quá hạn. Có thể ẩn cảnh báo cho các nguyên liệu ngừng dùng tại chi nhánh."
@@ -290,6 +250,9 @@ export default function InventoryReportPage() {
         />
       </PageFilter>
 
+      <InventoryError message={summary.error} retry={summary.reload} />
+      {!summary.ready && !summary.error && <p role="status">Đang tải tồn kho…</p>}
+      {summary.ready && <>
       <UndoBanner
         message={undoMsg}
         onUndo={undoLastMute}
@@ -374,7 +337,7 @@ export default function InventoryReportPage() {
                 {
                   value: "all",
                   label: "Tất cả",
-                  badge: categorized.activeItems.length,
+                  badge: summary.stockItems.length,
                 },
                 ...(categorized.ignoredItems.length > 0
                   ? [
@@ -474,9 +437,7 @@ export default function InventoryReportPage() {
                           <div className="text-[11px] text-[var(--muted)] mt-0.5">
                             <span className="font-mono">{row.sku}</span> ·{" "}
                             {row.warehouse}
-                            {getStore(data, row.warehouse)
-                              ? ` (${getStore(data, row.warehouse)?.name})`
-                              : ""}
+                        {" · "}{row.category}
                           </div>
                         </td>
 
@@ -511,7 +472,7 @@ export default function InventoryReportPage() {
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              onClick={() => setSelectedRuleItem(row)}
+                              onClick={() => setSelectedRuleId(row.id)}
                             >
                               Quy tắc ngưỡng
                             </button>
@@ -522,7 +483,7 @@ export default function InventoryReportPage() {
                                 onConfirm={() => muteIngredientThreshold(row)}
                               />
                             )}
-                            {canMute && row.ignored && (
+                            {canMute && row.ignored && (summary.admin || summary.matchingRule(row)?.warehouseId) && (
                               <button
                                 type="button"
                                 className="btn btn-primary btn-sm"
@@ -590,11 +551,13 @@ export default function InventoryReportPage() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          toast.info(lot.actionNote, {
-                            title: `Đề xuất xử lý lô ${lot.batchId}`,
-                          })
-                        }
+                        onClick={async () => {
+                          try {
+                            const detail = await getLot(lot.id);
+                            toast.info(`Tồn ${detail.quantity} · Giữ chỗ ${detail.reservedQuantity} · Khả dụng ${detail.available} ${detail.baseUnit} · ${lot.actionNote}`,
+                              { title: `${detail.code} · ${detail.warehouseName}` });
+                          } catch (error) { toast.error(stockError(error)); }
+                        }}
                       >
                         {lot.actionButtonText}
                       </button>
@@ -610,7 +573,7 @@ export default function InventoryReportPage() {
       {/* DetailModal: Threshold Rule & Multi-Branch Comparison */}
       <DetailModal
         isOpen={!!selectedRuleItem}
-        onClose={() => setSelectedRuleItem(null)}
+        onClose={() => setSelectedRuleId(null)}
         title={`Quy tắc ngưỡng an toàn · ${selectedRuleItem?.name ?? ""}`}
         subtitle={
           selectedRuleItem
@@ -619,20 +582,20 @@ export default function InventoryReportPage() {
         }
         footer={
           <div className="flex justify-between w-full">
-            {(canVisit("/purchases/new") || (activeBranch !== "ALL" && activeBranch !== "Kho Tổng")) && (
+            {((summary.central && canVisit("/purchases/new")) || canVisit("/production/planning")) && (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => {
-                  setSelectedRuleItem(null);
+                  setSelectedRuleId(null);
                   navigate(
-                    (activeBranch === "ALL" || activeBranch === "Kho Tổng") && canVisit("/purchases/new")
+                    summary.central && canVisit("/purchases/new")
                       ? "/purchases/new"
                       : "/production/planning",
                   );
                 }}
               >
-                {(activeBranch === "ALL" || activeBranch === "Kho Tổng") && canVisit("/purchases/new")
+                {summary.central && canVisit("/purchases/new")
                   ? "+ Lập đơn mua PO"
                   : "+ Đề xuất bổ sung tạm thời"}
               </button>
@@ -640,7 +603,7 @@ export default function InventoryReportPage() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => setSelectedRuleItem(null)}
+              onClick={() => setSelectedRuleId(null)}
             >
               Đóng
             </button>
@@ -648,7 +611,7 @@ export default function InventoryReportPage() {
         }
       >
         {selectedRuleItem && (() => {
-          const ing = getIngredient(data, selectedRuleItem.ingredientId);
+          const ing = summary.catalog.get(selectedRuleItem.ingredientId);
           return (
             <div className="space-y-4 text-xs">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-1.5">
@@ -656,32 +619,8 @@ export default function InventoryReportPage() {
                   Cơ sở thiết lập ngưỡng tại điểm kho
                 </div>
                 <p className="text-[var(--muted)] leading-relaxed">
-                  {ing?.thresholdRuleText ||
-                    "Ngưỡng được hệ thống thiết lập dựa trên mức tiêu thụ trung bình ngày, thời gian giao hàng của nhà cung cấp và tồn dự phòng tại điểm bán."}
+                  Tồn khả dụng được so sánh với ngưỡng riêng của từng kho. Khi chưa có cấu hình riêng, kho dùng ngưỡng của nguyên liệu.
                 </p>
-                {ing?.avgDailyUsage != null && (
-                  <div className="pt-1 flex flex-wrap gap-3 text-[11px]">
-                    <span>
-                      Tiêu thụ bình quân:{" "}
-                      <strong>
-                        {formatNumber(ing.avgDailyUsage)} {ing.baseUnit}/ngày
-                      </strong>
-                    </span>
-                    {ing.leadTimeDays != null && (
-                      <span>
-                        Chu kỳ giao: <strong>{ing.leadTimeDays} ngày</strong>
-                      </span>
-                    )}
-                    {ing.safetyStock != null && (
-                      <span>
-                        Dự phòng chuẩn:{" "}
-                        <strong>
-                          {formatNumber(ing.safetyStock)} {ing.baseUnit}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-                )}
               </div>
 
               {ing?.branchMinimums && (
@@ -700,7 +639,9 @@ export default function InventoryReportPage() {
                       >
                         <span>{loc}</span>
                         <span className="tabular-nums">
-                          {formatNumber(minVal)} {ing.baseUnit}
+                          {loc !== selectedRuleItem.warehouse
+                            ? formatNumber(minVal, 3)
+                            : policy.data ? formatNumber(Number(policy.data.minimum), 3) : "—"} {ing.baseUnit}
                         </span>
                       </div>
                     ))}
@@ -711,6 +652,7 @@ export default function InventoryReportPage() {
           );
         })()}
       </DetailModal>
+      </>}
     </div>
   );
 }

@@ -7,19 +7,30 @@ import Modal from "../../components/common/Modal";
 import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
 import KpiIcon from "../shared/KpiIcon";
-import { formatDate, getTodayISO, makeId } from "../shared/formatters";
+import { useInventoryQuery, InventoryError } from "../inventory/inventory-ui";
+import { stockError } from "../inventory/stock-api";
+import { documentCode, validQty, purchaseRights } from "../purchases/purchase-api";
+import { vietnamToday as getTodayISO } from "../reports/report-api";
+import { formatDate, makeId } from "../shared/formatters";
 import {
-  getIngredient,
+  loadTransfers,
+  readFlow,
+  saveFlow,
+  transition,
+  useFlowAction,
   getStore,
+  getIngredient,
   availableLotQuantity,
-} from "../shared/business-demo";
-import type {
-  AllocationLine,
-  AllocationStatus,
-  AllocationTicket,
-  Shift,
-} from "../shared/business-demo";
-import { useDemoState } from "../shared/useDemoState";
+  planLots,
+  remainingPlan,
+  milli,
+  positive,
+  transferView,
+  type Transfer,
+  type AllocationTicket,
+  type AllocationStatus,
+} from "../inventory/workflow-api";
+type Shift = string;
 
 interface DraftLine {
   id: string;
@@ -41,18 +52,29 @@ const STATUS_VARIANT = {
   discrepancy: "danger",
 } as const;
 
-const DIRECT_COUNTER_INGREDIENT_IDS = new Set([
-  "ing-milk",
-  "ing-syrup",
-  "ing-peach",
-  "ing-cup",
-  "ing-seal",
-  "ing-jelly",
-]);
-
 export default function StockTransfersPage() {
   const toast = useToast();
-  const [data, setData] = useDemoState();
+  const query = useInventoryQuery(loadTransfers, stockError);
+  const data = query.data ?? {
+    ingredients: [],
+    sources: [],
+    stores: [],
+    lots: [],
+    plans: [],
+    allocations: [],
+  };
+  const { actor, read } = purchaseRights();
+  const { busy, run } = useFlowAction(query.reload, () => {
+    setCreateOpen(false);
+    setReceiveTicket(null);
+  });
+  const [sourceId, setSourceId] = useState("");
+  const [code, setCode] = useState("");
+  const source = data.sources.find((w) => w.id === sourceId);
+  const targets = data.stores.filter(
+    (w) => w.id !== sourceId && w.kind !== "CENTRAL" && (source?.kind !== "COUNTER" || w.kind === "COUNTER"),
+  );
+  const inScope = (id: string) => read && data.sources.some((w) => w.id === id);
   const [search, setSearch] = useState("");
   const [storeFilter, setStoreFilter] = useState("all");
   const [shiftFilter, setShiftFilter] = useState("all");
@@ -64,42 +86,25 @@ export default function StockTransfersPage() {
     status: "all",
   });
   const [createOpen, setCreateOpen] = useState(false);
-  const [receiveTicket, setReceiveTicket] = useState<AllocationTicket | null>(
-    null,
-  );
+  const [receiveTicket, setReceiveTicket] = useState<AllocationTicket | null>(null);
   const [receiveLines, setReceiveLines] = useState<Record<string, string>>({});
   const [receiveReason, setReceiveReason] = useState("");
   const [createError, setCreateError] = useState("");
   const [receiveError, setReceiveError] = useState("");
   const kitchenLots = data.lots
-    .filter(
-      (lot) =>
-        availableLotQuantity(lot) > 0 &&
-        ((lot.location === "kitchen" &&
-          data.batches.some(
-            (batch) =>
-              batch.id === lot.batchId &&
-              batch.status === "completed" &&
-              batch.quality === "pass",
-          )) ||
-          (lot.location === "central" &&
-            DIRECT_COUNTER_INGREDIENT_IDS.has(lot.ingredientId))),
-    )
-    .sort((a, b) =>
-      (a.expiryDate ?? "9999").localeCompare(b.expiryDate ?? "9999"),
-    );
+    .filter((l) => l.warehouseId === sourceId && availableLotQuantity(l) > 0)
+    .sort((a, b) => (a.expiryDate ?? "9999").localeCompare(b.expiryDate ?? "9999"));
   const [form, setForm] = useState({
     planId: "",
     storeId: data.stores[0]?.id ?? "",
     date: getTodayISO(),
     shift: "Ca sáng" as Shift,
-    sender: "Nhân viên khu chế biến",
-    receiver: "",
+    sender: actor?.fullName ?? "",
   });
   const [draftLines, setDraftLines] = useState<DraftLine[]>([
     {
       id: makeId("allocation-line"),
-      lotId: kitchenLots[0]?.id ?? "",
+      lotId: "",
       quantity: "",
     },
   ]);
@@ -120,15 +125,9 @@ export default function StockTransfersPage() {
       }),
     [data.allocations, data.stores, data.ingredients, applied],
   );
-  const inTransit = data.allocations.filter(
-    (ticket) => ticket.status === "in-transit",
-  ).length;
-  const pendingDispatch = data.allocations.filter(
-    (ticket) => ticket.status === "pending-dispatch",
-  ).length;
-  const discrepancies = data.allocations.filter(
-    (ticket) => ticket.status === "discrepancy",
-  ).length;
+  const inTransit = data.allocations.filter((ticket) => ticket.status === "in-transit").length;
+  const pendingDispatch = data.allocations.filter((ticket) => ticket.status === "pending-dispatch").length;
+  const discrepancies = data.allocations.filter((ticket) => ticket.status === "discrepancy").length;
 
   function applyFilters() {
     setApplied({
@@ -150,166 +149,81 @@ export default function StockTransfersPage() {
     setForm((current) => ({
       ...current,
       planId,
-      ...(plan
-        ? { storeId: plan.storeId, date: plan.date, shift: plan.shift }
-        : {}),
+      ...(plan ? { storeId: plan.storeId, date: plan.date, shift: plan.shift } : {}),
     }));
-    if (plan?.lines.length)
-      setDraftLines(
-        plan.lines.map((line) => {
-          const matchingLot = kitchenLots.find(
-            (lot) => lot.ingredientId === line.ingredientId,
-          );
-          return {
-            id: makeId("allocation-line"),
-            lotId: matchingLot?.id ?? "",
-            quantity: String(line.approvedQuantity ?? line.quantity),
-          };
-        }),
-      );
+    const picks = plan ? planLots(plan, data.allocations, kitchenLots) : [];
+    setDraftLines(
+      (picks.length ? picks : [{ lotId: "", quantity: "" }]).map((l) => ({ ...l, id: makeId("line") })),
+    );
+  }
+  function changeSource(id: string) {
+    setSourceId(id);
+    setForm((f) => ({ ...f, planId: "", storeId: "", date: getTodayISO(), shift: "Ca sáng" }));
+    setDraftLines([{ id: makeId("line"), lotId: "", quantity: "" }]);
   }
   function submitAllocation(event: FormEvent) {
     event.preventDefault();
     if (
-      !form.storeId ||
+      !inScope(sourceId) ||
+      !targets.some((w) => w.id === form.storeId) ||
       !form.date ||
-      !form.receiver.trim() ||
-      draftLines.length === 0
-    ) {
-      setCreateError(
-        "Cần chọn cửa hàng/ca và người nhận, đồng thời thêm ít nhất một nguyên liệu.",
-      );
-      return;
-    }
-    const items: AllocationLine[] = [];
+      !draftLines.length ||
+      draftLines.length > 100
+    )
+      return setCreateError("Chọn kho nguồn, kho nhận và từ 1 đến 100 dòng hàng.");
+    const plan = data.plans.find((p) => p.id === form.planId);
+    const remaining = plan ? remainingPlan(plan, data.allocations) : null;
+    const used = new Set<string>();
     for (const line of draftLines) {
-      const lot = kitchenLots.find((item) => item.id === line.lotId);
-      const proposed = Number(line.quantity);
-      if (!lot || !Number.isFinite(proposed) || proposed <= 0) {
-        setCreateError(
-          "Mỗi dòng cần chọn mẻ đạt/còn hạn và lượng đề xuất lớn hơn 0.",
-        );
-        return;
+      const lot = kitchenLots.find((l) => l.id === line.lotId);
+      if (
+        !lot ||
+        used.has(line.lotId) ||
+        !positive(line.quantity) ||
+        Number(line.quantity) > availableLotQuantity(lot)
+      )
+        return setCreateError("Kiểm tra lô trùng, số lượng và tồn khả dụng.");
+      used.add(line.lotId);
+      if (remaining) {
+        const left = (remaining.get(lot.inventoryItemId) ?? 0) - milli(line.quantity);
+        if (left < 0) return setCreateError("Vượt số lượng còn được cấp của kế hoạch.");
+        remaining.set(lot.inventoryItemId, left);
       }
-      items.push({
-        id: line.id,
-        lotId: lot.id,
-        ingredientId: lot.ingredientId,
-        batchId: lot.batchId ?? "",
-        proposedQuantity: proposed,
-        sentQuantity: 0,
-        receivedQuantity: null,
-        unit: getIngredient(data, lot.ingredientId)?.baseUnit ?? "",
-      });
     }
-    const ticket: AllocationTicket = {
-      id: makeId("allocation"),
-      code: `CP-${form.date.replace(/-/g, "")}-${String(data.allocations.length + 1).padStart(2, "0")}`,
-      planId: form.planId || null,
-      sourceId: "kitchen",
-      storeId: form.storeId,
-      date: form.date,
-      shift: form.shift,
-      lines: items,
-      sender: form.sender.trim(),
-      receiver: form.receiver.trim(),
-      sentAt: null,
-      receivedAt: null,
-      status: "draft",
-      discrepancyReason: "",
-    };
-    setData((current) => ({
-      ...current,
-      allocations: [ticket, ...current.allocations],
-    }));
-    setCreateOpen(false);
-    setCreateError("");
+    void run(
+      () =>
+        saveFlow("transfers", {
+          code,
+          sourceId,
+          destinationId: form.storeId,
+          date: form.date,
+          shift: form.shift,
+          planId: form.planId || null,
+          lines: draftLines.map((l) => ({ lotId: l.lotId, proposedQuantity: l.quantity })),
+        }),
+      "Đã lưu phiếu nháp",
+      () => setCreateOpen(false),
+    );
   }
   function dispatch(ticket: AllocationTicket) {
-    if (ticket.status !== "pending-dispatch") return;
-
-    const requirements = new Map<string, number>();
-
-    for (const line of ticket.lines) {
-      requirements.set(
-        line.lotId,
-        (requirements.get(line.lotId) ?? 0) + line.proposedQuantity,
-      );
-    }
-
-    const insufficientPrecheck = [...requirements].some(([lotId, quantity]) => {
-      const lot = data.lots.find((item) => item.id === lotId);
-      return !lot || availableLotQuantity(lot) < quantity;
-    });
-    if (insufficientPrecheck) {
-      toast.error("Không đủ tồn khả dụng tại lô nguồn để xuất giao phiếu này.");
-      return;
-    }
-
-    setData((current) => {
-      const currentTicket = current.allocations.find(
-        (item) => item.id === ticket.id,
-      );
-
-      // Chặn xuất trùng phiếu.
-      if (!currentTicket || currentTicket.status !== "pending-dispatch") {
-        return current;
-      }
-
-      const insufficient = [...requirements].some(([lotId, quantity]) => {
-        const lot = current.lots.find((item) => item.id === lotId);
-
-        return !lot || availableLotQuantity(lot) < quantity;
-      });
-
-      if (insufficient) return current;
-
-      return {
-        ...current,
-
-        lots: current.lots.map((lot) => {
-          const quantity = requirements.get(lot.id);
-
-          return quantity === undefined
-            ? lot
-            : { ...lot, quantity: lot.quantity - quantity };
-        }),
-
-        allocations: current.allocations.map((item) =>
-          item.id === ticket.id
-            ? {
-              ...item,
-              lines: item.lines.map((line) => ({
-                ...line,
-                sentQuantity: line.proposedQuantity,
-              })),
-              sentAt: new Date().toISOString(),
-              status: "in-transit",
-            }
-            : item,
-        ),
-      };
-    });
+    void run(() => transition("transfers", ticket, "dispatch"), "Đã xuất giao");
   }
   function requestDispatch(ticket: AllocationTicket) {
-    setData((current) => ({
-      ...current,
-      allocations: current.allocations.map((item) =>
-        item.id === ticket.id && item.status === "draft"
-          ? { ...item, status: "pending-dispatch" }
-          : item,
-      ),
-    }));
+    void run(() => transition("transfers", ticket, "request-dispatch"), "Đã gửi chờ xuất");
   }
   function openReceive(ticket: AllocationTicket) {
-    setReceiveTicket(ticket);
-    setReceiveLines(
-      Object.fromEntries(
-        ticket.lines.map((line) => [line.id, String(line.sentQuantity)]),
-      ),
-    );
-    setReceiveReason("");
-    setReceiveError("");
+    void run(async () => {
+      const latest = await readFlow<Transfer>("transfers/" + ticket.id);
+      if (latest.status !== "IN_TRANSIT" || !inScope(latest.destinationId)) {
+        toast.error("Phiếu không còn chờ nhận tại kho này.");
+        query.reload();
+        return;
+      }
+      setReceiveTicket(transferView(latest, data.lots));
+      setReceiveLines(Object.fromEntries(latest.lines.map((l) => [l.id, l.sentQuantity])));
+      setReceiveReason("");
+      setReceiveError("");
+    });
   }
   function confirmReceive(event: FormEvent) {
     event.preventDefault();
@@ -322,7 +236,7 @@ export default function StockTransfersPage() {
     if (
       updatedLines.some(
         (line) =>
-          !Number.isFinite(line.receivedQuantity) ||
+          !validQty(receiveLines[line.id] ?? "") ||
           line.receivedQuantity! < 0 ||
           line.receivedQuantity! > line.sentQuantity,
       )
@@ -330,65 +244,40 @@ export default function StockTransfersPage() {
       setReceiveError("Lượng thực nhận phải từ 0 đến lượng thực cấp.");
       return;
     }
-    const mismatch = updatedLines.some(
-      (line) => line.receivedQuantity !== line.sentQuantity,
-    );
+    const mismatch = updatedLines.some((line) => line.receivedQuantity !== line.sentQuantity);
 
     if (mismatch && !receiveReason.trim()) {
-      setReceiveError(
-        "Phiếu có chênh lệch thực cấp và thực nhận. Vui lòng ghi rõ lý do.",
-      );
+      setReceiveError("Phiếu có chênh lệch thực cấp và thực nhận. Vui lòng ghi rõ lý do.");
       return;
     }
-    const counterLots = updatedLines
-      .filter((line) => line.receivedQuantity! > 0)
-      .map((line) => {
-        const sourceLot = data.lots.find((lot) => lot.id === line.lotId)!;
-        return {
-          ...sourceLot,
-          id: makeId("counter-lot"),
-          quantity: line.receivedQuantity!,
-          location: "counter" as const,
-          locationId: receiveTicket.storeId,
-          reservedQuantity: 0,
-          lockedQuantity: 0,
-        };
-      });
-    setData((current) => ({
-      ...current,
-      lots: [...counterLots, ...current.lots],
-      allocations: current.allocations.map((ticket) =>
-        ticket.id === receiveTicket.id
-          ? {
-            ...ticket,
-            lines: updatedLines,
-            receivedAt: new Date().toISOString(),
-            status: mismatch ? "discrepancy" : "received",
-            discrepancyReason: receiveReason.trim(),
-          }
-          : ticket,
-      ),
-    }));
-    setReceiveTicket(null);
-    setReceiveError("");
+    void run(
+      () =>
+        transition("transfers", receiveTicket, "receive", {
+          reason: receiveReason.trim(),
+          lines: receiveTicket.lines.map((l) => ({ id: l.id, receivedQuantity: receiveLines[l.id] })),
+        }),
+      "Đã ghi thực nhận",
+      () => setReceiveTicket(null),
+    );
   }
-
   return (
     <div>
+      <InventoryError message={query.error} retry={query.reload} />
+      {query.loading && <p role="status">Đang tải dữ liệu…</p>}{" "}
       <div className="page-header">
         <div>
           <ManagementBreadcrumb parent={{ label: "Kế hoạch phân phối", to: "/distribution/planning" }} />
           <h1 className="page-title">Cấp phát nguyên liệu theo ca</h1>
-          <p className="page-subtitle">
-            Thay cho nghiệp vụ chuyển kho liên chi nhánh: khu chế biến giao đến
-            quầy cửa hàng, nhận theo ca.
-          </p>
+          <p className="page-subtitle">Lập phiếu theo kho nguồn, kho nhận và ca.</p>
         </div>
         <div className="page-header-actions">
           <button
+            disabled={busy || !read || !data.sources.length || !data.stores.length}
             className="btn btn-primary"
             onClick={() => {
               setCreateError("");
+              setCode(documentCode("CP"));
+              changeSource(data.sources[0]?.id ?? "");
               setCreateOpen(true);
             }}
           >
@@ -400,15 +289,17 @@ export default function StockTransfersPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard
             label="Phiếu trong tháng"
-            value={String(data.allocations.length)}
-            subLabel="Khu chế biến → cửa hàng"
+            value={String(
+              data.allocations.filter((t) => t.date.slice(0, 7) === getTodayISO().slice(0, 7)).length,
+            )}
+            subLabel="Theo ngày cấp phát"
             tone="primary"
             icon={<KpiIcon kind="transfer" size={18} strokeWidth={2} />}
           />
           <StatCard
             label="Chờ xuất"
             value={String(pendingDispatch)}
-            subLabel="Chưa trừ tồn khu chế biến"
+            subLabel="Chưa trừ tồn kho nguồn"
             tone="warning"
             icon={<KpiIcon kind="clock-compact" size={18} strokeWidth={2} />}
           />
@@ -431,9 +322,8 @@ export default function StockTransfersPage() {
       <section className="card mb-6 border-l-4 border-[var(--info)]">
         <h2 className="text-sm font-bold mb-1">Quy trình cấp phát</h2>
         <p className="text-sm text-[var(--muted)]">
-          Nháp → Chờ xuất → Đang giao → Đã nhận / Có chênh lệch. Xuất giao trừ
-          tồn khu chế biến; chỉ khi cửa hàng xác nhận, lượng thực nhận mới cộng
-          vào tồn vận hành tại quầy.
+          Nháp → Chờ xuất → Đang giao → Đã nhận / Có chênh lệch. Xuất giao trừ tồn kho nguồn; chỉ khi cửa hàng
+          xác nhận, lượng thực nhận mới cộng vào tồn vận hành tại quầy.
         </p>
       </section>
       <PageFilter onClear={clearFilters} onApply={applyFilters}>
@@ -521,10 +411,7 @@ export default function StockTransfersPage() {
                   "Trạng thái",
                   "Thao tác",
                 ].map((label) => (
-                  <th
-                    key={label}
-                    className="px-3 py-3 font-semibold whitespace-nowrap"
-                  >
+                  <th key={label} className="px-3 py-3 font-semibold whitespace-nowrap">
                     {label}
                   </th>
                 ))}
@@ -539,10 +426,12 @@ export default function StockTransfersPage() {
                       {ticket.planId ? `KH liên kết` : "Cấp phát thủ công"}
                     </div>
                   </td>
-                  <td className="px-3 py-3">Khu chế biến</td>
+                  <td className="px-3 py-3">
+                    {data.sources.find((w) => w.id === ticket.sourceId)?.name ?? ticket.sourceId}
+                  </td>
                   <td className="px-3 py-3">
                     {getStore(data, ticket.storeId)?.code} ·{" "}
-                    {getStore(data, ticket.storeId)?.name}
+                    {getStore(data, ticket.storeId)?.name ?? ticket.storeId}
                   </td>
                   <td className="px-3 py-3">
                     {formatDate(ticket.date)}
@@ -551,8 +440,7 @@ export default function StockTransfersPage() {
                   <td className="px-3 py-3">
                     {ticket.lines.map((line) => (
                       <div key={line.id}>
-                        {line.batchId} ·{" "}
-                        {getIngredient(data, line.ingredientId)?.name}
+                        {line.batchId} · {getIngredient(data, line.ingredientId)?.name}
                       </div>
                     ))}
                   </td>
@@ -565,27 +453,20 @@ export default function StockTransfersPage() {
                   </td>
                   <td className="px-3 py-3">
                     {ticket.lines.map((line) => (
-                      <div key={line.id}>
-                        {line.sentQuantity
-                          ? `${line.sentQuantity} ${line.unit}`
-                          : "—"}
-                      </div>
+                      <div key={line.id}>{line.sentQuantity ? `${line.sentQuantity} ${line.unit}` : "—"}</div>
                     ))}
                   </td>
                   <td className="px-3 py-3">
                     {ticket.lines.map((line) => (
                       <div key={line.id}>
-                        {line.receivedQuantity == null
-                          ? "—"
-                          : `${line.receivedQuantity} ${line.unit}`}
+                        {line.receivedQuantity == null ? "—" : `${line.receivedQuantity} ${line.unit}`}
 
                         {ticket.status === "discrepancy" &&
                           line.receivedQuantity != null &&
                           line.receivedQuantity < line.sentQuantity && (
                             <div className="text-xs text-[var(--danger)]">
                               Chưa xác minh:{" "}
-                              {line.sentQuantity - line.receivedQuantity}{" "}
-                              {line.unit}
+                              {(milli(line.sentQuantity) - milli(line.receivedQuantity)) / 1000} {line.unit}
                             </div>
                           )}
                       </div>
@@ -596,37 +477,28 @@ export default function StockTransfersPage() {
                     <div>Nhận: {ticket.receiver}</div>
                   </td>
                   <td className="px-3 py-3">
-                    <Badge variant={STATUS_VARIANT[ticket.status]}>
-                      {STATUS_LABEL[ticket.status]}
-                    </Badge>
+                    <Badge variant={STATUS_VARIANT[ticket.status]}>{STATUS_LABEL[ticket.status]}</Badge>
                     {ticket.discrepancyReason && (
-                      <div className="text-xs text-[var(--danger)]">
-                        {ticket.discrepancyReason}
-                      </div>
+                      <div className="text-xs text-[var(--danger)]">{ticket.discrepancyReason}</div>
                     )}
                   </td>
                   <td className="px-3 py-3">
-                    {ticket.status === "draft" && (
+                    {ticket.status === "draft" && inScope(ticket.sourceId) && (
                       <button
+                        disabled={busy}
                         className="btn btn-secondary"
                         onClick={() => requestDispatch(ticket)}
                       >
                         Gửi chờ xuất
                       </button>
                     )}
-                    {ticket.status === "pending-dispatch" && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => dispatch(ticket)}
-                      >
+                    {ticket.status === "pending-dispatch" && inScope(ticket.sourceId) && (
+                      <button disabled={busy} className="btn btn-primary" onClick={() => dispatch(ticket)}>
                         Xuất giao
                       </button>
                     )}
-                    {ticket.status === "in-transit" && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => openReceive(ticket)}
-                      >
+                    {ticket.status === "in-transit" && inScope(ticket.storeId) && (
+                      <button disabled={busy} className="btn btn-primary" onClick={() => openReceive(ticket)}>
                         Xác nhận nhận
                       </button>
                     )}
@@ -637,7 +509,6 @@ export default function StockTransfersPage() {
           </table>
         </DataTable>
       </section>
-
       <Modal
         isOpen={createOpen}
         title="Tạo phiếu cấp phát theo ca"
@@ -645,6 +516,21 @@ export default function StockTransfersPage() {
         onClose={() => setCreateOpen(false)}
       >
         <form className="space-y-3" onSubmit={submitAllocation}>
+          <label className="form-label">
+            Kho nguồn
+            <select
+              className="form-input"
+              value={sourceId}
+              onChange={(e) => changeSource(e.target.value)}
+              required
+            >
+              {data.sources.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <div>
             <label className="form-label" htmlFor="allocation-plan">
               Kế hoạch liên quan
@@ -657,11 +543,10 @@ export default function StockTransfersPage() {
             >
               <option value="">Tạo thủ công</option>
               {data.plans
-                .filter((plan) => plan.status === "approved")
+                .filter((plan) => plan.status === "approved" && targets.some((t) => t.id === plan.storeId))
                 .map((plan) => (
                   <option key={plan.id} value={plan.id}>
-                    {plan.code} · {getStore(data, plan.storeId)?.name} ·{" "}
-                    {plan.shift}
+                    {plan.code} · {getStore(data, plan.storeId)?.name} · {plan.shift}
                   </option>
                 ))}
             </select>
@@ -672,6 +557,7 @@ export default function StockTransfersPage() {
             </label>
             <select
               id="allocation-store"
+              disabled={!!form.planId}
               className="form-input form-select"
               value={form.storeId}
               onChange={(event) =>
@@ -681,13 +567,12 @@ export default function StockTransfersPage() {
                 }))
               }
             >
-              {data.stores
-                .filter((store) => store.status === "active")
-                .map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.code} · {store.name}
-                  </option>
-                ))}
+              <option value="">Chọn kho nhận</option>
+              {targets.map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.code} · {store.name}
+                </option>
+              ))}
             </select>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -697,6 +582,7 @@ export default function StockTransfersPage() {
               </label>
               <input
                 id="allocation-date"
+                disabled={!!form.planId}
                 type="date"
                 className="form-input"
                 value={form.date}
@@ -715,6 +601,7 @@ export default function StockTransfersPage() {
               </label>
               <select
                 id="allocation-shift"
+                disabled={!!form.planId}
                 className="form-input form-select"
                 value={form.shift}
                 onChange={(event) =>
@@ -724,6 +611,7 @@ export default function StockTransfersPage() {
                   }))
                 }
               >
+                {!["Ca sáng", "Ca chiều", "Ca tối"].includes(form.shift) && <option>{form.shift}</option>}{" "}
                 <option>Ca sáng</option>
                 <option>Ca chiều</option>
                 <option>Ca tối</option>
@@ -735,34 +623,17 @@ export default function StockTransfersPage() {
               <label className="form-label" htmlFor="allocation-sender">
                 Người giao *
               </label>
-              <input
-                id="allocation-sender"
-                className="form-input"
-                value={form.sender}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    sender: event.target.value,
-                  }))
-                }
-                required
-              />
+              <input id="allocation-sender" className="form-input" value={form.sender} readOnly />
             </div>
             <div>
               <label className="form-label" htmlFor="allocation-receiver">
-                Người nhận *
+                Người nhận
               </label>
               <input
                 id="allocation-receiver"
                 className="form-input"
-                value={form.receiver}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    receiver: event.target.value,
-                  }))
-                }
-                required
+                value="Theo tài khoản xác nhận nhận hàng"
+                readOnly
               />
             </div>
           </div>
@@ -771,7 +642,7 @@ export default function StockTransfersPage() {
               <div>
                 <h3 className="font-semibold">Nguyên liệu / mẻ đạt</h3>
                 <p className="text-xs text-[var(--muted)]">
-                  Chỉ chọn tồn còn hạn tại khu chế biến.
+                  Chỉ chọn lô đạt, còn hạn và chưa giữ chỗ tại kho nguồn.
                 </p>
               </div>
               <button
@@ -782,7 +653,7 @@ export default function StockTransfersPage() {
                     ...current,
                     {
                       id: makeId("allocation-line"),
-                      lotId: kitchenLots[0]?.id ?? "",
+                      lotId: "",
                       quantity: "",
                     },
                   ])
@@ -795,25 +666,18 @@ export default function StockTransfersPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr>
-                    {["Lô / mẻ", "Khả dụng", "Lượng đề xuất", ""].map(
-                      (label) => (
-                        <th key={label} className="px-2 py-2 text-left">
-                          {label}
-                        </th>
-                      ),
-                    )}
+                    {["Lô / mẻ", "Khả dụng", "Lượng đề xuất", ""].map((label) => (
+                      <th key={label} className="px-2 py-2 text-left">
+                        {label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
                   {draftLines.map((line) => {
-                    const lot = kitchenLots.find(
-                      (item) => item.id === line.lotId,
-                    );
+                    const lot = kitchenLots.find((item) => item.id === line.lotId);
                     return (
-                      <tr
-                        key={line.id}
-                        className="border-t border-[var(--border)]"
-                      >
+                      <tr key={line.id} className="border-t border-[var(--border)]">
                         <td className="px-2 py-2">
                           <select
                             aria-label="Lô mẻ"
@@ -822,17 +686,15 @@ export default function StockTransfersPage() {
                             onChange={(event) =>
                               setDraftLines((current) =>
                                 current.map((item) =>
-                                  item.id === line.id
-                                    ? { ...item, lotId: event.target.value }
-                                    : item,
+                                  item.id === line.id ? { ...item, lotId: event.target.value } : item,
                                 ),
                               )
                             }
                           >
+                            <option value="">Chọn lô</option>{" "}
                             {kitchenLots.map((option) => (
                               <option key={option.id} value={option.id}>
-                                {option.lotCode} ·{" "}
-                                {getIngredient(data, option.ingredientId)?.name}
+                                {option.lotCode} · {getIngredient(data, option.ingredientId)?.name}
                               </option>
                             ))}
                           </select>
@@ -854,9 +716,7 @@ export default function StockTransfersPage() {
                             onChange={(event) =>
                               setDraftLines((current) =>
                                 current.map((item) =>
-                                  item.id === line.id
-                                    ? { ...item, quantity: event.target.value }
-                                    : item,
+                                  item.id === line.id ? { ...item, quantity: event.target.value } : item,
                                 ),
                               )
                             }
@@ -869,9 +729,7 @@ export default function StockTransfersPage() {
                             className="btn btn-secondary"
                             disabled={draftLines.length <= 1}
                             onClick={() =>
-                              setDraftLines((current) =>
-                                current.filter((item) => item.id !== line.id),
-                              )
+                              setDraftLines((current) => current.filter((item) => item.id !== line.id))
                             }
                           >
                             Bớt
@@ -890,20 +748,15 @@ export default function StockTransfersPage() {
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setCreateOpen(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)}>
               Hủy
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" disabled={busy} className="btn btn-primary">
               Lưu phiếu nháp
             </button>
           </div>
         </form>
       </Modal>
-
       <Modal
         isOpen={!!receiveTicket}
         title={`Xác nhận nhận · ${receiveTicket?.code ?? ""}`}
@@ -913,14 +766,13 @@ export default function StockTransfersPage() {
         {receiveTicket && (
           <form className="space-y-3" onSubmit={confirmReceive}>
             <p className="text-sm text-[var(--muted)]">
-              Chỉ số lượng thực nhận dưới đây mới được cộng vào tồn vận hành tại
-              quầy.
+              Chỉ số lượng thực nhận dưới đây mới được cộng vào tồn vận hành tại quầy.
             </p>
             {receiveTicket.lines.map((line) => (
               <div key={line.id}>
                 <label className="form-label" htmlFor={`received-${line.id}`}>
-                  {getIngredient(data, line.ingredientId)?.name} · đã cấp{" "}
-                  {line.sentQuantity} {line.unit}
+                  {getIngredient(data, line.ingredientId)?.name ?? "Lô"} · {line.batchId} · đã cấp {line.sentQuantity}{" "}
+                  {line.unit}
                 </label>
                 <input
                   id={`received-${line.id}`}
@@ -958,14 +810,10 @@ export default function StockTransfersPage() {
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setReceiveTicket(null)}
-              >
+              <button type="button" className="btn btn-secondary" onClick={() => setReceiveTicket(null)}>
                 Hủy
               </button>
-              <button type="submit" className="btn btn-primary">
+              <button type="submit" disabled={busy} className="btn btn-primary">
                 Chốt thực nhận
               </button>
             </div>

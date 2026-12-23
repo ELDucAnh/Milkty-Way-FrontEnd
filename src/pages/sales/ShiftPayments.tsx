@@ -4,7 +4,7 @@ import { formatCurrency, formatDateTime } from "../../utils/format";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate, inBranchScope } from "../shared/operations-api";
 import { orderPaymentMethods } from "./order-api";
-import { listShifts, paymentError, reconcileShift, type Reconciliation } from "./payment-api";
+import { canReconcileTerminal, listShifts, paymentError, reconcileShift, type Reconciliation } from "./payment-api";
 
 export function useReconciliation(shiftId?: string) {
   const load = useCallback(() => shiftId && canOperate("payments.read")
@@ -52,7 +52,7 @@ export function PaymentInbox({ branch, branches }: { branch: string; branches: {
   const load = useCallback(async () => {
     const scoped = branches.filter(b => inBranchScope(b.id) && (branch === "ALL" || b.code === branch));
     const groups = await Promise.all(scoped.map(async b =>
-      (await listShifts(b.id)).map(row => ({ ...row, branchCode: b.code }))));
+      (await listShifts(b.id)).filter(row => canReconcileTerminal(row.terminalId)).map(row => ({ ...row, branchCode: b.code }))));
     return groups.flat().sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   }, [branch, branches]);
   const shifts = useInventoryQuery(load, paymentError);

@@ -56,6 +56,7 @@ export type OrderSummary = OrderHeader & {
 };
 
 export type OrderDetail = OrderHeader & {
+confirmDueAt?:string|null;
     paymentDueAt: string | null;
     terminalId: string | null;
     paymentMethod: OrderPaymentMethod;
@@ -65,6 +66,7 @@ export type OrderDetail = OrderHeader & {
     createdById: string | null;
     items: Array<{
         id: string;
+    productId: string;
         productName: string;
         sizeCode: string;
         quantity: number;

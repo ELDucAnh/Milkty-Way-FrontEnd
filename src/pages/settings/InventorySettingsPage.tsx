@@ -1,6 +1,10 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { InventoryError } from "../inventory/inventory-ui";
+import { useStockSettings } from "./useStockSettings";
 
 export default function InventorySettingsPage() {
+  const settings = useStockSettings();
+  const value = settings.value;
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -9,12 +13,15 @@ export default function InventorySettingsPage() {
           <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Cấu Hình Quản Lý Kho &amp; Quy Tắc Xuất FEFO</h1>
           <p className="page-subtitle">
-            Bản xem thử. Các thay đổi chưa thể lưu và không áp dụng cho hệ thống.
+            Quy tắc xuất kho, cận hạn và kiểm kê áp dụng theo cấu hình. Lịch kiểm kê và hao hụt chỉ lưu tham chiếu, hệ thống không tự hủy hàng.
           </p>
         </div>
       </div>
 
-      <form onSubmit={event => event.preventDefault()} className="max-w-4xl space-y-6">
+      <InventoryError message={settings.error} retry={settings.reload} />
+      {settings.loading && <p role="status">Đang tải cấu hình…</p>}
+      {value && <form onSubmit={settings.submit} className="max-w-4xl">
+        <fieldset disabled={settings.saving || settings.readOnly} className="space-y-6">
         {/* Quy tắc FEFO & Xuất kho */}
         <div className="card">
           <div className="card-header mb-4 pb-3 border-b border-[var(--border)]">
@@ -26,9 +33,9 @@ export default function InventorySettingsPage() {
               <label className="form-label" htmlFor="fefo-enforcement">
                 Cơ Chế Bắt Buộc Xuất Lô Theo Hạn Dùng (FEFO)
               </label>
-              <select id="fefo-enforcement" className="form-input form-select" defaultValue="force">
-                <option value="force">Bắt buộc 100% (Hệ thống tự động chọn Lô có EXP gần nhất)</option>
-                <option value="warn">Cảnh báo nhắc nhở (Cho phép thủ kho chọn lô khác nếu có lý do)</option>
+              <select id="fefo-enforcement" className="form-input form-select" name="fefo" required defaultValue={value.fefo}>
+                <option value="FORCE">Bắt buộc 100% (Hệ thống tự động chọn Lô có EXP gần nhất)</option>
+                <option value="WARN">Cảnh báo nhắc nhở (Cho phép thủ kho chọn lô khác nếu có lý do)</option>
               </select>
               <div className="text-[11px] text-[var(--muted)] mt-1">
                 Đảm bảo nguyên vật liệu sắp hết hạn được sử dụng trước, chống ứ đọng hủy hàng.
@@ -42,7 +49,7 @@ export default function InventorySettingsPage() {
                 id="exp-warning-days"
                 type="number"
                 className="form-input"
-                defaultValue={7}
+                name="expiryWarningDays" required defaultValue={value.expiryWarningDays}
                 min={1}
                 max={30}
               />
@@ -52,11 +59,11 @@ export default function InventorySettingsPage() {
             </div>
             <div className="col-span-full">
               <label className="form-label">
-                Quy Định Hủy Trân Châu Đã Nấu Chín Quá Thời Gian
+                Thời hạn kiểm tra trân châu sau khi nấu
               </label>
-              <select className="form-input form-select" defaultValue="4h">
-                <option value="4h">Hủy bắt buộc sau 4 giờ (Đảm bảo độ dẻo dai và ATVSTP)</option>
-                <option value="6h">Cho phép lưu tối đa 6 giờ trong nồi ủ ấm 60°C</option>
+              <select className="form-input form-select" name="cookedPearlMaxHours" required defaultValue={value.cookedPearlMaxHours}>
+                <option value="4">4 giờ</option>
+                <option value="6">6 giờ</option>
               </select>
             </div>
           </div>
@@ -74,7 +81,7 @@ export default function InventorySettingsPage() {
               <input
                 type="number"
                 className="form-input"
-                defaultValue={2.5}
+                name="maxWastePercent" required defaultValue={value.maxWastePercent}
                 step={0.1}
                 min={0}
                 max={10}
@@ -85,9 +92,9 @@ export default function InventorySettingsPage() {
             </div>
             <div>
               <label className="form-label">Chế Độ Kiểm Kê Kho Chi Nhánh</label>
-              <select className="form-input form-select" defaultValue="blind">
-                <option value="blind">Kiểm kê mù (Blind Count — Ẩn số tồn hệ thống khi nhân viên đếm)</option>
-                <option value="open">Kiểm kê mở (Hiển thị số tồn hệ thống đối chiếu trực tiếp)</option>
+              <select className="form-input form-select" name="countMode" required defaultValue={value.countMode}>
+                <option value="BLIND">Kiểm kê mù (Blind Count — Ẩn số tồn hệ thống khi nhân viên đếm)</option>
+                <option value="OPEN">Kiểm kê mở (Hiển thị số tồn hệ thống đối chiếu trực tiếp)</option>
               </select>
               <div className="text-[11px] text-[var(--muted)] mt-1">
                 Kiểm kê mù giúp ngăn chặn việc nhân viên điền số khống mà không đếm thực tế.
@@ -95,17 +102,17 @@ export default function InventorySettingsPage() {
             </div>
             <div>
               <label className="form-label">Tần Suất Kiểm Kê Bắt Buộc</label>
-              <select className="form-input form-select" defaultValue="weekly">
-                <option value="weekly">Hàng tuần (Chủ nhật cuối ca tối)</option>
-                <option value="daily">Hàng ngày sau khi đóng ca bán</option>
-                <option value="biweekly">2 tuần 1 lần</option>
+              <select className="form-input form-select" name="countFrequency" required defaultValue={value.countFrequency}>
+                <option value="WEEKLY">Hàng tuần (Chủ nhật cuối ca tối)</option>
+                <option value="DAILY">Hàng ngày sau khi đóng ca bán</option>
+                <option value="MONTHLY">Hàng tháng</option>
               </select>
             </div>
             <div>
               <label className="form-label">Thẩm Quyền Phê Duyệt Biên Bản Hủy Hàng</label>
-              <select className="form-input form-select" defaultValue="manager">
-                <option value="manager">Quản lý chi nhánh (Đơn dưới 2 triệu) / Giám đốc (&gt; 2 triệu)</option>
-                <option value="director">Chỉ Giám Đốc điều hành</option>
+              <select className="form-input form-select" name="countApproval" required defaultValue={value.countApproval}>
+                <option value="MANAGER">Quản lý chi nhánh hoặc quản trị viên</option>
+                <option value="ADMIN">Chỉ quản trị viên</option>
               </select>
             </div>
           </div>
@@ -118,11 +125,12 @@ export default function InventorySettingsPage() {
           >
             Hủy Bỏ
           </button>
-          <button type="submit" disabled title="Chưa hỗ trợ lưu cấu hình" className="btn btn-primary">
+          <button type="submit" disabled={settings.readOnly || settings.saving} className="btn btn-primary">
             Lưu Cấu Hình Kho
           </button>
         </div>
-      </form>
+        </fieldset>
+      </form>}
     </div>
   );
 }

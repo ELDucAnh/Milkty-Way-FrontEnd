@@ -1,6 +1,8 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-
+import { useSettings } from "./chain-settings";
 export default function NotificationsSettingsPage() {
+  const { form, setDraft, busy, handleSubmit, reset, fallback } = useSettings("notifications");
+  if (!form) return fallback;
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -8,13 +10,11 @@ export default function NotificationsSettingsPage() {
         <div>
           <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Cấu Hình Cảnh Báo Tự Động &amp; Kịch Bản Sự Cố</h1>
-          <p className="page-subtitle">
-            Bản xem thử. Các thay đổi chưa thể lưu và không áp dụng cho hệ thống.
-          </p>
+          <p className="page-subtitle">Cấu hình áp dụng cho toàn chuỗi.</p>
         </div>
       </div>
 
-      <form onSubmit={event => event.preventDefault()} className="max-w-4xl space-y-6">
+      <form onSubmit={handleSubmit} className="max-w-4xl space-y-6">
         {/* Cảnh báo FEFO & Kho Hàng */}
         <div className="card">
           <div className="card-header mb-4 pb-3 border-b border-[var(--border)]">
@@ -24,16 +24,15 @@ export default function NotificationsSettingsPage() {
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-4 p-3 rounded-lg border border-[var(--border)]">
               <div>
-                <div className="font-bold text-[var(--text)] text-sm">
-                  Cảnh Báo Lô Hàng Cận Date (Trước 7 ngày và 48 giờ)
-                </div>
+                <div className="font-bold text-[var(--text)] text-sm">Cảnh Báo Lô Hàng Cận Date</div>
                 <div className="text-xs text-[var(--muted)] mt-0.5">
-                  Tự động đẩy thông báo chuông và popup nhắc nhở thủ kho / barista ưu tiên xuất lô FEFO.
+                  Thông báo lô sắp hết hạn và đã hết hạn trong hộp thư.
                 </div>
               </div>
               <input
                 type="checkbox"
-                defaultChecked
+                checked={form.expiringLots}
+                onChange={(e) => setDraft({ ...form, expiringLots: e.target.checked })}
                 className="w-5 h-5 accent-[#22B573] cursor-pointer mt-1"
               />
             </div>
@@ -44,28 +43,28 @@ export default function NotificationsSettingsPage() {
                   Cảnh Báo Nguyên Liệu Dưới Tồn An Toàn (Safety Stock Alert)
                 </div>
                 <div className="text-xs text-[var(--muted)] mt-0.5">
-                  Phát tín hiệu khi sữa tươi &lt; 15 hộp, trà lá &lt; 5kg, ly nắp &lt; 500 cái để kịp tạo phiếu điều chuyển cấp cứu.
+                  Cảnh báo khi tồn khả dụng xuống dưới ngưỡng cấu hình.
                 </div>
               </div>
               <input
                 type="checkbox"
-                defaultChecked
+                checked={form.lowStock}
+                onChange={(e) => setDraft({ ...form, lowStock: e.target.checked })}
                 className="w-5 h-5 accent-[#22B573] cursor-pointer mt-1"
               />
             </div>
 
             <div className="flex items-start justify-between gap-4 p-3 rounded-lg border border-[var(--border)]">
               <div>
-                <div className="font-bold text-[var(--text)] text-sm">
-                  Nhắc Nhở Hủy Trân Châu Đã Nấu Quá 4 Giờ
-                </div>
+                <div className="font-bold text-[var(--text)] text-sm">Nhắc Kiểm Tra Mẻ Đã Nấu</div>
                 <div className="text-xs text-[var(--muted)] mt-0.5">
-                  Chuông báo trên màn hình Barista khi nồi trân châu đạt mốc 3h45 để chuẩn bị nấu nồi mới hoặc hủy hạt thừa.
+                  Nhắc trước 15 phút và khi mẻ đạt giới hạn bảo quản.
                 </div>
               </div>
               <input
                 type="checkbox"
-                defaultChecked
+                checked={form.cookedBatch}
+                onChange={(e) => setDraft({ ...form, cookedBatch: e.target.checked })}
                 className="w-5 h-5 accent-[#22B573] cursor-pointer mt-1"
               />
             </div>
@@ -81,16 +80,15 @@ export default function NotificationsSettingsPage() {
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-4 p-3 rounded-lg border border-red-200 bg-red-50/20">
               <div>
-                <div className="font-bold text-red-700 text-sm">
-                  Cảnh Báo Chi Nhánh Dưới Điểm Hòa Vốn
-                </div>
+                <div className="font-bold text-red-700 text-sm">Cảnh Báo Chi Nhánh Dưới Điểm Hòa Vốn</div>
                 <div className="text-xs text-red-600 mt-0.5">
-                  Gửi email khẩn cấp đến Chủ Doanh Nghiệp khi doanh thu chi nhánh thấp hơn điểm hòa vốn liên tục 4 tuần hoặc 3 tháng.
+                  Thông báo cho quản trị viên khi chi nhánh lỗ liên tiếp theo kỳ cấu hình.
                 </div>
               </div>
               <input
                 type="checkbox"
-                defaultChecked
+                checked={form.belowBreakEven}
+                onChange={(e) => setDraft({ ...form, belowBreakEven: e.target.checked })}
                 className="w-5 h-5 accent-red-600 cursor-pointer mt-1"
               />
             </div>
@@ -101,12 +99,13 @@ export default function NotificationsSettingsPage() {
                   Cảnh Báo Đơn Online Quá 3 Phút Chưa Xác Nhận
                 </div>
                 <div className="text-xs text-[var(--muted)] mt-0.5">
-                  Phát âm thanh chuông lớn cảnh báo thu ngân trước khi đơn bị hệ thống tự động hủy hoặc chuyển chi nhánh khác (ở mốc 5 phút).
+                  Nhắc thu ngân xử lý đơn trực tuyến đang chờ xác nhận.
                 </div>
               </div>
               <input
                 type="checkbox"
-                defaultChecked
+                checked={form.pendingOnlineOrders}
+                onChange={(e) => setDraft({ ...form, pendingOnlineOrders: e.target.checked })}
                 className="w-5 h-5 accent-[#22B573] cursor-pointer mt-1"
               />
             </div>
@@ -114,13 +113,10 @@ export default function NotificationsSettingsPage() {
         </div>
 
         <div className="flex justify-end gap-3">
-          <button
-            type="reset"
-            className="btn btn-secondary"
-          >
+          <button type="button" onClick={reset} disabled={busy} className="btn btn-secondary">
             Hủy Bỏ
           </button>
-          <button type="submit" disabled title="Chưa hỗ trợ lưu cấu hình" className="btn btn-primary">
+          <button type="submit" disabled={busy} className="btn btn-primary">
             Lưu Cấu Hình Cảnh Báo
           </button>
         </div>
@@ -128,4 +124,3 @@ export default function NotificationsSettingsPage() {
     </div>
   );
 }
-

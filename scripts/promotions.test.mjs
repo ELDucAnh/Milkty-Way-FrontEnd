@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { sampleShift } from './sales-fixture.mjs';
 import { build } from "esbuild";
 
 const bundle = await build({
@@ -8,11 +9,12 @@ const bundle = await build({
       export * as sales from "./src/pages/shared/sales-orders-store";
       export * as promotions from "./src/pages/shared/promotions-store";
       export * as returns from "./src/pages/shared/sales-returns-store";
+      export { STORAGE_SHIFTS } from "./src/pages/shared/cash-shifts-store";
     `, resolveDir: process.cwd(),
   },
   bundle: true, write: false, platform: "node", format: "esm",
 });
-const { auth, sales, promotions: p, returns: r } = await import(
+const { auth, STORAGE_SHIFTS, sales, promotions: p, returns: r } = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64")
 );
 class Storage {
@@ -49,6 +51,7 @@ const quoteInput = {
 };
 function seed(overrides = {}) {
   localStorage.data.clear();
+  localStorage.setItem(STORAGE_SHIFTS, JSON.stringify([sampleShift]));
   localStorage.setItem(p.STORAGE_PROMOTIONS, JSON.stringify([{ ...campaign, ...overrides }]));
   cashier();
 }

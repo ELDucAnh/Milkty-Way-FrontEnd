@@ -9,7 +9,7 @@ import { listScopedBranches, listManagedBranches } from "../inventory/inventory-
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate, inBranchScope, listShiftTerminals, readOperation, type Terminal } from "../shared/operations-api";
-import { listShifts, type ShiftRecord } from "./payment-api";
+import { canReconcileTerminal, listShifts, type ShiftRecord } from "./payment-api";
 import { useReconciliation } from "./ShiftPayments";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -29,7 +29,6 @@ import {
 
 export {
     loadCashShifts,
-    initialShifts,
     STORAGE_SHIFTS,
 } from "../shared/cash-shifts-store";
 export type { CashShift } from "../shared/cash-shifts-store";
@@ -41,8 +40,8 @@ async function loadShiftSnapshot() {
       listShiftTerminals(id),
       listShifts(id),
     ]);
-    const primary = branchTerminal(id, terminals) ?? terminals[0];
-    return { code, terminals: primary ? [primary] : [], shifts };
+    const primary = branchTerminal(id, terminals, getBackendStaff()?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
+    return { code, terminals: primary ? [primary] : [], shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)) };
   }));
   return {
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),

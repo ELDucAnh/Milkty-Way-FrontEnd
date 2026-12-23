@@ -3,8 +3,7 @@ import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import TemplateChart, { type ChartSeriesItem } from "../../components/sales/TemplateChart";
-import { useToast } from "../../components/common/useToast";
-import DashboardRange, { reportRange, useVietnamToday, vietnamDate, type DashboardPeriod } from "./DashboardRange";
+import DashboardRange, { reportRange, useVietnamToday, type DashboardPeriod } from "./DashboardRange";
 import {
   averageOrder, comparison, netRevenue, orderCountAt, peakWindow, percentLabel, useDashboardReports,
 } from "./useDashboardReports";
@@ -22,14 +21,11 @@ import {
   UndoBanner,
   usePageUiState,
 } from "../../components/shared/ui-kit";
-import { scopedBranch, sessionUser } from "../../utils/auth";
-import {
-  getBranchMinimum,
-  getIngredient,
-} from "../shared/business-demo";
-import { formatCurrency, formatDate, makeId } from "../shared/formatters";
-import { buildStockSummary, type StockItemRow } from "../shared/stock-summary";
-import { useDemoState } from "../shared/useDemoState";
+import { scopedBranch } from "../../utils/auth";
+import { formatCurrency, formatDate } from "../shared/formatters";
+import type { StockItemRow } from "../shared/stock-summary";
+import { useStockAlerts } from "../inventory/useStockAlerts";
+import { InventoryError } from "../inventory/inventory-ui";
 
 type ChartTab = "revenue" | "customers" | "cups";
 
@@ -48,9 +44,8 @@ const MUTE_REASONS = [
 ];
 
 export default function DashboardPage() {
-  const toast = useToast();
   const branchScope = scopedBranch();
-  const [demoState, setDemoState] = useDemoState();
+
 
   const [ui, setUi] = usePageUiState<{
     branch: string;
@@ -58,19 +53,19 @@ export default function DashboardPage() {
     chartTab: ChartTab;
     rangePreset: DashboardPeriod;
     reportDate: string;
-    visibleTrafficBranches: string[];
+    visibleTrafficBranches: string[] | null;
   }>("mw_ui_dashboard_v1", {
     branch: branchScope ?? "ALL",
     timeUnit: "month",
     reportDate: "",
     chartTab: "revenue",
     rangePreset: "month",
-    visibleTrafficBranches: ["CN01", "CN05", "CN02"],
+    visibleTrafficBranches: null,
   });
 
   const today = useVietnamToday();
   const activeBranch = branchScope ?? ui.branch;
-  const warehouseKey = activeBranch === "ALL" ? "Kho Tổng" : activeBranch;
+  const warehouseKey = activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch;
 
   // Drawers & Popovers
   const [kpiDrawerKey, setKpiDrawerKey] = useState<string | null>(null);
@@ -83,28 +78,21 @@ export default function DashboardPage() {
   const [muteReason, setMuteReason] = useState(MUTE_REASONS[0]);
   const [undoMuteRuleId, setUndoMuteRuleId] = useState<{ id: string; name: string } | null>(null);
 
-  const stockSummary = useMemo(
-    () => buildStockSummary(demoState, warehouseKey, today),
-    [demoState, warehouseKey, today],
-  );
+  const date = ui.reportDate || today;
+  const { from, to } = reportRange(ui.rangePreset, date, today);
+  const reports = useDashboardReports(activeBranch, from, to, ui.timeUnit);
+  const stockSummary = useStockAlerts(activeBranch, { id: reports.branches?.find(b=>b.code===activeBranch)?.id });
 
   const lowStockItems = useMemo(
     () =>
       stockSummary.stockItems
-        .filter((item) => item.statusTone !== "success")
+        .filter((item) => !item.ignored && item.statusTone !== "success")
         .sort((a, b) => a.stockActual - b.stockActual),
     [stockSummary.stockItems],
   );
 
-  const mutedRules = useMemo(() => {
-    const allMuted = demoState.ignoredThresholds ?? [];
-    if (activeBranch === "ALL") return allMuted;
-    return allMuted.filter((r) => r.scope === "ALL" || r.scope === activeBranch);
-  }, [demoState.ignoredThresholds, activeBranch]);
+  const mutedRules = stockSummary.mutedRules;
 
-  const date = ui.reportDate || today;
-  const { from, to } = reportRange(ui.rangePreset, date, today);
-  const reports = useDashboardReports(activeBranch, from, to, ui.timeUnit);
   const { dashboard, current, prior, previous, buckets, hours, products } = reports;
   const totalRevenue = current && netRevenue(current);
   const aov = current && averageOrder(current);
@@ -135,8 +123,10 @@ export default function DashboardPage() {
     id: branch.id, branchId: branch.code, color: TRAFFIC_COLORS[index % TRAFFIC_COLORS.length],
   })), [reports.branches]);
 
+  const visibleBranches = useMemo(() => ui.visibleTrafficBranches ??
+    trafficOptions.slice(0, 3).map(branch => branch.branchId), [trafficOptions, ui.visibleTrafficBranches]);
   const customerSeries = useMemo<ChartSeriesItem[]>(() => {
-    const selected = trafficOptions.filter(b => ui.visibleTrafficBranches.includes(b.branchId));
+    const selected = trafficOptions.filter(b => visibleBranches.includes(b.branchId));
     if (!selected.length || activeBranch !== "ALL") {
       return [{ label: scopeLabel, color: TRAFFIC_COLORS[0], data: buckets?.map(b => b.orderCount) ?? [] }];
     }
@@ -144,44 +134,22 @@ export default function DashboardPage() {
       label: b.branchId, color: b.color,
       data: buckets?.map(row => orderCountAt(row, b.id)) ?? [],
     }));
-  }, [trafficOptions, buckets, activeBranch, scopeLabel, ui.visibleTrafficBranches]);
+  }, [trafficOptions, buckets, activeBranch, scopeLabel, visibleBranches]);
 
   const mostOrders = Math.max(0, ...branchComparisonRows.map(b => b.cust));
   const leaders = branchComparisonRows.filter(b => b.cust === mostOrders).map(b => b.branchId);
   const counterRevenue = dashboard?.byChannel.find(c => c.channel === "COUNTER")?.netSalesVnd ?? 0;
   const otherRevenue = dashboard?.byChannel.filter(c => c.channel !== "COUNTER").reduce((sum, c) => sum + c.netSalesVnd, 0) ?? 0;
-  function confirmMuteIngredient() {
+  async function confirmMuteIngredient() {
     if (!muteTarget) return;
-    const id = makeId("mute");
-    const scope = muteScope === "ALL" ? "ALL" : muteTarget.warehouse;
-    const rule = {
-      id,
-      ingredientId: muteTarget.ingredientId,
-      scope,
-      reason: muteReason,
-      ignoredBy: sessionUser().name,
-      ignoredAt: vietnamDate(),
-    };
-    setDemoState((prev) => ({
-      ...prev,
-      ignoredThresholds: [rule, ...(prev.ignoredThresholds ?? [])],
-    }));
-    setUndoMuteRuleId({ id, name: muteTarget.name });
-    toast.success(`Đã bỏ qua cảnh báo "${muteTarget.name}" (${scope === "ALL" ? "Toàn chuỗi" : scope}).`);
-    setMuteTarget(null);
+    const id = await stockSummary.mute(muteTarget,muteReason,muteScope === "ALL");
+    if (id) {
+      setUndoMuteRuleId({ id, name:muteTarget.name });
+      setMuteTarget(null);
+    }
   }
-
-  function restoreMutedRule(ruleId: string) {
-    setDemoState((prev) => ({
-      ...prev,
-      ignoredThresholds: (prev.ignoredThresholds ?? []).filter((r) => r.id !== ruleId),
-    }));
-    toast.info("Đã khôi phục theo dõi ngưỡng nguyên liệu.");
-  }
-
-  const compareIngredient = compareThresholdIngId
-    ? getIngredient(demoState, compareThresholdIngId)
-    : null;
+  const restoreMutedRule = stockSummary.restore;
+  const compareIngredient = compareThresholdIngId ? stockSummary.catalog.get(compareThresholdIngId) ?? null : null;
 
   return (
     <div>
@@ -190,7 +158,7 @@ export default function DashboardPage() {
           <ManagementBreadcrumb />
           <h1 className="page-title">Tổng quan vận hành</h1>
           <p className="page-subtitle">
-            Doanh thu và sản phẩm theo báo cáo hệ thống. Cảnh báo kho dùng dữ liệu mẫu và thay đổi trên máy.
+            Doanh thu và sản phẩm theo kỳ báo cáo. Cảnh báo kho theo tồn khả dụng hiện tại.
           </p>
         </div>
 
@@ -271,10 +239,12 @@ export default function DashboardPage() {
             valueTone: "success",
             onClick: () => setKpiDrawerKey("revenue"),
             info: {
-              summary: "Doanh thu sau khấu trừ khuyến mãi và hoàn tiền đơn hàng.",
+              summary: "Doanh thu sau ưu đãi và hoàn tiền. Giá vốn gồm chi phí thực tế và phần ước tính cho đơn thiếu dữ liệu.",
               details: [
                 { label: "Tại quầy", value: dashboard ? formatCurrency(counterRevenue) : placeholder },
                 { label: "Online / Mang đi", value: dashboard ? formatCurrency(otherRevenue) : placeholder },
+                { label: "Tổng giá vốn", value: current?.estimatedCogsVnd != null ? formatCurrency(current.estimatedCogsVnd) : placeholder },
+                { label: "Trong đó giá vốn thực tế", value: current?.actualCogsVnd != null ? formatCurrency(current.actualCogsVnd) : placeholder },
                 { label: "Tiền hoàn", value: current ? formatCurrency(current.refundedVnd) : placeholder },
               ],
             },
@@ -311,21 +281,25 @@ export default function DashboardPage() {
           },
           {
             key: "returns",
-            label: "Hủy / Hoàn đơn",
-            value: placeholder,
-            subLabel: "Chưa có số đơn theo kỳ",
+            label: "Đơn hủy",
+            value: current ? `${current.cancelledCount} đơn` : placeholder,
+            subLabel: current ? `Tiền hoàn ${formatCurrency(current.refundedVnd)}` : placeholder,
             icon: "transfer",
             tone: "warning",
             onClick: () => setKpiDrawerKey("returns"),
             info: {
-              summary: "Báo cáo có số tiền hoàn nhưng chưa có tổng số đơn hủy hoặc hoàn trong kỳ.",
+              summary: "Số đơn hủy được tính riêng. Tiền hoàn ghi theo ngày kinh doanh của đơn đã hoàn tất.",
+              details: [
+                { label: "Giá trị đơn hủy", value: current ? formatCurrency(current.cancelledValueVnd) : placeholder },
+                { label: "Tiền hoàn", value: current ? formatCurrency(current.refundedVnd) : placeholder },
+              ],
             },
           },
           {
             key: "lowstock",
             label: "NL dưới ngưỡng",
-            value: `${lowStockItems.length} mặt hàng`,
-            subLabel: `Cục bộ · ${warehouseKey}`,
+            value: stockSummary.ready ? `${lowStockItems.length} mục` : placeholder,
+            subLabel: warehouseKey,
             icon: "warning",
             tone: lowStockItems.length > 0 ? "danger" : "success",
             valueTone: lowStockItems.length > 0 ? "warning" : "success",
@@ -333,7 +307,7 @@ export default function DashboardPage() {
             info: {
               summary: `Đang theo dõi tại ${warehouseKey}. Đã lọc bỏ ${mutedRules.length} nguyên liệu ngưng sử dụng.`,
               details: [
-                { label: "Hết tồn (0 lô)", value: `${lowStockItems.filter((i) => i.stockActual === 0).length} mục` },
+                { label: "Hết khả dụng", value: `${lowStockItems.filter((i) => i.stockActual === 0).length} mục` },
                 { label: "Đã bỏ qua cảnh báo", value: `${mutedRules.length} mục` },
               ],
             },
@@ -388,7 +362,7 @@ export default function DashboardPage() {
                 So sánh chi nhánh:
               </span>
               {trafficOptions.map((p) => {
-                const on = ui.visibleTrafficBranches.includes(p.branchId);
+                const on = visibleBranches.includes(p.branchId);
                 return (
                   <button
                     key={p.branchId}
@@ -398,8 +372,8 @@ export default function DashboardPage() {
                       setUi((prev) => ({
                         ...prev,
                         visibleTrafficBranches: on
-                          ? prev.visibleTrafficBranches.filter((b) => b !== p.branchId)
-                          : [...prev.visibleTrafficBranches, p.branchId],
+                          ? visibleBranches.filter((b) => b !== p.branchId)
+                          : [...visibleBranches, p.branchId],
                       }))
                     }
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${on
@@ -474,7 +448,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <h2 className="text-sm font-semibold text-[var(--heading-color)] truncate">
-                  Nguyên liệu dưới ngưỡng · Cục bộ
+                  Nguyên liệu dưới ngưỡng
                 </h2>
                 <StatusPill
                   label={String(lowStockItems.length)}
@@ -484,12 +458,13 @@ export default function DashboardPage() {
               <span className="text-[11px] text-[var(--muted)]">{warehouseKey}</span>
             </div>
 
-            {lowStockItems.length === 0 ? (
-              <EmptyState title={`Toàn bộ nguyên liệu tại ${warehouseKey} đều đang trên ngưỡng an toàn.`} />
+              <InventoryError message={stockSummary.error} retry={stockSummary.reload} />
+              {!stockSummary.ready ? null : lowStockItems.length === 0 ? (
+                <EmptyState title="Không có cảnh báo dưới ngưỡng trong phạm vi này." />
             ) : (
               <div className="space-y-2 max-h-[210px] overflow-y-auto pr-0.5">
                 {lowStockItems.slice(0, 6).map((item) => {
-                  const ing = getIngredient(demoState, item.ingredientId);
+
                   return (
                     <div
                       key={item.id}
@@ -503,7 +478,7 @@ export default function DashboardPage() {
                           title={`${item.sku} — ${item.name} (${item.warehouse})`}
                           className="text-xs font-semibold text-[var(--heading-color)] truncate"
                         >
-                          {item.name}
+                        {item.name} · {item.warehouse}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {item.stockActual === 0 && (
@@ -511,27 +486,13 @@ export default function DashboardPage() {
                           )}
                           <InfoTip
                             title={`Cách tính ngưỡng — ${item.name}`}
-                            summary={
-                              ing?.thresholdRuleText ??
-                              "Ngưỡng cảnh báo đặt hàng lại (ROP) do hệ thống tính từ mức tiêu thụ trung bình ngày tại điểm kho và thời gian chờ cấp hàng."
-                            }
+                          summary="So sánh lượng khả dụng với ngưỡng tồn an toàn tại kho."
                             details={[
                               {
                                 label: "Điểm kho áp dụng",
                                 value: item.warehouse,
                               },
-                              {
-                                label: "Tiêu thụ TB/ngày",
-                                value: `${(ing?.avgDailyUsage ?? 500).toLocaleString("vi-VN")} ${item.unit}/ngày`,
-                              },
-                              {
-                                label: "Thời gian chờ nhập",
-                                value: `${ing?.leadTimeDays ?? 1} ngày`,
-                              },
-                              {
-                                label: "Tồn an toàn dự phòng",
-                                value: `${(ing?.safetyStock ?? 300).toLocaleString("vi-VN")} ${item.unit}`,
-                              },
+
                               {
                                 label: `Ngưỡng áp dụng (${item.warehouse})`,
                                 value: `${item.stockMin.toLocaleString("vi-VN")} ${item.unit}`,
@@ -542,7 +503,7 @@ export default function DashboardPage() {
                               onClick: () => setCompareThresholdIngId(item.ingredientId),
                             }}
                           />
-                          <button
+                          <button disabled={!stockSummary.canMute}
                             type="button"
                             title="Khóa / Bỏ qua cảnh báo nguyên liệu không còn xài nữa"
                             onClick={() => {
@@ -604,7 +565,7 @@ export default function DashboardPage() {
           <section className="card p-4 border border-[var(--border)]">
             <div className="flex items-center justify-between gap-2 mb-2">
               <h2 className="text-sm font-semibold text-[var(--heading-color)]">
-                Lô cận hạn FEFO · Cục bộ
+                  Lô cận hạn và hết hạn
               </h2>
               <StatusPill
                 label={`${stockSummary.expiringLots.length} lô`}
@@ -613,7 +574,7 @@ export default function DashboardPage() {
             </div>
             {stockSummary.expiringLots.length === 0 ? (
               <p className="text-xs text-[var(--muted)] py-2">
-                Không có lô cận hạn trong 7 ngày tới.
+                  {stockSummary.ready ? "Không có lô cận hạn hoặc hết hạn." : "—"}
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -762,7 +723,7 @@ export default function DashboardPage() {
       <DetailModal
         isOpen={muteTarget !== null}
         onClose={() => setMuteTarget(null)}
-        title="Bỏ qua cảnh báo nguyên liệu trên máy"
+        title="Bỏ qua cảnh báo nguyên liệu"
         subtitle={
           muteTarget
             ? `${muteTarget.sku} · ${muteTarget.name} (${muteTarget.warehouse})`
@@ -808,7 +769,7 @@ export default function DashboardPage() {
                     Chỉ ẩn tại <b>{muteTarget.warehouse}</b>
                   </span>
                 </label>
-                {!branchScope && (
+                {stockSummary.admin && (
                   <label className="flex items-center gap-2 rounded-lg border border-[var(--border)] p-2.5 cursor-pointer">
                     <input
                       type="radio"
@@ -850,13 +811,12 @@ export default function DashboardPage() {
         isOpen={compareIngredient !== null}
         onClose={() => setCompareThresholdIngId(null)}
         title={`Ngưỡng theo điểm kho — ${compareIngredient?.name ?? ""}`}
-        subtitle="Ngưỡng minh họa theo từng điểm kho trên máy này"
+        subtitle="Ngưỡng áp dụng theo kho"
       >
         {compareIngredient && (
           <div className="space-y-3 text-xs">
             <p className="text-[var(--muted)]">
-              {compareIngredient.thresholdRuleText ??
-                "Mỗi điểm kho có ngưỡng riêng dựa trên lượng ly bán ngày và thời gian cấp bù."}
+              Ngưỡng theo từng kho được phân quyền.
             </p>
             <div className="rounded-xl border border-[var(--border)] overflow-hidden">
               <table className="w-full text-left">
@@ -867,12 +827,12 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {["Kho Tổng", "Khu chế biến", ...demoState.stores.slice(0, 5).map((s) => s.id)].map(
+                {Object.keys(compareIngredient.branchMinimums).map(
                     (loc) => (
                       <tr key={loc} className="border-t border-[var(--border)]">
                         <td className="px-3 py-2 font-medium">{loc}</td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                          {getBranchMinimum(compareIngredient, loc).toLocaleString("vi-VN")}{" "}
+                      {compareIngredient.branchMinimums[loc].toLocaleString("vi-VN")}{" "}
                           {compareIngredient.baseUnit}
                         </td>
                       </tr>
@@ -890,14 +850,14 @@ export default function DashboardPage() {
         isOpen={mutedListDrawerOpen}
         onClose={() => setMutedListDrawerOpen(false)}
         title={`Nguyên liệu đã bỏ qua (${mutedRules.length})`}
-        subtitle="Danh sách cảnh báo đã ẩn trên máy này"
+        subtitle="Danh sách cảnh báo đã ẩn theo phạm vi kho"
       >
         {mutedRules.length === 0 ? (
           <EmptyState title="Chưa có nguyên liệu nào bị khóa cảnh báo." />
         ) : (
           <div className="space-y-2">
             {mutedRules.map((rule) => {
-              const ing = getIngredient(demoState, rule.ingredientId);
+                const ing = stockSummary.catalog.get(rule.ingredientId);
               return (
                 <div
                   key={rule.id}
@@ -915,7 +875,7 @@ export default function DashboardPage() {
                       {rule.ignoredBy} · {rule.ignoredAt}
                     </div>
                   </div>
-                  {(!branchScope || rule.scope === branchScope) && (
+                  {stockSummary.canMute && (stockSummary.admin || rule.warehouseId) && (
                     <ConfirmInline
                       triggerLabel="Khôi phục"
                       confirmText="Bật lại?"
@@ -935,7 +895,7 @@ export default function DashboardPage() {
         isOpen={allAlertsDrawerOpen}
         onClose={() => setAllAlertsDrawerOpen(false)}
         title={`Tất cả cảnh báo dưới ngưỡng (${lowStockItems.length})`}
-        subtitle={`Dữ liệu cục bộ · ${warehouseKey}`}
+        subtitle={warehouseKey}
       >
         {lowStockItems.length === 0 ? (
           <EmptyState title="Không còn cảnh báo tồn kho thấp." />
@@ -960,10 +920,11 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <button
-                  type="button"
+                    type="button" disabled={!stockSummary.canMute}
                   onClick={() => {
                     setAllAlertsDrawerOpen(false);
-                    setMuteTarget(item);
+                      setMuteScope("branch");
+                      setMuteTarget(item);
                   }}
                   className="btn btn-secondary btn-sm shrink-0"
                 >
@@ -1003,10 +964,10 @@ export default function DashboardPage() {
                 <b>Lượng khách theo chi nhánh</b>: Tổng hợp giao dịch theo từng chi nhánh và khung thời gian ({timeMeta.label}).
               </li>
               <li>
-                <b>Ngưỡng cảnh báo cục bộ (ROP)</b>: Căn cứ tiêu thụ bình quân ngày của từng điểm kho, thời gian giao hàng và lượng tồn dự phòng an toàn.
+                <b>Ngưỡng cảnh báo</b> áp dụng theo kho, dựa trên lượng khả dụng.
               </li>
               <li>
-                <b>Tồn khả dụng trên máy</b>: Lượng tồn còn hạn sử dụng trừ đi lượng đang giữ cho mẻ/đơn chưa xuất.
+                <b>Tồn khả dụng</b> chỉ gồm hàng đạt, chưa bị khóa và còn hạn sau khi trừ lượng giữ chỗ.
               </li>
             </ul>
           </div>

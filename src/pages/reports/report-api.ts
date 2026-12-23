@@ -56,6 +56,7 @@ export interface SalesReport {
   totals: {
     netSalesVnd: number; drinkCount: number; drinksPerDay: number; averageOrderVnd: number;
     drinksPerOrder: number; discountVnd: number; discountRatePercent: number;
+    refundedVnd: number; estimatedCogsVnd: number; actualCogsVnd: number;
   };
   changePercent: { netSalesVnd: number | null };
   rows: Array<{
@@ -83,7 +84,7 @@ export interface CustomerReport {
 export interface ProfitFigures {
   orderCount: number; grossSalesVnd: number; estimatedCogsVnd: number;
   expenses: { rentVnd: number; payrollVnd: number; utilitiesVnd: number; otherVnd: number };
-  promotionCostVnd: number; totalCostVnd: number; preTaxProfitVnd: number;
+  promotionCostVnd: number; refundedVnd: number; totalCostVnd: number; preTaxProfitVnd: number;
   estimatedTaxVnd: number; afterTaxProfitVnd: number; netMarginPercent: number | null;
   breakEvenSalesVnd: number | null; breakEvenPercent: number | null;
 }

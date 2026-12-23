@@ -6,7 +6,7 @@ export async function readOperation<T>(path: string) {
   return (await staffRequest<T>(path)).data;
 }
 
-export async function writeOperation<T = unknown>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown) {
+export async function writeOperation<T = unknown>(path: string, method: "PUT" | "POST" | "PATCH" | "DELETE", body?: unknown) {
   return (await staffRequest<T>(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })).data;
 }
 

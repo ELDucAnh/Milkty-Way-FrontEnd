@@ -1,3 +1,4 @@
+import { sampleOrder } from "./sales-fixture.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "vite";
 
@@ -88,7 +89,7 @@ try {
 
   function makeOrder(overrides = {}) {
     return {
-      ...structuredClone(store.INITIAL_ORDERS[1]),
+      ...structuredClone(sampleOrder),
       id: "DH-A2-TEST",
       branchId: "CN01",
       channel: "counter",

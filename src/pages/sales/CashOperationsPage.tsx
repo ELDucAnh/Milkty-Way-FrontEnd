@@ -1,4 +1,5 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import {getSales,openingAmount} from "../settings/chain-settings";
 import { useCallback, useState } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -109,6 +110,7 @@ function ShiftWriteDialog({ panel, branchId, terminal, onClose, onSaved }: {
   branchId: string; terminal: Terminal | null; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const { saving, error, run } = useInventorySave();
+const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==false;
   const title = panel.kind === "terminal" ? "Thêm quầy" : panel.kind === "open" ? "Mở ca" : "Đóng ca";
   return <Modal isOpen title={title} onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => void run(async () => {
@@ -117,7 +119,7 @@ function ShiftWriteDialog({ panel, branchId, terminal, onClose, onSaved }: {
         onSaved("Đã tạo quầy.");
       } else if (panel.kind === "open") {
         if (!terminal) return;
-        await writeOperation("/cash-shifts/open", "POST", { terminalId: terminal.id, openingCashVnd: Number(fieldText(form, "cash")) });
+await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openingAmount(fieldText(form,"cash"),required)});
         onSaved("Đã mở ca.");
       } else if ("shift" in panel && panel.kind === "close") {
         await writeOperation(`/cash-shifts/${panel.shift.id}/close`, "POST", { closingCashVnd: Number(fieldText(form, "cash")), note: fieldText(form, "note") || null });
@@ -133,7 +135,7 @@ function ShiftWriteDialog({ panel, branchId, terminal, onClose, onSaved }: {
           </label>}
           {panel.kind === "close" && <p>Quầy <strong>{panel.shift.terminalCode}</strong></p>}
           <label className="form-label">{panel.kind === "open" ? "Tiền đếm đầu ca (đ)" : "Tiền đếm cuối ca (đ)"}
-            <input name="cash" type="number" min={0} max={2000000000} required className="form-input" />
+            <input name="cash" type="number" min={0} max={2000000000} required={panel.kind==="close"||required} placeholder={panel.kind==="open"&&!required?"Không bắt buộc":""} className="form-input" />
           </label>
           {panel.kind === "close" && <label className="form-label">Ghi chú<input className="form-input" name="note" maxLength={1000} /></label>}
         </>}

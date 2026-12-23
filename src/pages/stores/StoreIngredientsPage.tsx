@@ -2,7 +2,7 @@ import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useToast } from "../../components/common/useToast";
+import { getBackendBranchId } from "../../utils/backend-auth";
 import {
   EmptyState,
   FilterBar,
@@ -21,17 +21,43 @@ import {
   type SortOption,
 } from "../../components/shared/ui-kit";
 import { scopedBranch } from "../../utils/auth";
-import {
-  availableLotQuantity,
-  getBranchMinimum,
-  getIngredient,
-  getStore,
-  relativeDateISO,
-  type Ingredient,
-  type IngredientLot,
-} from "../shared/business-demo";
-import { formatDate, formatNumber, getTodayISO, sumBy } from "../shared/formatters";
-import { useDemoState } from "../shared/useDemoState";
+import { formatDate, formatNumber } from "../shared/formatters";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
+import { listBalances, listLots, listWarehouses, stockError } from "../inventory/stock-api";
+import { listInventoryItems } from "../inventory/inventory-api";
+import { vietnamToday } from "../reports/report-api";
+
+async function loadCounterStock() {
+  const [warehouses,items] = await Promise.all([listWarehouses(),listInventoryItems()]);
+  const branchId = getBackendBranchId();
+  const counters = warehouses.filter(w=>w.isActive && w.kind==="COUNTER" && (!branchId || w.branchId===branchId));
+  if (!counters.length) return { counters,rows:[] };
+  const warehouseId = counters.length===1 ? counters[0].id : "";
+  const [balances,lots] = await Promise.all([listBalances(warehouseId),listLots({warehouseId})]);
+  const byId = new Map(items.map(i=>[i.id,i]));
+  const locations = new Map(counters.map(w=>[w.id,w]));
+  const grouped = new Map<string,typeof lots>();
+  for (const lot of lots) {
+    const key = lot.warehouseId+"/"+lot.inventoryItemId;
+    const list = grouped.get(key) ?? [];
+    list.push(lot);
+    grouped.set(key,list);
+  }
+  const rows = balances.flatMap(b=>{
+    const counter = locations.get(b.warehouseId);
+    const ingredient = byId.get(b.inventoryItemId);
+    if (!counter || !ingredient) return [];
+    const id = b.warehouseId+"/"+b.inventoryItemId;
+    const batches = grouped.get(id) ?? [];
+    return [{ id, ingredient, storeId:counter.code, storeName:counter.name, warehouseId:counter.id,
+      available:Number(b.available), minimum:Number(b.minimum), reserved:Number(b.reserved), locked:Number(b.locked),
+      nearestExpiry:b.nearestExpiry, expiring:b.expiringLots, lots:batches,
+      status:b.low ? "low" as const : b.expiringLots ? "expiring" as const : "ok" as const,
+      searchBlob:normalizeVi([ingredient.code,ingredient.name,counter.code,counter.name,...batches.map(l=>l.code)].join(" ")),
+    }];
+  });
+  return { counters, rows };
+}
 
 type StoreIngSortKey = "name-asc" | "name-desc" | "stock-asc" | "stock-desc" | "expiry-asc" | "expiry-desc";
 
@@ -45,11 +71,9 @@ const SORT_OPTIONS: SortOption<StoreIngSortKey>[] = [
 ];
 
 export default function StoreIngredientsPage() {
-  const toast = useToast();
-  const [data] = useDemoState();
+  const stock = useInventoryQuery(loadCounterStock,stockError);
   const branchScope = scopedBranch();
-  const today = getTodayISO();
-  const soonLimit = relativeDateISO(3, today);
+  const today = vietnamToday();
 
   const [ui, setUi] = usePageUiState<{
     branch: string;
@@ -57,106 +81,22 @@ export default function StoreIngredientsPage() {
     statusFilter: "all" | "low" | "expiring" | "ok";
     sortBy: StoreIngSortKey;
     density: "normal" | "compact";
-  }>("mw_ui_store_ingredients_v1", {
-    branch: branchScope ?? "CN05",
+  }>("mw_ui_store_ingredients_v2", {
+    branch: "ALL",
     search: "",
     statusFilter: "all",
     sortBy: "name-asc",
     density: "normal",
   });
 
-  const activeBranch = branchScope ?? ui.branch;
-  const [detailRow, setDetailRow] = useState<{
-    ingredient: Ingredient;
-    storeId: string;
-    available: number;
-    minimum: number;
-    reserved: number;
-    locked: number;
-    lots: IngredientLot[];
-  } | null>(null);
-
-  const counterRows = useMemo(() => {
-    const targetStores =
-      activeBranch === "ALL"
-        ? data.stores
-        : data.stores.filter((s) => s.id === activeBranch);
-
-    const list: Array<{
-      id: string;
-      storeId: string;
-      storeName: string;
-      ingredient: Ingredient;
-      lots: IngredientLot[];
-      available: number;
-      reserved: number;
-      locked: number;
-      minimum: number;
-      nearestExpiry: string | null;
-      status: "low" | "expiring" | "ok";
-      searchBlob: string;
-    }> = [];
-
-    for (const store of targetStores) {
-      // Gather ingredients relevant to counter (present in branchMinimums, fixed plans, or existing lots)
-      const lotsAtStore = data.lots.filter(
-        (l) => l.location === "counter" && l.locationId === store.id,
-      );
-      const relevantIngIds = new Set<string>([
-        ...lotsAtStore.map((l) => l.ingredientId),
-        ...data.masterFixedPlans
-          .filter((m) => m.storeId === store.id)
-          .map((m) => m.ingredientId),
-        ...data.ingredients
-          .filter((ing) => ing.branchMinimums && store.id in ing.branchMinimums)
-          .map((ing) => ing.id),
-      ]);
-
-      for (const ingId of relevantIngIds) {
-        const ing = getIngredient(data, ingId);
-        if (!ing) continue;
-        const ingLots = lotsAtStore.filter((l) => l.ingredientId === ingId);
-        const available = sumBy(ingLots, (l) => availableLotQuantity(l, today));
-        const reserved = sumBy(ingLots, (l) => l.reservedQuantity ?? 0);
-        const locked = sumBy(ingLots, (l) => l.lockedQuantity ?? 0);
-        const minimum = getBranchMinimum(ing, store.id);
-        const expDates = ingLots
-          .filter((l) => l.quantity > 0 && l.quality === "pass")
-          .map((l) => l.expiryDate)
-          .filter((d): d is string => Boolean(d))
-          .sort();
-        const nearestExpiry = expDates[0] ?? null;
-
-        let status: "low" | "expiring" | "ok" = "ok";
-        if (available < minimum) status = "low";
-        else if (nearestExpiry && nearestExpiry <= soonLimit) status = "expiring";
-
-        list.push({
-          id: `${store.id}-${ing.id}`,
-          storeId: store.id,
-          storeName: store.name,
-          ingredient: ing,
-          lots: ingLots,
-          available,
-          reserved,
-          locked,
-          minimum,
-          nearestExpiry,
-          status,
-          searchBlob: normalizeVi(
-            `${ing.code} ${ing.name} ${store.id} ${store.name} ${ingLots
-              .map((l) => l.lotCode)
-              .join(" ")}`,
-          ),
-        });
-      }
-    }
-    return list;
-  }, [data, activeBranch, today, soonLimit]);
+  const stores = stock.data?.counters.map(w=>({id:w.code,code:w.code,name:w.name})) ?? [];
+  const activeBranch = stores.some(w=>w.code===ui.branch) ? ui.branch : "ALL";
+  const counterRows = useMemo(()=>stock.data?.rows.filter(r=>activeBranch==="ALL" || r.storeId===activeBranch) ?? [],[stock.data,activeBranch]);
+  const [detailRow,setDetailRow] = useState<(typeof counterRows)[number] | null>(null);
 
   const kpiStats = useMemo(() => {
     const low = counterRows.filter((r) => r.status === "low").length;
-    const expiring = counterRows.filter((r) => r.status === "expiring").length;
+    const expiring = counterRows.reduce((n,r)=>n+r.expiring,0);
     const ok = counterRows.filter((r) => r.status === "ok").length;
     return { total: counterRows.length, low, expiring, ok };
   }, [counterRows]);
@@ -164,7 +104,7 @@ export default function StoreIngredientsPage() {
   const filteredRows = useMemo(() => {
     const q = normalizeVi(ui.search.trim());
     const rows = counterRows.filter((row) => {
-      if (ui.statusFilter !== "all" && row.status !== ui.statusFilter) return false;
+      if (ui.statusFilter==="expiring" ? !row.expiring : ui.statusFilter!=="all" && row.status!==ui.statusFilter) return false;
       if (q && !row.searchBlob.includes(q)) return false;
       return true;
     });
@@ -201,7 +141,7 @@ export default function StoreIngredientsPage() {
     { label: string; tone: PillTone }
   > = {
     low: { label: "Dưới ngưỡng quầy", tone: "danger" },
-    expiring: { label: "Cận hạn ≤ 3 ngày", tone: "warning" },
+    expiring: { label: "Cận hạn", tone: "warning" },
     ok: { label: "Đủ định mức", tone: "success" },
   };
 
@@ -229,10 +169,10 @@ export default function StoreIngredientsPage() {
       {/* Scope Bar */}
       <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
-          branchScope={branchScope}
+          branchScope={branchScope && stores.length===1 ? stores[0].id : null}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={data.stores}
+          stores={stores}
           allLabel="Toàn chuỗi (Tổng hợp)"
           info={<InfoTip
               title="Quy tắc tồn quầy chi nhánh"
@@ -241,6 +181,9 @@ export default function StoreIngredientsPage() {
         />
       </PageFilter>
 
+      <InventoryError message={stock.error} retry={stock.reload}/>
+      {stock.loading && <p role="status">Đang tải tồn quầy…</p>}
+      {stock.data && <>
       <KpiStrip
         items={[
           {
@@ -264,7 +207,7 @@ export default function StoreIngredientsPage() {
             key: "expiring",
             label: "Lô cận hạn sử dụng",
             value: String(kpiStats.expiring),
-            subLabel: "Hạn ≤ 3 ngày theo FEFO",
+            subLabel: "Theo cấu hình cận hạn",
             icon: "clock",
             tone: "warning",
             valueTone: kpiStats.expiring > 0 ? "warning" : "default",
@@ -314,7 +257,7 @@ export default function StoreIngredientsPage() {
             >
               <option value="all">Tất cả trạng thái</option>
               <option value="low">Dưới ngưỡng quầy</option>
-              <option value="expiring">Cận hạn ≤ 3 ngày</option>
+            <option value="expiring">Cận hạn</option>
               <option value="ok">Đủ định mức</option>
             </PageFilterSelect>
           </PageFilterField>
@@ -400,7 +343,7 @@ export default function StoreIngredientsPage() {
                           />
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[10px] font-semibold">
-                          {row.ingredient.tier ?? "F0"}
+                      {row.ingredient.kind === "PREPARED" ? "F1" : "F0"}
                         </span>
                       </div>
                       <div className="text-[11px] text-[var(--muted)] font-mono mt-0.5">
@@ -436,7 +379,7 @@ export default function StoreIngredientsPage() {
                       {row.nearestExpiry ? (
                         <span
                           className={
-                            row.nearestExpiry <= soonLimit
+                          row.expiring > 0
                               ? "font-semibold text-amber-600 dark:text-amber-400"
                               : "text-[var(--text)]"
                           }
@@ -459,17 +402,7 @@ export default function StoreIngredientsPage() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          setDetailRow({
-                            ingredient: row.ingredient,
-                            storeId: row.storeId,
-                            available: row.available,
-                            minimum: row.minimum,
-                            reserved: row.reserved,
-                            locked: row.locked,
-                            lots: row.lots,
-                          })
-                        }
+                      onClick={() => setDetailRow(row)}
                       >
                         Chi tiết lô ({row.lots.length})
                       </button>
@@ -488,18 +421,13 @@ export default function StoreIngredientsPage() {
         title={detailRow?.ingredient.name ?? "Chi tiết tồn quầy"}
         subtitle={
           detailRow
-            ? `${detailRow.storeId} · ${getStore(data, detailRow.storeId)?.name ?? ""} · Ngưỡng an toàn: ${formatNumber(detailRow.minimum)} ${detailRow.ingredient.baseUnit}`
+            ? `${detailRow.storeId} · ${detailRow.storeName} · Ngưỡng an toàn: ${formatNumber(detailRow.minimum)} ${detailRow.ingredient.baseUnit}`
             : ""
         }
         footer={
           <div className="flex items-center justify-between w-full">
             <Link
               to="/production/planning"
-              onClick={() =>
-                toast.info(
-                  "Bạn có thể gửi yêu cầu bổ sung tạm thời nếu quầy đang thiếu hụt.",
-                )
-              }
               className="text-xs font-medium text-sky-600 hover:underline"
             >
               + Báo thiếu &amp; Đề xuất cấp thêm →
@@ -554,27 +482,21 @@ export default function StoreIngredientsPage() {
                     >
                       <div>
                         <div className="font-mono font-semibold text-[var(--text)]">
-                          {lot.lotCode}
+                          {lot.code}
                         </div>
                         <div className="text-[11px] text-[var(--muted)] mt-0.5">
                           HSD:{" "}
                           {lot.expiryDate ? formatDate(lot.expiryDate) : "Không hạn"}
-                          {lot.batchId ? " · Từ bếp trung tâm" : ""}
+                          {lot.isLocked ? " · Đã khóa" : ""}
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="font-bold tabular-nums text-[var(--heading-color)]">
-                          {formatNumber(lot.quantity)} {detailRow.ingredient.baseUnit}
+                          {formatNumber(Number(lot.quantity))} {detailRow.ingredient.baseUnit}
                         </div>
                         <StatusPill
-                          label={
-                            lot.quality === "pass"
-                              ? "Đạt QC"
-                              : lot.quality === "quarantine"
-                                ? "Tạm giữ"
-                                : "Hết hạn"
-                          }
-                          tone={lot.quality === "pass" ? "success" : "danger"}
+                          label={lot.expiryDate && lot.expiryDate<=today ? "Hết hạn" : lot.quality==="PASS" ? "Đạt QC" : "Tạm giữ"}
+                          tone={lot.quality==="PASS" && !lot.isLocked && (!lot.expiryDate || lot.expiryDate>today) ? "success" : "danger"}
                         />
                       </div>
                     </div>
@@ -585,6 +507,7 @@ export default function StoreIngredientsPage() {
           </div>
         )}
       </DetailModal>
+      </>}
     </div>
   );
 }

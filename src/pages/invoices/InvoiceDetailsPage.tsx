@@ -1,9 +1,12 @@
+import {getGeneral} from "../settings/chain-settings";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import "./invoice-print.css";
 import OrderReturnHistory from "../sales/OrderReturnHistory";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { findStaff, scopedBranch } from "../../utils/auth";
 import { shiftLabels } from "../sales/sales-support";
 import { useCallback, useEffect, useState, useMemo } from "react";
+import { loadBill, loadIssuedInvoice } from "./invoice-api";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
@@ -12,7 +15,7 @@ import { loadInvoices, loadOrders } from "../shared/sales-orders-store";
 import type { InvoiceRecord, SalesOrder } from "../shared/sales-orders-store";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { SalesOrderDialog, canProcessOrder } from "../sales/SalesOrderDetails";
-import { getOrder, orderDiscountVnd, orderPaymentMethods, orderPaymentStatuses, orderReadError, orderStatuses } from "../sales/order-api";
+import { orderDiscountVnd, orderPaymentMethods, orderPaymentStatuses, orderReadError, orderStatuses } from "../sales/order-api";
 
 const billPreviewNotice = "Bản xem trước từ đơn hàng. Hóa đơn chưa được phát hành.";
 
@@ -21,13 +24,35 @@ export default function InvoiceDetailsPage() {
   const [searchParams] = useSearchParams();
   const orderIdParam = searchParams.get("orderId");
   const orderCode = searchParams.get("orderCode");
-  const fromBackend = orderCode !== null;
-  const loadOrder = useCallback(() => orderCode?.trim() ? getOrder(orderCode.trim()) : Promise.resolve(null), [orderCode]);
+  const issuedId = !orderIdParam && !orderCode && !searchParams.has("local") ? id : undefined;
+  const fromBackend = orderCode !== null || !!issuedId;
+  const loadOrder = useCallback(async () => {
+    if (issuedId) return loadIssuedInvoice(issuedId);
+    return orderCode?.trim() ? loadBill(orderCode.trim()) : null;
+  }, [issuedId, orderCode]);
   const backendBill = useInventoryQuery(loadOrder, orderReadError, true);
-  const backendOrder = backendBill.data;
+  const backendOrder = backendBill.data?.order ?? null;
+  const invoice = backendBill.data?.invoice;
   const [processingCode, setProcessingCode] = useState<string>();
   const toast = useToast();
-  const [printFormat, setPrintFormat] = useState<"k80" | "k57">("k80");
+const general=useInventoryQuery(getGeneral).data?.value;
+const [chosenFormat,setPrintFormat]=useState<"k80"|"k57">();
+const printFormat=chosenFormat??general?.paperSize??"k80";
+  const handlePrint = (format: "k80" | "k57") => {
+    setPrintFormat(format);
+    if (format === "k57") {
+      document.body.classList.add("print-k57");
+      toast.info("Đang chuẩn bị bản in theo khổ K57 (57mm)...", { title: "In Bill K57" });
+    } else {
+      document.body.classList.remove("print-k57");
+      toast.info("Đang chuẩn bị bản in theo khổ K80 (80mm)...", { title: "In Bill K80" });
+    }
+    try {
+      window.print();
+    } finally {
+      document.body.classList.remove("print-k57");
+    }
+  };
 
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -111,7 +136,7 @@ export default function InvoiceDetailsPage() {
       {backendBill.loading ? <p role="status">Đang tải thông tin đơn hàng…</p>
         : backendBill.error ? <InventoryError message={backendBill.error} retry={backendBill.reload} />
         : <p>Chưa có mã đơn để xem Bill.</p>}
-      <Link to="/sales" className="btn btn-secondary">Danh sách đơn</Link>
+        <Link to={issuedId ? "/invoices?issued=1" : "/sales"} className="btn btn-secondary">{issuedId ? "Danh sách hóa đơn" : "Danh sách đơn"}</Link>
     </div>;
   }
 
@@ -129,15 +154,15 @@ export default function InvoiceDetailsPage() {
     );
   }
 
-  const invoiceId = matchedInvoice?.id || "—";
+  const invoiceId = invoice?.code || matchedInvoice?.id || "—";
   const orderId = backendOrder?.code || matchedInvoice?.orderId || matchedOrder?.id || orderIdParam || "—";
-  const customerName = backendOrder ? backendOrder.customer?.name || backendOrder.recipient?.name || "Khách vãng lai"
+  const customerName = backendOrder ? invoice?.buyer.name || invoice?.customer.name || backendOrder.customer?.name || backendOrder.recipient?.name || "Khách vãng lai"
     : matchedInvoice?.customerName || matchedOrder?.customer || "Khách vãng lai";
-  const customerPhone = backendOrder ? backendOrder.customer?.phone || backendOrder.recipient?.phone || "—"
+  const customerPhone = backendOrder ? invoice?.customer.phone || backendOrder.customer?.phone || backendOrder.recipient?.phone || "—"
     : matchedInvoice?.customerPhone || matchedOrder?.phone || "—";
   const branchName = backendOrder ? `${backendOrder.branch.code} · ${backendOrder.branch.name}`
     : matchedInvoice?.branch || matchedOrder?.branchId || "—";
-  const branchAddress = fromBackend ? "—" : matchedInvoice?.branchAddress || "—";
+  const branchAddress = fromBackend ? invoice?.branch.address || "—" : matchedInvoice?.branchAddress || "—";
   const invoiceStatus = backendOrder
     ? (backendOrder.status === "CANCELLED" && backendOrder.paymentStatus !== "REFUNDED" ? orderStatuses.CANCELLED : orderPaymentStatuses[backendOrder.paymentStatus])
     : matchedInvoice?.status ||
@@ -154,7 +179,7 @@ export default function InvoiceDetailsPage() {
     ? (backendOrder.status === "CANCELLED" || backendOrder.paymentStatus === "VOIDED" ? "danger" : backendOrder.paymentStatus === "PAID" ? "success" : "warning")
     : matchedInvoice?.statusVariant || (invoiceStatus === "Đã Hoàn Tiền" ? "danger" : invoiceStatus === "Đã Thanh Toán" ? "success" : "warning");
   const memberTier = matchedInvoice?.tier || "Member";
-  const invoiceDate = backendOrder ? formatDateTime(backendOrder.createdAt) : matchedInvoice?.date || (matchedOrder?.createdAt
+  const invoiceDate = backendOrder ? formatDateTime(invoice?.issuedAt ?? backendOrder.createdAt) : matchedInvoice?.date || (matchedOrder?.createdAt
     ? new Date(matchedOrder.createdAt).toLocaleDateString("vi-VN") + " — " + new Date(matchedOrder.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
     : new Date().toLocaleDateString("vi-VN") + " — " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
 
@@ -167,10 +192,10 @@ export default function InvoiceDetailsPage() {
     options: `Cỡ ${item.size} · Đường ${item.sugar} · Đá ${item.ice}${item.toppings?.length ? ` · +${item.toppings.join(", ")}` : ""}`,
   }));
   const computedSubtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-  const subtotal = backendOrder?.subtotalVnd ?? matchedInvoice?.subtotal ?? matchedOrder?.subtotal ?? computedSubtotal;
-  const discount = backendOrder ? orderDiscountVnd(backendOrder) : matchedInvoice?.discount ?? matchedOrder?.discount ?? 0;
+  const subtotal = invoice?.subtotalVnd ?? backendOrder?.subtotalVnd ?? matchedInvoice?.subtotal ?? matchedOrder?.subtotal ?? computedSubtotal;
+  const discount = backendOrder ? invoice?.discountVnd ?? orderDiscountVnd(backendOrder) : matchedInvoice?.discount ?? matchedOrder?.discount ?? 0;
   const tax = fromBackend ? null : matchedInvoice?.tax ?? matchedOrder?.tax ?? 0;
-  const total = backendOrder?.totalVnd ?? matchedInvoice?.total ?? matchedOrder?.total ?? (subtotal - discount + (tax ?? 0));
+  const total = invoice?.totalVnd ?? backendOrder?.totalVnd ?? matchedInvoice?.total ?? matchedOrder?.total ?? (subtotal - discount + (tax ?? 0));
   const cash = backendOrder?.status !== "CANCELLED" && backendOrder?.paymentStatus === "PAID"
     ? backendOrder.payments.find(payment => payment.method === "CASH" && payment.status === "SUCCEEDED") : undefined;
   const paid = fromBackend ? cash?.tenderedVnd ?? null : matchedInvoice?.paid ?? total;
@@ -181,38 +206,25 @@ export default function InvoiceDetailsPage() {
     : matchedInvoice?.paymentMethod || (matchedOrder?.paymentMethod === "cash" ? "Tiền mặt" : "Chuyển khoản QR");
   const staffId = backendOrder?.createdById ?? matchedOrder?.createdByStaffId;
 
-  const handlePrint = (format: "k80" | "k57") => {
-    setPrintFormat(format);
-    if (format === "k57") {
-      document.body.classList.add("print-k57");
-      toast.info("Đang chuẩn bị bản in theo khổ K57 (57mm)...", { title: "In Bill K57" });
-    } else {
-      document.body.classList.remove("print-k57");
-      toast.info("Đang chuẩn bị bản in theo khổ K80 (80mm)...", { title: "In Bill K80" });
-    }
-    setTimeout(() => {
-      window.print();
-      setTimeout(() => document.body.classList.remove("print-k57"), 1000);
-    }, 200);
-  };
+
 
   return (
     <div className="space-y-6">
       {/* Tiêu đề trang với nút thao tác */}
       <div className="page-header no-print">
         <div>
-          <ManagementBreadcrumb label={fromBackend ? "Xem Bill" : `Chi tiết ${invoiceId}`} parent={{ label: "Hóa đơn", to: "/invoices" }} />
+          <ManagementBreadcrumb label={fromBackend && !invoice ? "Xem Bill" : `Chi tiết ${invoiceId}`} parent={{ label: "Hóa đơn", to: "/invoices" }} />
           <div className="flex items-center gap-3 mt-1">
-            <h1 className="page-title mb-0">{fromBackend ? `Xem Bill ${orderId}` : `Hóa Đơn ${invoiceId}`}</h1>
+            <h1 className="page-title mb-0">{fromBackend && !invoice ? `Xem Bill ${orderId}` : `Hóa Đơn ${invoiceId}`}</h1>
             <Badge variant={invoiceStatusVariant}>{invoiceStatus.toUpperCase()}</Badge>
           </div>
         </div>
         <div className="flex gap-2.5 flex-wrap">
-          <Link to={fromBackend ? "/sales" : "/invoices?history=1"} className="btn btn-secondary">
+          <Link to={issuedId ? "/invoices?issued=1" : fromBackend ? "/sales" : "/invoices?history=1"} className="btn btn-secondary">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <polyline points="15 18 9 12 15 6" />
             </svg>
-            {fromBackend ? "Danh sách đơn" : "Danh sách hóa đơn"}
+            {!issuedId && fromBackend ? "Danh sách đơn" : "Danh sách hóa đơn"}
           </Link>
           <div className="inline-flex rounded-lg shadow-sm border border-[var(--border)] overflow-hidden">
             <button
@@ -220,8 +232,8 @@ export default function InvoiceDetailsPage() {
               className={`btn btn-secondary border-none rounded-none text-xs px-3 ${printFormat === "k80" ? "bg-[var(--surface)]" : ""
                 }`}
               onClick={() => handlePrint("k80")}
-              disabled={fromBackend}
-            title={fromBackend ? billPreviewNotice : "In khổ tiêu chuẩn K80 (80mm)"}
+              disabled={fromBackend && !invoice}
+            title={fromBackend && !invoice ? billPreviewNotice : "In khổ tiêu chuẩn K80 (80mm)"}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="6 9 6 2 18 2 18 9" />
@@ -234,8 +246,8 @@ export default function InvoiceDetailsPage() {
               type="button"
               className="btn btn-secondary border-none border-l border-[var(--border)] rounded-none text-xs px-2.5 bg-[var(--background)] hover:bg-[var(--border)]"
               onClick={() => handlePrint("k57")}
-              disabled={fromBackend}
-            title={fromBackend ? billPreviewNotice : "In khổ nhỏ K57 (57mm)"}
+              disabled={fromBackend && !invoice}
+            title={fromBackend && !invoice ? billPreviewNotice : "In khổ nhỏ K57 (57mm)"}
             >
               In K57
             </button>
@@ -251,7 +263,7 @@ export default function InvoiceDetailsPage() {
             </svg>
             In Phiếu Pha (KOT)
           </button>
-          <button
+              <button
             type="button"
             className="btn btn-primary"
             disabled title="Chưa hỗ trợ gửi hóa đơn điện tử"
@@ -271,7 +283,7 @@ export default function InvoiceDetailsPage() {
         </div>
       </div>
 
-      {fromBackend && <p className="text-sm text-[var(--muted)] no-print">{billPreviewNotice}</p>}
+      {fromBackend && !invoice && <p className="text-sm text-[var(--muted)] no-print">{billPreviewNotice}</p>}
       {fromBackend && <InventoryError message={backendBill.error} retry={backendBill.reload} />}
 
       {/* Thông tin POS (Thông tin ca, quầy) — không in */}
@@ -284,9 +296,9 @@ export default function InvoiceDetailsPage() {
             </div>
             <div className="h-4 w-px bg-[var(--border)] hidden sm:block" />
             <div>
-              <span className="text-[var(--muted)]">Thu ngân: </span>
+              <span className="text-[var(--muted)]">{invoice ? "Người phát hành" : "Thu ngân"}: </span>
               <span className="font-semibold text-[var(--text)]">
-                {staffId ? (findStaff(staffId)?.name ?? (fromBackend ? "—" : staffId)) : "—"}
+                {invoice ? invoice.issuedBy.fullName : staffId ? (findStaff(staffId)?.name ?? (fromBackend ? "—" : staffId)) : "—"}
               </span>
             </div>
             <div className="h-4 w-px bg-[var(--border)] hidden sm:block" />
@@ -304,7 +316,7 @@ export default function InvoiceDetailsPage() {
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            {fromBackend ? "Đơn hàng trên hệ thống" : "Chứng từ cục bộ"}
+            {invoice ? "Hóa đơn đã phát hành" : fromBackend ? "Đơn hàng trên hệ thống" : "Chứng từ cục bộ"}
           </span>
         </div>
       </div>
@@ -312,7 +324,7 @@ export default function InvoiceDetailsPage() {
       {/* Hóa đơn có thể in */}
       <div className="card printable-card max-w-4xl mx-auto p-6 md:p-10 relative shadow-md">
         {!fromBackend && <p className="mb-4 text-sm font-semibold">Bản lưu trên máy · Chỉ tham khảo</p>}
-        {fromBackend && <p className="hidden print:block mb-4 text-sm font-semibold">{billPreviewNotice}</p>}
+        {fromBackend && !invoice && <p className="hidden print:block mb-4 text-sm font-semibold">{billPreviewNotice}</p>}
         {/* Dấu trạng thái thanh toán (watermark nằm dưới chữ, opacity thấp) */}
         <div className="absolute top-[30px] right-[40px] z-0 pointer-events-none select-none border-[3px] border-[var(--primary)] text-[var(--primary)] font-black text-xl px-[18px] py-1 rounded-lg rotate-[8deg] tracking-[2px] uppercase opacity-65 no-print">
           {invoiceStatus.toUpperCase()}
@@ -328,7 +340,7 @@ export default function InvoiceDetailsPage() {
               </svg>
             </div>
             <div className="border-l border-[var(--border)] pl-3">
-              <div className="text-[24px] font-extrabold text-[var(--text)] leading-tight tracking-tight">MilktyWay</div>
+              <div className="text-[24px] font-extrabold text-[var(--text)] leading-tight tracking-tight">{general?.companyName||"MilktyWay"}</div>
               <div className="text-[11px] text-[var(--primary)] font-bold tracking-wider uppercase mt-0.5">
                 Chuỗi Cửa Hàng Trà Sữa Chuẩn Vị
               </div>
@@ -338,7 +350,7 @@ export default function InvoiceDetailsPage() {
             <div className="text-sm font-bold text-[var(--text)]">{branchName}</div>
             <div className="text-xs text-[var(--muted)] mt-0.5">{branchAddress}</div>
             {!fromBackend && <div className="text-xs text-[var(--muted)]">TP. Hồ Chí Minh · Hotline: 1900 6868</div>}
-            <div className="text-xs text-[var(--muted)]">{fromBackend ? "MST: —" : "MST: 0314-888-999 · MilktyWay.vn"}</div>
+            <div className="text-xs text-[var(--muted)]">{fromBackend ? "MST: "+(general?.taxVat||"—") : "MST: 0314-888-999 · MilktyWay.vn"}</div>
           </div>
         </div>
 
@@ -350,6 +362,8 @@ export default function InvoiceDetailsPage() {
             </div>
             <div className="text-[16px] font-bold text-[var(--text)]">{customerName}</div>
             <div className="text-[13px] text-[var(--muted)] mt-0.5">SĐT: {customerPhone}</div>
+            {invoice?.buyer.taxCode && <div className="text-[13px]">MST người mua: {invoice.buyer.taxCode}</div>}
+            {invoice?.buyer.address && <div className="text-[13px]">{invoice.buyer.address}</div>}
             {backendOrder?.customer?.tier && <div className="text-[13px] text-[var(--muted)]">Hạng thành viên: {backendOrder.customer.tier}</div>}
           {!fromBackend && matchedInvoice?.tier && (
               <>
@@ -443,7 +457,7 @@ export default function InvoiceDetailsPage() {
             )}
             {backendOrder?.channel === "ONLINE" && <div className="flex justify-between text-[13px]">
               <span className="text-[var(--muted)]">Phí giao hàng:</span>
-              <span className="font-semibold text-[var(--text)]">{formatCurrency(backendOrder.shippingFeeVnd)}</span>
+              <span className="font-semibold text-[var(--text)]">{formatCurrency(invoice?.shippingFeeVnd ?? backendOrder.shippingFeeVnd)}</span>
             </div>}
             <div className="flex justify-between text-[13px]">
               <span className="text-[var(--muted)]">Thuế VAT:</span>
@@ -453,6 +467,10 @@ export default function InvoiceDetailsPage() {
               <span className="text-[var(--text)]">Tổng Thanh Toán:</span>
               <span className="text-[var(--primary)] text-xl">{formatCurrency(total)}</span>
             </div>
+            {invoice && invoice.refundedVnd > 0 && <>
+              <div className="flex justify-between text-[13px]"><span>Đã hoàn</span><span>{formatCurrency(invoice.refundedVnd)}</span></div>
+              <div className="flex justify-between font-bold"><span>Sau hoàn</span><span>{formatCurrency(invoice.netTotalVnd)}</span></div>
+            </>}
             <div className="flex justify-between text-[13px] text-[var(--primary)] font-semibold bg-emerald-50 py-2 px-3 rounded-lg mt-1">
               <span>Tiền khách đưa:</span>
               <span>{paid === null ? "—" : formatCurrency(paid)}</span>
@@ -480,10 +498,9 @@ export default function InvoiceDetailsPage() {
         {/* Footer hóa đơn */}
         <div className="border-t border-[var(--border)] pt-5 flex justify-between items-end flex-wrap gap-5">
           <div className="max-w-[420px]">
-            <div className="text-xs font-bold text-[var(--text)] mb-1">Cảm ơn quý khách đã ủng hộ MilktyWay!</div>
+            <div className="text-xs font-bold text-[var(--text)] mb-1">{general?.billFooter??"Cảm ơn quý khách!"}</div>
             <div className="text-[11px] text-[var(--muted)] leading-relaxed">
-              Trà sữa MilktyWay — Đậm đà hương vị, tươi mát tự nhiên. Khiếu nại dịch vụ vui lòng liên hệ hotline 1900 6868 hoặc
-              truy cập MilktyWay.vn trong vòng 30 phút kể từ khi nhận nước.
+{[general?.businessPhone,general?.supportEmail].filter(Boolean).join(" · ")}
             </div>
             <div className="text-[11px] text-[var(--muted)] mt-1">
               Mã tra cứu hóa đơn: <strong>{invoiceId}</strong>
@@ -504,7 +521,7 @@ export default function InvoiceDetailsPage() {
           </div>}
         </div>
       </div>
-      {backendOrder && processingCode === orderId && <SalesOrderDialog key={orderId} detail={backendBill} actionsOnly
+      {backendOrder && processingCode === orderId && <SalesOrderDialog key={orderId} detail={{ ...backendBill, data: backendOrder }} actionsOnly
         onClose={() => setProcessingCode(undefined)} />}
     </div>
   );

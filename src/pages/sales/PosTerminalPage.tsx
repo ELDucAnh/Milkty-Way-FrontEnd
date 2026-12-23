@@ -1,3 +1,5 @@
+import {getSales} from "../settings/chain-settings";
+import { useShortage } from "../inventory/useShortage";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
@@ -12,7 +14,7 @@ import { allOperationRows, operationPage } from "../shared/operations-api";
 import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
-  type CartQuote, type PendingCheckout, type PosPayment } from "./pos-order-api";
+  type CartQuote, type PosPayment } from "./pos-order-api";
 import { getOrder, type OrderDetail } from "./order-api";
 import PaymentDialog from "./PaymentDialog";
 import { formatCurrency } from "./sales-support";
@@ -57,6 +59,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
   terminalId: string;
   checkoutKey: string;
 }) {
+const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.data?.value;
   const loadMenu = useCallback(() => loadPosMenu(branchId), [branchId]);
   const { data: menu, error: menuError } = useInventoryQuery(loadMenu, posApiError);
   const toast = useToast();
@@ -64,6 +67,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [customizer, setCustomizer] = useState<MenuProduct>();
+  const shortage = useShortage();
   const [helpOpen, setHelpOpen] = useState(false);
   const [recovery] = useState(() => {
     try { return { pending: readPosAttempt(checkoutKey), error: "" }; }
@@ -372,9 +376,11 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
       {showPayment && awaiting && <PaymentDialog key={awaiting.id} order={awaiting}
         initialKey={pending?.paymentKey} onRefresh={async () => resume(await getOrder(awaiting.id))} onClose={() => setShowPayment(false)}
         onPark={() => finish(awaiting)} />}
-      {customizer && menu && <PosProductOptions key={customizer.id} product={customizer} groups={menu.optionGroups}
-        busy={busy} onClose={() => setCustomizer(undefined)} onAdd={addToCart}
-        onReportShortage={canAtBranch("order.reportShortage", branchCode) ? () => toast.warning("Chưa hỗ trợ báo hết nguyên liệu.") : undefined} />}
+      {customizer && !salesPolicy.loading && menu && <PosProductOptions defaultPercent={salesSettings?.defaultSugarIcePercent} key={customizer.id} product={customizer} groups={menu.optionGroups}
+        busy={busy || shortage.busy} onClose={() => setCustomizer(undefined)} onAdd={addToCart}
+      onReportShortage={canAtBranch("order.reportShortage", branchCode) ? () => {
+        void shortage.send(branchId, { productId: customizer.id }, `POS báo hết nguyên liệu cho món ${customizer.name}`);
+      } : undefined} />}
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Phím tắt bán hàng">
         <div className="space-y-4">{[["Tìm món", "/ hoặc Ctrl+K"], ["Hiện khung / Tập trung", "~ hoặc Ctrl+B"], ["Đưa đủ tiền mặt", "Alt+D"], ["Giữ đơn", "Alt+H"], ["Hoàn tất bán hàng", "Ctrl+Enter"]].map(([label, key]) => <div key={key} className="flex justify-between gap-4"><span>{label}</span><kbd>{key}</kbd></div>)}</div>
       </Modal>

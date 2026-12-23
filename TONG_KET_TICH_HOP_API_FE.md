@@ -1,5 +1,7 @@
 # Tổng kết tích hợp API FE nội bộ MilktyWay
 
+> **Cập nhật 23/12/2026** · Xem [kế hoạch tích hợp BE 287b54f và danh mục 119 API mới](./KE_HOACH_TICH_HOP_API_CON_THIEU.md). Các số liệu, nhận xét và 19 nhóm đề xuất ngày 22/12 bên dưới phản ánh BE ở mốc `233b8d3`.
+
 Giao diện chuẩn lấy từ commit FE `2c251c9` của `C:\OOAD`. Các màn nghiệp vụ chính dùng lại bố cục, bảng và biểu mẫu trước tích hợp. Sidebar, cây menu và CSS giữ theo bản chuẩn. FE bổ sung đường dẫn **Quản lý tùy chọn** ở danh sách món và hai thao tác xóa ở chi tiết món. Dữ liệu hiển thị lấy từ BE trên các màn đã nối. Khi API thiếu trường, FE hiển thị `—`, giữ trường ở chế độ chỉ đọc hoặc báo chức năng chưa có API.
 
 ## Rà soát sau đợt 2 và đề xuất cho BE · 22/12/2026

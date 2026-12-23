@@ -1,7 +1,7 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { branchTerminal } from "../../utils/branch-terminal";
-import { useCallback, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
@@ -14,6 +14,8 @@ import { listShifts, type ShiftRecord } from "../sales/payment-api";
 import { formatDateTime } from "../../utils/format";
 import { InventoryError, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { scopedBranch } from "../../utils/auth";
+import { loadStaffProfile } from "./StaffProfile";
+import { staffError } from "../shared/useStaffAction";
 
 interface UserEmployee {
   id: string;
@@ -41,6 +43,8 @@ const legacyRoles = {
   INVENTORY_STAFF: ["Nhân Viên Kho Chi Nhánh", "gray"],
 } as const;
 
+const initials = (name: string) => name.trim().split(/\s+/).slice(-2).map(part => part.charAt(0)).join("").toUpperCase();
+
 function employeeList(staff: StaffRow[], branches: CreationOptions["branches"], shifts: ShiftRecord[]) {
   const branchNames = new Map(branches.map(({ id, code, name }) => [id, code + " — " + name]));
   const employees = staff.map((row): UserEmployee => {
@@ -53,7 +57,7 @@ function employeeList(staff: StaffRow[], branches: CreationOptions["branches"], 
       branchIds, status: row.status === "ACTIVE" ? "Hoạt động" : "Đã khóa",
       shiftStatus: opened ? "Đang mở ca · " + opened.terminalCode : "—", shiftTone: opened ? "success" : "gray",
       openedAt: opened ? formatDateTime(opened.openedAt) : "—",
-      initials: row.fullName.trim().split(/\s+/).slice(-2).map((part) => part.charAt(0)).join("").toUpperCase(),
+      initials: initials(row.fullName),
       avatarBg: row.role === "ADMIN" ? "bg-purple-600" : "bg-slate-600",
     };
   });
@@ -156,8 +160,8 @@ function AddEmployeeModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
             </div>}
           </div>
           <div>
-            <label className="form-label" htmlFor="staff-password">Mật Khẩu Ban Đầu (Mặc định)</label>
-            <input id="staff-password" type="password" name="password" defaultValue="MilktyWay@2026" className="form-input" autoComplete="new-password" minLength={12} maxLength={256} required />
+            <label className="form-label" htmlFor="staff-password">Mật Khẩu Ban Đầu</label>
+            <input id="staff-password" type="password" name="password" className="form-input" autoComplete="new-password" minLength={12} maxLength={256} required />
             <p className="text-xs text-[var(--muted)] mt-1">Mật khẩu cần ít nhất 12 ký tự.</p>
           </div>
         </fieldset>
@@ -196,7 +200,21 @@ export default function UsersPage() {
   const [selectedShift, setSelectedShift] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedEmployee = employees.find(employee => employee.id === selectedId);
+  const target = query.data?.find(row => row.id === selectedId);
+  const loadProfile = useCallback(async () => target ? loadStaffProfile(target) : null, [target]);
+  const { data: profile, error: profileError } = useInventoryQuery(loadProfile, staffError);
+  const { error: showError } = toast;
+  useEffect(() => {
+    if (profileError) {
+      setSelectedId(null);
+      showError(profileError);
+    }
+  }, [profileError, showError]);
+  const employee = employees.find(row => row.id === selectedId);
+  const selectedEmployee = employee && profile && profile.id === selectedId ? {
+    ...employee, name: profile.fullName, initials: initials(profile.fullName),
+    code: profile.employeeCode, email: profile.email, phone: profile.phone ?? "—",
+  } : employee;
 
   const canAddEmployee = canOperate("users.create");
 

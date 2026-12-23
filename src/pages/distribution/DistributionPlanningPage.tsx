@@ -1,7 +1,7 @@
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import IngredientSearch from "../../components/common/IngredientSearch";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { useToast } from "../../components/common/useToast";
 import {
   ConfirmInline,
@@ -15,40 +15,44 @@ import {
   usePageUiState,
   type PillTone,
 } from "../../components/shared/ui-kit";
-import { checkLogin, isCashier, isWarehouse, scopedBranch, sessionUser } from "../../utils/auth";
+import { useInventoryQuery, InventoryError } from "../inventory/inventory-ui";
+import { stockError } from "../inventory/stock-api";
+import { documentCode, validQty, purchaseRights } from "../purchases/purchase-api";
+import { vietnamToday as getTodayISO } from "../reports/report-api";
 import {
-  getIngredient,
   getStore,
-  relativeDateISO,
-  usableLotQuantity,
-  type DistributionHistoryItem,
+  getIngredient,
+  saveFlow,
+  transition,
+  useFlowAction,
+  positive,
+  transferLabels,
   type DistributionPlan,
-  type MasterFixedPlan,
-  type Shift,
-  type TemporaryPlanOverride,
-} from "../shared/business-demo";
+  type AllocationStatus,
+} from "../inventory/workflow-api";
 import {
-  formatDate,
-  formatNumber,
-  getTodayISO,
-  makeId,
-  sumBy,
-} from "../shared/formatters";
-import { useDemoState } from "../shared/useDemoState";
+  relativeDateISO,
+  loadPlanning,
+  loadHistory,
+  cellKey,
+  ratioLabel,
+  type TemporaryPlanOverride,
+} from "./planning-api";
+import { formatDate, formatNumber as numberLabel } from "../shared/formatters";
+const formatNumber = (n: number) => numberLabel(n, 3);
+type DistributionHistoryItem = { actionType: AllocationStatus };
+type Shift = string;
 
 type PlanningTab = "matrix" | "hierarchy" | "history" | "shifts";
 type HorizonDays = 7 | 14 | 30;
 
-const ACTION_LABEL: Record<DistributionHistoryItem["actionType"], string> = {
-  periodic: "Định kỳ cố định",
-  temp_shortage: "Bổ sung tạm thời",
-  promote_to_fixed: "Chuyển thành cố định",
-};
-
-const ACTION_TONE: Record<DistributionHistoryItem["actionType"], PillTone> = {
-  periodic: "neutral",
-  temp_shortage: "info",
-  promote_to_fixed: "success",
+const ACTION_LABEL = transferLabels;
+const ACTION_TONE: Record<AllocationStatus, PillTone> = {
+  draft: "neutral",
+  "pending-dispatch": "warning",
+  "in-transit": "info",
+  received: "success",
+  discrepancy: "danger",
 };
 
 const PLAN_STATUS_LABEL: Record<DistributionPlan["status"], string> = {
@@ -65,11 +69,7 @@ const PLAN_STATUS_TONE: Record<DistributionPlan["status"], PillTone> = {
 
 export default function DistributionPlanningPage() {
   const toast = useToast();
-  const [data, setData] = useDemoState();
-  const branchScope = scopedBranch();
-  const currentUser = sessionUser();
-  const isChainOwner = checkLogin() === "owner";
-  const canEditPlans = !isCashier() && !isWarehouse();
+  const { actor, manage, read } = purchaseRights();
 
   const today = getTodayISO();
 
@@ -81,16 +81,38 @@ export default function DistributionPlanningPage() {
     selectedDate: string;
     dayOffset?: number; // Existing saved planning windows
     historyActionFilter: "all" | DistributionHistoryItem["actionType"];
-  }>("mw_ui_planning_v1", {
-    branch: branchScope ?? "ALL",
+  }>("mw_ui_planning_api", {
+    branch: "ALL",
     tab: "matrix",
-    ingredientId: "ing-tea-base",
+    ingredientId: "",
     horizon: 7,
     selectedDate: "",
     historyActionFilter: "all",
   });
 
-  const activeBranch = branchScope ?? ui.branch;
+  const selectedDate = ui.selectedDate || relativeDateISO(ui.dayOffset ?? 0, today);
+  const query = useInventoryQuery(
+    useCallback(
+      () => loadPlanning(selectedDate, ui.horizon, ui.tab === "hierarchy"),
+      [selectedDate, ui.horizon, ui.tab],
+    ),
+    stockError,
+  );
+  const history = useInventoryQuery(loadHistory, stockError);
+  const data = query.data ?? {
+    stores: [],
+    ingredients: [],
+    masterFixedPlans: [],
+    temporaryOverrides: [],
+    plans: [],
+    matrix: new Map(),
+    recipes: [],
+    products: [],
+  };
+  const branchScope = actor?.role === "BRANCH_MANAGER" && data.stores.length === 1 ? data.stores[0].id : null;
+  const activeBranch = branchScope ?? (data.stores.some((s) => s.id === ui.branch) ? ui.branch : "ALL");
+  const defaultStore = activeBranch === "ALL" ? (data.stores[0]?.id ?? "") : activeBranch;
+  const canEditPlans = read && !!defaultStore && data.ingredients.some((i) => i.isActive);
 
   // Popover selected cell
   const [selectedCell, setSelectedCell] = useState<{
@@ -106,55 +128,47 @@ export default function DistributionPlanningPage() {
 
   // Temp override form
   const [tempForm, setTempForm] = useState({
-    storeId: branchScope ?? "CN01",
-    ingredientId: ui.ingredientId || "ing-tea-base",
-    extraCups: "40",
-    extraQuantity: "7200",
+    storeId: "",
+    ingredientId: "",
+    extraCups: "0",
+    extraQuantity: "",
     preset: "3d" as "1d" | "3d" | "7d" | "custom",
     startDate: relativeDateISO(1, today),
     endDate: relativeDateISO(3, today),
     reason: "",
-    logImmediateHistory: true,
   });
 
   // Fixed plan edit/create form
   const [fixedForm, setFixedForm] = useState({
-    storeId: branchScope ?? "CN01",
-    ingredientId: "ing-tea-base",
-    fixedCupsPerDay: "220",
-    fixedQuantity: "39600",
-    ratioPerCupLabel: "180 ml Cốt F1 / 1 ly",
+    storeId: "",
+    ingredientId: "",
+    fixedCupsPerDay: "0",
+    fixedQuantity: "",
+    lockVersion: null as number | null,
   });
 
   // Per-shift plan form (preserving existing plan flow cleanly)
   const [shiftForm, setShiftForm] = useState({
-    storeId: branchScope ?? "CN01",
+    storeId: "",
     date: today,
     shift: "Ca sáng" as Shift,
-    expectedCups: "180",
-    ingredientId: "ing-tea-base",
-    quantity: "32400",
+    expectedCups: "0",
+    ingredientId: "",
+    quantity: "",
     note: "",
   });
 
-  const plannedIngredients = useMemo(() => {
-    const ids = new Set(data.masterFixedPlans.map((m) => m.ingredientId));
-    const list = data.ingredients.filter((ing) => ids.has(ing.id));
-    return list.length > 0 ? list : data.ingredients.slice(0, 3);
-  }, [data.ingredients, data.masterFixedPlans]);
+  const plannedIngredients = data.ingredients.filter((i) => i.isActive);
 
-  const activeIngredientId = plannedIngredients.some(
-    (i) => i.id === ui.ingredientId,
-  )
+  const activeIngredientId = plannedIngredients.some((i) => i.id === ui.ingredientId)
     ? ui.ingredientId
-    : (plannedIngredients[0]?.id ?? "ing-tea-base");
+    : (plannedIngredients[0]?.id ?? "");
 
   const activeIngredient = getIngredient(data, activeIngredientId);
 
-  const selectedDate = ui.selectedDate || relativeDateISO(ui.dayOffset ?? 0, today);
   function selectDate(next: string) {
     setSelectedCell(null);
-    setUi(p => ({ ...p, selectedDate: next === today ? "" : next, dayOffset: 0 }));
+    setUi((p) => ({ ...p, selectedDate: next === today ? "" : next, dayOffset: 0 }));
   }
 
   const visibleDays = useMemo(() => {
@@ -173,9 +187,7 @@ export default function DistributionPlanningPage() {
 
   // Helper: Resolve fixed plan + active temp overrides for a store, ingredient, date
   function getCellData(storeId: string, ingredientId: string, dateISO: string) {
-    const fixed = data.masterFixedPlans.find(
-      (m) => m.storeId === storeId && m.ingredientId === ingredientId,
-    );
+    const fixed = data.masterFixedPlans.find((m) => m.storeId === storeId && m.ingredientId === ingredientId);
     const activeOverrides = data.temporaryOverrides.filter(
       (ov) =>
         ov.storeId === storeId &&
@@ -184,33 +196,23 @@ export default function DistributionPlanningPage() {
         ov.startDate <= dateISO &&
         dateISO <= ov.endDate,
     );
-    const fixedQty = fixed?.fixedQuantity ?? 0;
-    const extraQty = sumBy(activeOverrides, (ov) => ov.extraQuantity);
+    const row = data.matrix.get(cellKey(storeId, ingredientId, dateISO));
+    const fixedQty = Number(row?.fixedQuantity ?? 0);
+    const extraQty = Number(row?.extraQuantity ?? 0);
     return {
       fixed,
       fixedQty,
       extraQty,
-      totalQty: fixedQty + extraQty,
+      totalQty: Number(row?.totalQuantity ?? 0),
       activeOverrides,
     };
   }
 
   // Matrix rows (stores with fixed plans, active overrides, or matching branch filter)
-  const matrixStores = useMemo(() => {
-    const storeIds = new Set([
-      ...data.masterFixedPlans
-        .filter((m) => m.ingredientId === activeIngredientId)
-        .map((m) => m.storeId),
-      ...data.temporaryOverrides
-        .filter((o) => o.ingredientId === activeIngredientId && o.status === "active")
-        .map((o) => o.storeId),
-    ]);
-    const filtered = data.stores.filter((s) => {
-      if (activeBranch !== "ALL") return s.id === activeBranch;
-      return storeIds.size > 0 ? storeIds.has(s.id) : true;
-    });
-    return filtered;
-  }, [data.stores, data.masterFixedPlans, data.temporaryOverrides, activeIngredientId, activeBranch]);
+  const matrixStores = useMemo(
+    () => data.stores.filter((s) => activeBranch === "ALL" || s.id === activeBranch),
+    [data.stores, activeBranch],
+  );
 
   // Daily central totals for bottom summary row
   const centralDailyTotals = useMemo(() => {
@@ -230,7 +232,14 @@ export default function DistributionPlanningPage() {
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleDays, matrixStores, activeIngredientId, data.masterFixedPlans, data.temporaryOverrides]);
+  }, [
+    visibleDays,
+    matrixStores,
+    activeIngredientId,
+    data.masterFixedPlans,
+    data.temporaryOverrides,
+    data.matrix,
+  ]);
 
   // The summary follows the first date in the visible planning window.
   const dayStats = useMemo(() => {
@@ -250,38 +259,32 @@ export default function DistributionPlanningPage() {
       activeOverrideCount,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrixStores, activeIngredientId, selectedDate, data.masterFixedPlans, data.temporaryOverrides]);
+  }, [
+    matrixStores,
+    activeIngredientId,
+    selectedDate,
+    data.masterFixedPlans,
+    data.temporaryOverrides,
+    data.matrix,
+  ]);
 
   // Open Temp Override Drawer with smart defaults
-  function openTempOverrideDrawer(prefill?: {
-    storeId?: string;
-    ingredientId?: string;
-    startDate?: string;
-  }) {
-    const targetStore =
-      branchScope ?? prefill?.storeId ?? (activeBranch !== "ALL" ? activeBranch : "CN01");
+  function openTempOverrideDrawer(prefill?: { storeId?: string; ingredientId?: string; startDate?: string }) {
+    const targetStore = prefill?.storeId ?? defaultStore;
     const targetIng = prefill?.ingredientId ?? activeIngredientId;
-    const fixed = data.masterFixedPlans.find(
-      (m) => m.storeId === targetStore && m.ingredientId === targetIng,
-    );
-    const perCup =
-      fixed && fixed.fixedCupsPerDay > 0
-        ? Math.round(fixed.fixedQuantity / fixed.fixedCupsPerDay)
-        : 180;
-    const defaultCups = 40;
+
     const start = prefill?.startDate ?? relativeDateISO(1, today);
     const end = relativeDateISO(2, start);
 
     setTempForm({
       storeId: targetStore,
       ingredientId: targetIng,
-      extraCups: String(defaultCups),
-      extraQuantity: String(defaultCups * perCup),
+      extraCups: "0",
+      extraQuantity: "",
       preset: "3d",
       startDate: start,
       endDate: end,
       reason: "",
-      logImmediateHistory: start <= today,
     });
     setTempDrawerOpen(true);
   }
@@ -289,8 +292,7 @@ export default function DistributionPlanningPage() {
   function applyTempPreset(preset: "1d" | "3d" | "7d" | "custom") {
     const start = relativeDateISO(1, today);
     const days = preset === "1d" ? 1 : preset === "3d" ? 3 : 7;
-    const end =
-      preset === "custom" ? tempForm.endDate : relativeDateISO(days - 1, start);
+    const end = preset === "custom" ? tempForm.endDate : relativeDateISO(days - 1, start);
     setTempForm((cur) => ({
       ...cur,
       preset,
@@ -299,321 +301,142 @@ export default function DistributionPlanningPage() {
     }));
   }
 
+  const [planCode, setPlanCode] = useState("");
+  const { busy, run } = useFlowAction(query.reload, () => {
+    setTempDrawerOpen(false);
+    setFixedDrawerOpen(false);
+    setShiftPlanDrawerOpen(false);
+  });
+  function validTarget(storeId: string, ingredientId: string) {
+    return data.stores.some((s) => s.id === storeId) && plannedIngredients.some((i) => i.id === ingredientId);
+  }
+  function validCups(value: string) {
+    return /^\d+$/.test(value) && Number(value) <= 1000000;
+  }
   function handleSaveTempOverride(e: FormEvent) {
     e.preventDefault();
-    const extraQty = Math.round(Number(tempForm.extraQuantity) || 0);
-    const extraCups = Math.round(Number(tempForm.extraCups) || 0);
-    if (extraQty <= 0) {
-      toast.error("Lượng tăng thêm tạm thời phải lớn hơn 0.");
-      return;
-    }
-    if (tempForm.endDate < tempForm.startDate) {
-      toast.error("Ngày kết thúc không thể nhỏ hơn ngày bắt đầu.");
-      return;
-    }
-    const startMs = Date.parse(`${tempForm.startDate}T00:00:00Z`);
-    const endMs = Date.parse(`${tempForm.endDate}T00:00:00Z`);
-    const durationDays = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
-    const ing = getIngredient(data, tempForm.ingredientId);
-    const fixed = data.masterFixedPlans.find(
-      (m) =>
-        m.storeId === tempForm.storeId &&
-        m.ingredientId === tempForm.ingredientId,
-    );
-
-    const newOv: TemporaryPlanOverride = {
-      id: makeId("tmp-ov"),
-      storeId: tempForm.storeId,
-      ingredientId: tempForm.ingredientId,
-      extraCups,
-      extraQuantity: extraQty,
-      unit: ing?.baseUnit ?? "ml",
-      startDate: tempForm.startDate,
-      endDate: tempForm.endDate,
-      durationDays,
-      reason:
-        tempForm.reason.trim() ||
-        `Báo thiếu đột xuất tại ${tempForm.storeId} (${durationDays} ngày)`,
-      createdBy: currentUser.name,
-      createdAt: today,
-      status: "active",
-    };
-
-    const historyEntry: DistributionHistoryItem | null = tempForm.logImmediateHistory
-      ? {
-        id: makeId("dh"),
-        date: today,
-        storeId: tempForm.storeId,
-        ingredientId: tempForm.ingredientId,
-        fixedQuantity: fixed?.fixedQuantity ?? 0,
-        tempExtraQuantity: extraQty,
-        totalDispatched: (fixed?.fixedQuantity ?? 0) + extraQty,
-        unit: ing?.baseUnit ?? "ml",
-        actionType: "temp_shortage",
-        ticketCode: `BST-${today.slice(5, 7)}${today.slice(8, 10)}-${String(
-          data.distributionHistory.length + 10,
-        )}`,
-        actor: currentUser.name,
-        note: `${newOv.reason} (Hiệu lực ${formatDate(tempForm.startDate)} – ${formatDate(tempForm.endDate)}, giữ nguyên kế hoạch cố định)`,
-      }
-      : null;
-
-    setData((current) => ({
-      ...current,
-      temporaryOverrides: [newOv, ...current.temporaryOverrides],
-      distributionHistory: historyEntry
-        ? [historyEntry, ...current.distributionHistory]
-        : current.distributionHistory,
-    }));
-
-    setTempDrawerOpen(false);
-    toast.success(
-      `Đã thêm +${formatNumber(extraQty)} ${ing?.baseUnit ?? ""} tạm thời (${durationDays} ngày) cho ${tempForm.storeId}. Kế hoạch cố định vẫn được giữ nguyên!`,
+    const { storeId, ingredientId, extraCups, extraQuantity, startDate, endDate, reason } = tempForm;
+    if (
+      !validTarget(storeId, ingredientId) ||
+      !validCups(extraCups) ||
+      !positive(extraQuantity) ||
+      !reason.trim() ||
+      !startDate ||
+      endDate < startDate
+    )
+      return toast.error("Kiểm tra kho, nguyên liệu, số lượng, khoảng ngày và lý do.");
+    void run(
+      () =>
+        saveFlow("plan-overrides", {
+          warehouseId: storeId,
+          inventoryItemId: ingredientId,
+          extraCups: Number(extraCups),
+          extraQuantity,
+          startDate,
+          endDate,
+          reason,
+        }),
+      "Đã lưu điều chỉnh tạm thời",
+      () => setTempDrawerOpen(false),
     );
   }
-
   function handlePromoteToFixed(ov: TemporaryPlanOverride) {
-    const ing = getIngredient(data, ov.ingredientId);
-    setData((current) => {
-      const existingIdx = current.masterFixedPlans.findIndex(
-        (m) => m.storeId === ov.storeId && m.ingredientId === ov.ingredientId,
-      );
-      let nextMaster = [...current.masterFixedPlans];
-      let newFixedQty = ov.extraQuantity;
-
-      if (existingIdx >= 0) {
-        const cur = nextMaster[existingIdx];
-        newFixedQty = cur.fixedQuantity + ov.extraQuantity;
-        nextMaster[existingIdx] = {
-          ...cur,
-          fixedQuantity: newFixedQty,
-          fixedCupsPerDay: cur.fixedCupsPerDay + ov.extraCups,
-          updatedBy: currentUser.name,
-          updatedAt: today,
-        };
-      } else {
-        nextMaster.push({
-          id: makeId("mfp"),
-          storeId: ov.storeId,
-          ingredientId: ov.ingredientId,
-          fixedCupsPerDay: ov.extraCups,
-          fixedQuantity: ov.extraQuantity,
-          unit: ov.unit,
-          ratioPerCupLabel: `Theo định mức chuẩn ${ing?.name ?? ov.ingredientId}`,
-          updatedBy: currentUser.name,
-          updatedAt: today,
-        });
-      }
-
-      const nextOverrides = current.temporaryOverrides.map((item) =>
-        item.id === ov.id
-          ? {
-            ...item,
-            status: "promoted" as const,
-            promotedAt: today,
-            promotedBy: currentUser.name,
-          }
-          : item,
-      );
-
-      const historyLog: DistributionHistoryItem = {
-        id: makeId("dh"),
-        date: today,
-        storeId: ov.storeId,
-        ingredientId: ov.ingredientId,
-        fixedQuantity: newFixedQty,
-        tempExtraQuantity: ov.extraQuantity,
-        totalDispatched: newFixedQty,
-        unit: ov.unit,
-        actionType: "promote_to_fixed",
-        ticketCode: `CD-${today.slice(5, 7)}${today.slice(8, 10)}-${String(
-          current.distributionHistory.length + 11,
-        )}`,
-        actor: currentUser.name,
-        note: `Biến lượng tăng tạm thời (+${formatNumber(ov.extraQuantity)} ${ov.unit}) thành Định mức cố định mới (${formatNumber(newFixedQty)} ${ov.unit}/ngày)`,
-      };
-
-      return {
-        ...current,
-        masterFixedPlans: nextMaster,
-        temporaryOverrides: nextOverrides,
-        distributionHistory: [historyLog, ...current.distributionHistory],
-      };
-    });
-
-    setSelectedCell(null);
-    toast.success(
-      `Đã chuyển +${formatNumber(ov.extraQuantity)} ${ov.unit} thành Kế hoạch cố định mới cho ${ov.storeId}!`,
-    );
+    void run(() => transition("plan-overrides", ov, "promote"), "Đã chuyển thành định mức cố định");
   }
-
   function handleExpireOverride(ov: TemporaryPlanOverride) {
-    setData((current) => ({
-      ...current,
-      temporaryOverrides: current.temporaryOverrides.map((item) =>
-        item.id === ov.id ? { ...item, status: "expired" } : item,
-      ),
-    }));
-    setSelectedCell(null);
-    toast.info(`Đã kết thúc điều chỉnh tạm thời tại ${ov.storeId}; mức phân phối quay về kế hoạch cố định.`);
+    void run(() => transition("plan-overrides", ov, "expire"), "Đã kết thúc điều chỉnh");
   }
-
+  function editFixed(storeId: string, ingredientId: string) {
+    const row = data.masterFixedPlans.find((f) => f.storeId === storeId && f.ingredientId === ingredientId);
+    setFixedForm({
+      storeId,
+      ingredientId,
+      fixedQuantity: String(row?.fixedQuantity ?? ""),
+      fixedCupsPerDay: String(row?.fixedCupsPerDay ?? 0),
+      lockVersion: row?.lockVersion ?? null,
+    });
+  }
   function handleSaveFixedPlan(e: FormEvent) {
     e.preventDefault();
-    const fixedQuantity = Math.round(Number(fixedForm.fixedQuantity) || 0);
-    const fixedCupsPerDay = Math.round(Number(fixedForm.fixedCupsPerDay) || 0);
-    if (fixedQuantity <= 0) {
-      toast.error("Định mức cố định phải lớn hơn 0.");
-      return;
-    }
-    const ing = getIngredient(data, fixedForm.ingredientId);
-    setData((current) => {
-      const idx = current.masterFixedPlans.findIndex(
-        (m) =>
-          m.storeId === fixedForm.storeId &&
-          m.ingredientId === fixedForm.ingredientId,
-      );
-      const next = [...current.masterFixedPlans];
-      const payload: MasterFixedPlan = {
-        id: idx >= 0 ? next[idx].id : makeId("mfp"),
-        storeId: fixedForm.storeId,
-        ingredientId: fixedForm.ingredientId,
-        fixedCupsPerDay,
-        fixedQuantity,
-        unit: ing?.baseUnit ?? "ml",
-        ratioPerCupLabel: fixedForm.ratioPerCupLabel.trim() || "Theo công thức chuẩn",
-        f1ToF0RatioLabel: idx >= 0 ? next[idx].f1ToF0RatioLabel : undefined,
-        updatedBy: currentUser.name,
-        updatedAt: today,
-      };
-      if (idx >= 0) next[idx] = payload;
-      else next.unshift(payload);
-
-      return { ...current, masterFixedPlans: next };
-    });
-    setFixedDrawerOpen(false);
-    toast.success(`Đã lưu Kế hoạch cố định cho ${fixedForm.storeId}.`);
+    const { storeId, ingredientId, fixedCupsPerDay, fixedQuantity, lockVersion } = fixedForm;
+    if (!validTarget(storeId, ingredientId) || !validCups(fixedCupsPerDay) || !validQty(fixedQuantity))
+      return toast.error("Kiểm tra kho, nguyên liệu và định mức.");
+    void run(
+      () =>
+        saveFlow(
+          "fixed-plans",
+          {
+            warehouseId: storeId,
+            inventoryItemId: ingredientId,
+            fixedCupsPerDay: Number(fixedCupsPerDay),
+            fixedQuantity,
+            lockVersion,
+          },
+          "PUT",
+        ),
+      "Đã lưu định mức cố định",
+      () => setFixedDrawerOpen(false),
+    );
   }
-
-  // Per-shift plan workflow preserved cleanly
   function handleCreateShiftPlan(e: FormEvent) {
     e.preventDefault();
-    const qty = Math.round(Number(shiftForm.quantity) || 0);
-    const cups = Math.round(Number(shiftForm.expectedCups) || 0);
-    if (qty <= 0) {
-      toast.error("Số lượng kế hoạch theo ca phải lớn hơn 0.");
-      return;
-    }
-    const ing = getIngredient(data, shiftForm.ingredientId);
-    const nextCode = `KH-${today.slice(2, 4)}${today.slice(5, 7)}-${String(
-      data.plans.length + 1,
-    ).padStart(2, "0")}`;
-    const newPlan: DistributionPlan = {
-      id: makeId("plan"),
-      code: nextCode,
-      storeId: shiftForm.storeId,
-      date: shiftForm.date,
-      shift: shiftForm.shift,
-      expectedCups: cups,
-      lines: [
-        {
-          id: makeId("pl"),
-          ingredientId: shiftForm.ingredientId,
-          quantity: qty,
-          approvedQuantity: null,
-          unit: ing?.baseUnit ?? "ml",
-        },
-      ],
-      batchIds: [],
-      status: "draft",
-      note: shiftForm.note.trim() || "Kế hoạch phân bổ theo ca.",
-    };
-    setData((current) => ({ ...current, plans: [newPlan, ...current.plans] }));
-    setShiftPlanDrawerOpen(false);
-    toast.success(`Đã tạo kế hoạch ca ${nextCode}.`);
+    const { storeId, ingredientId, date, shift, expectedCups, quantity, note } = shiftForm;
+    if (!validTarget(storeId, ingredientId) || !validCups(expectedCups) || !positive(quantity) || !date)
+      return toast.error("Kiểm tra kho, ngày, nguyên liệu và số lượng.");
+    void run(
+      () =>
+        saveFlow("plans", {
+          code: planCode,
+          warehouseId: storeId,
+          date,
+          shift,
+          expectedCups: Number(expectedCups),
+          lines: [{ inventoryItemId: ingredientId, quantity }],
+          note,
+        }),
+      "Đã lưu kế hoạch ca",
+      () => setShiftPlanDrawerOpen(false),
+    );
   }
-
   function handleSendPlanForApproval(plan: DistributionPlan) {
-    setData((current) => ({
-      ...current,
-      plans: current.plans.map((p) =>
-        p.id === plan.id ? { ...p, status: "pending" } : p,
-      ),
-    }));
-    toast.info(`Đã gửi duyệt kế hoạch ${plan.code}.`);
+    void run(() => transition("plans", plan, "submit"), "Đã gửi duyệt");
   }
-
   function handleApproveShiftPlan(plan: DistributionPlan) {
-    const kitchenStockByIng = new Map<string, number>();
-    for (const lot of data.lots) {
-      if (lot.location === "kitchen" || lot.location === "central") {
-        const usable = usableLotQuantity(lot, today);
-        if (usable > 0) {
-          kitchenStockByIng.set(
-            lot.ingredientId,
-            (kitchenStockByIng.get(lot.ingredientId) ?? 0) + usable,
-          );
-        }
-      }
-    }
-
-    for (const line of plan.lines) {
-      const avail = kitchenStockByIng.get(line.ingredientId) ?? 0;
-      if (avail < line.quantity) {
-        const ing = getIngredient(data, line.ingredientId);
-        toast.warning(
-          `Tồn Kho Tổng/Bếp cho "${ing?.name ?? line.ingredientId}" còn ${formatNumber(avail)} ${line.unit} (< ${formatNumber(line.quantity)}). Đã duyệt kèm lưu ý cần nấu thêm mẻ.`,
-        );
-      }
-    }
-
-    setData((current) => ({
-      ...current,
-      plans: current.plans.map((p) =>
-        p.id === plan.id
-          ? {
-            ...p,
-            status: "approved",
-            lines: p.lines.map((l) => ({
-              ...l,
-              approvedQuantity: l.quantity,
-            })),
-          }
-          : p,
-      ),
-    }));
-    toast.success(`Đã phê duyệt kế hoạch theo ca ${plan.code}.`);
+    if (!manage || plan.createdBy === actor?.id || busy) return;
+    const lines = plan.lines.map(line => ({ id: line.id, approvedQuantity: String(line.quantity) }));
+    if (!lines.every(line => validQty(line.approvedQuantity))) return toast.error("Số lượng đề xuất không hợp lệ.");
+    void run(() => transition("plans", plan, "approve", { lines }), "Đã phê duyệt kế hoạch");
   }
 
   // History filtering + CSV export
   const filteredHistory = useMemo(() => {
-    return data.distributionHistory.filter((item) => {
+    return (history.data ?? []).filter((item) => {
       if (activeBranch !== "ALL" && item.storeId !== activeBranch) return false;
-      if (
-        ui.historyActionFilter !== "all" &&
-        item.actionType !== ui.historyActionFilter
-      ) {
+      if (ui.historyActionFilter !== "all" && item.actionType !== ui.historyActionFilter) {
         return false;
       }
       return true;
     });
-  }, [data.distributionHistory, activeBranch, ui.historyActionFilter]);
+  }, [history.data, activeBranch, ui.historyActionFilter]);
 
   function exportHistoryCsv() {
     const header =
-      "Ngay,Ma phieu,Chi nhanh,Nguyen lieu,Co dinh,Tam thoi (+),Tong cap,Don vi,Loai su kien,Nguoi thuc hien,Ghi chu";
+      "Ngay,Ma phieu,Kho nhan,Nguyen lieu,De xuat,Thuc nhan,Thuc cap,Don vi,Trang thai,Nguoi giao,Ghi chu";
     const lines = filteredHistory.map((h) => {
       const ing = getIngredient(data, h.ingredientId);
-      const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
+      const esc = (s: string) =>
+        `"${String(s)
+          .replace(/^\s*[=+@-]/, "'String(s).")
+          .replace(/"/g, '""')}"`;
       return [
         h.date,
-        h.ticketCode,
-        h.storeId,
+        esc(h.ticketCode),
+        esc(getStore(data, h.storeId)?.name ?? h.storeId),
         esc(ing?.name ?? h.ingredientId),
-        h.fixedQuantity,
-        h.tempExtraQuantity,
+        h.proposed,
+        h.received ?? "",
         h.totalDispatched,
-        h.unit,
+        esc(h.unit),
         esc(ACTION_LABEL[h.actionType]),
         esc(h.actor),
         esc(h.note),
@@ -633,11 +456,7 @@ export default function DistributionPlanningPage() {
 
   const selectedCellDetail = useMemo(() => {
     if (!selectedCell) return null;
-    const cell = getCellData(
-      selectedCell.storeId,
-      selectedCell.ingredientId,
-      selectedCell.dateISO,
-    );
+    const cell = getCellData(selectedCell.storeId, selectedCell.ingredientId, selectedCell.dateISO);
     const store = getStore(data, selectedCell.storeId);
     const ing = getIngredient(data, selectedCell.ingredientId);
     return { ...selectedCell, ...cell, store, ing };
@@ -646,60 +465,58 @@ export default function DistributionPlanningPage() {
 
   // Hierarchy data (2 flows: F0 -> F1 -> Dish and F0 -> Dish)
   const f1Ingredients = useMemo(
-    () =>
-      data.ingredients.filter((ing) => ing.tier === "F1"),
+    () => data.ingredients.filter((ing) => ing.tier === "F1"),
     [data.ingredients],
   );
   const f0DirectIngredients = useMemo(
     () =>
-      data.ingredients.filter((ing) => ing.flowType === "F0_DIRECT_TO_DISH"),
-    [data.ingredients],
+      data.ingredients.filter(
+        (ing) =>
+          ing.tier === "F0" &&
+          data.recipes.some(
+            (r) => r.kind === "drink" && r.ingredients.some((l) => l.ingredientId === ing.id),
+          ),
+      ),
+    [data.ingredients, data.recipes],
   );
 
   return (
     <div>
+      <InventoryError message={query.error} retry={query.reload} />
+      <InventoryError message={history.error} retry={history.reload} />
+      {query.loading && <p role="status">Đang tải dữ liệu…</p>}{" "}
       <div className="page-header !mb-4">
         <div>
           <ManagementBreadcrumb />
           <h1 className="page-title">Kế hoạch chuẩn bị Kho Tổng &amp; Phân phối</h1>
           <p className="page-subtitle">
-            Tách biệt định mức chuẩn cố định, điều chỉnh tạm thời theo khoảng ngày và cây phân cấp F0 → F1 → Món.
+            Tách biệt định mức chuẩn cố định, điều chỉnh tạm thời theo khoảng ngày và cây phân cấp F0 → F1 →
+            Món.
           </p>
         </div>
 
         <div className="page-header-actions flex-wrap">
           {canEditPlans && (
             <>
-              {isChainOwner && (
+              {manage && (
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => {
-                    setFixedForm({
-                      storeId: activeBranch !== "ALL" ? activeBranch : "CN01",
-                      ingredientId: activeIngredientId,
-                      fixedCupsPerDay: "200",
-                      fixedQuantity: "36000",
-                      ratioPerCupLabel: "180 ml / 1 ly",
-                    });
+                    editFixed(defaultStore, activeIngredientId);
                     setFixedDrawerOpen(true);
                   }}
                 >
                   Đặt định mức cố định
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => openTempOverrideDrawer()}
-              >
+              <button type="button" className="btn btn-primary" onClick={() => openTempOverrideDrawer()}>
                 + Báo thiếu / Thêm tạm thời
               </button>
             </>
           )}
         </div>
       </div>
-
       {/* Scope Bar */}
       <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
@@ -707,13 +524,13 @@ export default function DistributionPlanningPage() {
           value={activeBranch}
           onChange={(next) => {
             setSelectedCell(null);
-            setUi(p => ({ ...p, branch: next }));
+            setUi((p) => ({ ...p, branch: next }));
           }}
           stores={data.stores}
           allLabel="Toàn chuỗi (Kho Tổng)"
           info={<InfoTip
               title="Quy tắc 2 lớp: Cố định & Tạm thời"
-            summary="Kế hoạch cố định là định mức ngày gốc tại Kho Tổng. Khi chi nhánh báo thiếu đột xuất, lượng tăng tạm thời chỉ cộng trong khoảng ngày hiệu lực và tự hết hạn — không làm lệch kế hoạch các tuần tiếp theo trừ khi được chọn Biến thành cố định."
+          summary="Kế hoạch cố định là định mức ngày gốc tại Kho Tổng. Khi chi nhánh báo thiếu đột xuất, lượng tăng tạm thời chỉ cộng trong khoảng ngày hiệu lực và tự hết hạn — không làm lệch kế hoạch các tuần tiếp theo trừ khi được chọn Biến thành cố định."
           />}
         />
       </PageFilter>
@@ -750,14 +567,13 @@ export default function DistributionPlanningPage() {
           {
             key: "history",
             label: "Lịch sử phân phối",
-            value: String(filteredHistory.length),
+            value: history.data ? String(filteredHistory.length) : "—",
             subLabel: "Nhật ký phân phối",
             icon: "clipboard",
             tone: "purple",
           },
         ]}
       />
-
       {/* Top Navigation SegmentedControl */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <SegmentedControl<PlanningTab>
@@ -769,7 +585,7 @@ export default function DistributionPlanningPage() {
             {
               value: "history",
               label: "Lịch sử phân phối",
-              badge: filteredHistory.length,
+              badge: history.data ? filteredHistory.length : undefined,
             },
             {
               value: "shifts",
@@ -779,7 +595,6 @@ export default function DistributionPlanningPage() {
           ]}
         />
       </div>
-
       {/* TAB 1: CALENDAR-GRID MATRIX */}
       {ui.tab === "matrix" && (
         <div className="space-y-3">
@@ -790,7 +605,7 @@ export default function DistributionPlanningPage() {
                 value={activeIngredientId}
                 onChange={(next) => {
                   setSelectedCell(null);
-                  setUi(p => ({ ...p, ingredientId: next }));
+                  setUi((p) => ({ ...p, ingredientId: next }));
                 }}
                 options={plannedIngredients.map((ing) => ({
                   value: ing.id,
@@ -804,7 +619,7 @@ export default function DistributionPlanningPage() {
                 id="planning-date"
                 className="form-input"
                 value={selectedDate}
-                onChange={event => {
+                onChange={(event) => {
                   if (event.target.value) selectDate(event.target.value);
                 }}
               />
@@ -815,7 +630,7 @@ export default function DistributionPlanningPage() {
                 value={String(ui.horizon) as "7" | "14" | "30"}
                 onChange={(next) => {
                   setSelectedCell(null);
-                  setUi(p => ({ ...p, horizon: Number(next) as HorizonDays }));
+                  setUi((p) => ({ ...p, horizon: Number(next) as HorizonDays }));
                 }}
                 options={[
                   { value: "7", label: "7 ngày" },
@@ -831,7 +646,15 @@ export default function DistributionPlanningPage() {
                   className="btn btn-secondary"
                   onClick={() => selectDate(relativeDateISO(-ui.horizon, selectedDate))}
                 >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    aria-hidden="true"
+                  >
                     <polyline points="15 18 9 12 15 6" />
                   </svg>
                 </button>
@@ -848,7 +671,15 @@ export default function DistributionPlanningPage() {
                   className="btn btn-secondary"
                   onClick={() => selectDate(relativeDateISO(ui.horizon, selectedDate))}
                 >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    aria-hidden="true"
+                  >
                     <polyline points="9 18 15 12 9 6" />
                   </svg>
                 </button>
@@ -861,18 +692,15 @@ export default function DistributionPlanningPage() {
               <div className="space-y-1 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-[var(--heading-color)]">
-                    {selectedCellDetail.store?.id} · {selectedCellDetail.store?.name}
+                    {selectedCellDetail.store?.code} · {selectedCellDetail.store?.name}
                   </span>
                   <span className="text-[var(--muted)]">•</span>
-                  <span className="font-medium">
-                    Ngày {formatDate(selectedCellDetail.dateISO)}
-                  </span>
+                  <span className="font-medium">Ngày {formatDate(selectedCellDetail.dateISO)}</span>
                   <span className="text-[var(--muted)]">•</span>
                   <span>
                     Cố định gốc:{" "}
                     <strong className="tabular-nums">
-                      {formatNumber(selectedCellDetail.fixedQty)}{" "}
-                      {selectedCellDetail.ing?.baseUnit}
+                      {formatNumber(selectedCellDetail.fixedQty)} {selectedCellDetail.ing?.baseUnit}
                     </strong>
                     {selectedCellDetail.fixed && (
                       <span className="text-[var(--muted)]">
@@ -892,10 +720,9 @@ export default function DistributionPlanningPage() {
                           <strong className="tabular-nums">
                             +{formatNumber(ov.extraQuantity)} {ov.unit}
                           </strong>{" "}
-                          ({formatDate(ov.startDate)} → {formatDate(ov.endDate)}) · Lý do: “
-                          {ov.reason}”
+                          ({formatDate(ov.startDate)} → {formatDate(ov.endDate)}) · Lý do: “{ov.reason}”
                         </span>
-                        {isChainOwner && (
+                        {manage && (
                           <ConfirmInline
                             triggerLabel="Biến thành cố định"
                             confirmText={`Cộng +${formatNumber(ov.extraQuantity)} vào định mức ngày?`}
@@ -903,7 +730,7 @@ export default function DistributionPlanningPage() {
                             onConfirm={() => handlePromoteToFixed(ov)}
                           />
                         )}
-                        {canEditPlans && (
+                        {manage && (
                           <ConfirmInline
                             triggerLabel="Kết thúc sớm"
                             confirmText="Hủy phần tăng tạm thời?"
@@ -959,17 +786,14 @@ export default function DistributionPlanningPage() {
                     {visibleDays.map((day) => (
                       <th
                         key={day.iso}
-                        className={`text-center min-w-[104px] ${day.isToday
-                          ? "bg-sky-50/70 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300"
-                          : ""
-                          }`}
+                        className={`text-center min-w-[104px] ${
+                          day.isToday ? "bg-sky-50/70 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300" : ""
+                        }`}
                       >
                         <div className="font-semibold">
                           {day.weekday} · {day.shortLabel}
                         </div>
-                        {day.isToday && (
-                          <div className="text-[10px] font-normal">Hôm nay</div>
-                        )}
+                        {day.isToday && <div className="text-[10px] font-normal">Hôm nay</div>}
                       </th>
                     ))}
                   </tr>
@@ -977,15 +801,13 @@ export default function DistributionPlanningPage() {
                 <tbody>
                   {matrixStores.map((store) => {
                     const fixed = data.masterFixedPlans.find(
-                      (m) =>
-                        m.storeId === store.id &&
-                        m.ingredientId === activeIngredientId,
+                      (m) => m.storeId === store.id && m.ingredientId === activeIngredientId,
                     );
                     return (
                       <tr key={store.id}>
                         <td className="sticky left-0 bg-[var(--surface)] z-10 border-r border-[var(--border)]">
                           <div className="font-semibold text-[var(--text)]">
-                            {store.id} · {store.name}
+                            {store.code} · {store.name}
                           </div>
                           <div className="text-[11px] text-[var(--muted)]">
                             {fixed
@@ -994,11 +816,7 @@ export default function DistributionPlanningPage() {
                           </div>
                         </td>
                         {visibleDays.map((day) => {
-                          const cell = getCellData(
-                            store.id,
-                            activeIngredientId,
-                            day.iso,
-                          );
+                          const cell = getCellData(store.id, activeIngredientId, day.iso);
                           const isSelected =
                             selectedCell?.storeId === store.id &&
                             selectedCell?.dateISO === day.iso &&
@@ -1007,12 +825,13 @@ export default function DistributionPlanningPage() {
                           return (
                             <td
                               key={day.iso}
-                              className={`text-center p-1.5 cursor-pointer transition-colors ${isSelected
-                                ? "ring-2 ring-inset ring-sky-500 bg-sky-50 dark:bg-sky-950/40"
-                                : hasTemp
-                                  ? "bg-sky-50/50 dark:bg-sky-950/20 hover:bg-sky-100/60"
-                                  : "hover:bg-[var(--background)]"
-                                }`}
+                              className={`text-center p-1.5 cursor-pointer transition-colors ${
+                                isSelected
+                                  ? "ring-2 ring-inset ring-sky-500 bg-sky-50 dark:bg-sky-950/40"
+                                  : hasTemp
+                                    ? "bg-sky-50/50 dark:bg-sky-950/20 hover:bg-sky-100/60"
+                                    : "hover:bg-[var(--background)]"
+                              }`}
                               onClick={() =>
                                 setSelectedCell({
                                   storeId: store.id,
@@ -1029,9 +848,7 @@ export default function DistributionPlanningPage() {
                                   +{formatNumber(cell.extraQty)} (tạm)
                                 </div>
                               ) : (
-                                <div className="text-[10px] text-[var(--muted)]">
-                                  cố định
-                                </div>
+                                <div className="text-[10px] text-[var(--muted)]">cố định</div>
                               )}
                             </td>
                           );
@@ -1043,18 +860,13 @@ export default function DistributionPlanningPage() {
                   {/* Central Kitchen Summary Row */}
                   <tr className="bg-[var(--background)] font-semibold border-t-2 border-[var(--border)]">
                     <td className="sticky left-0 bg-[var(--background)] z-10 border-r border-[var(--border)]">
-                      <div className="text-[var(--heading-color)]">
-                        TỔNG KHO TỔNG CHUẨN BỊ
-                      </div>
+                      <div className="text-[var(--heading-color)]">TỔNG KHO TỔNG CHUẨN BỊ</div>
                       <div className="text-[11px] font-normal text-[var(--muted)]">
                         Đơn vị: {activeIngredient?.baseUnit ?? "ml"} (Cố định + Tạm thời)
                       </div>
                     </td>
                     {centralDailyTotals.map((col) => (
-                      <td
-                        key={col.dateISO}
-                        className="text-center tabular-nums text-[var(--heading-color)]"
-                      >
+                      <td key={col.dateISO} className="text-center tabular-nums text-[var(--heading-color)]">
                         <div>{formatNumber(col.totalSum)}</div>
                         {col.tempSum > 0 && (
                           <div className="text-[10px] text-sky-600 dark:text-sky-400">
@@ -1070,7 +882,6 @@ export default function DistributionPlanningPage() {
           </div>
         </div>
       )}
-
       {/* TAB 2: TWO-STREAM INGREDIENT HIERARCHY (F0 -> F1 -> Món & F0 -> Món) */}
       {ui.tab === "hierarchy" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1090,9 +901,7 @@ export default function DistributionPlanningPage() {
 
             <div className="space-y-3">
               {f1Ingredients.map((f1) => {
-                const prepRec = data.recipes.find(
-                  (r) => r.kind === "prep" && r.outputIngredientId === f1.id,
-                );
+                const prepRec = data.recipes.find((r) => r.kind === "prep" && r.outputIngredientId === f1.id);
                 const linkedDrinks = data.recipes.filter(
                   (r) =>
                     r.kind === "drink" &&
@@ -1132,9 +941,7 @@ export default function DistributionPlanningPage() {
                         <div className="text-[10px] font-bold uppercase text-sky-700 dark:text-sky-300">
                           F1 · Bếp trung tâm
                         </div>
-                        <div className="font-semibold text-[var(--heading-color)] mt-0.5">
-                          {f1.name}
-                        </div>
+                        <div className="font-semibold text-[var(--heading-color)] mt-0.5">{f1.name}</div>
                         {prepRec && (
                           <div className="text-[11px] text-[var(--muted)] tabular-nums">
                             1 mẻ thu {formatNumber(prepRec.yieldQuantity)} {prepRec.yieldUnit}
@@ -1149,9 +956,7 @@ export default function DistributionPlanningPage() {
                         </div>
                         {linkedDrinks.slice(0, 3).map((rec) => {
                           const prod = data.products.find((p) => p.id === rec.productId);
-                          const usage = rec.ingredients.find(
-                            (l) => l.ingredientId === f1.id,
-                          );
+                          const usage = rec.ingredients.find((l) => l.ingredientId === f1.id);
                           return (
                             <div key={rec.id} className="mt-0.5 text-[11px] text-[var(--text)] truncate">
                               • {prod?.name ?? rec.code} ({rec.size}):{" "}
@@ -1186,9 +991,7 @@ export default function DistributionPlanningPage() {
             <div className="space-y-3">
               {f0DirectIngredients.map((f0) => {
                 const linkedDrinks = data.recipes.filter(
-                  (r) =>
-                    r.kind === "drink" &&
-                    r.ingredients.some((l) => l.ingredientId === f0.id),
+                  (r) => r.kind === "drink" && r.ingredients.some((l) => l.ingredientId === f0.id),
                 );
                 return (
                   <div
@@ -1203,9 +1006,7 @@ export default function DistributionPlanningPage() {
                         <div className="font-semibold text-[var(--heading-color)] mt-0.5">
                           {f0.code} · {f0.name}
                         </div>
-                        <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                          {f0.thresholdRuleText}
-                        </div>
+                        <div className="text-[11px] text-[var(--muted)] mt-0.5">{f0.thresholdRuleText}</div>
                       </div>
 
                       <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5">
@@ -1219,9 +1020,7 @@ export default function DistributionPlanningPage() {
                         ) : (
                           linkedDrinks.slice(0, 4).map((rec) => {
                             const prod = data.products.find((p) => p.id === rec.productId);
-                            const usage = rec.ingredients.find(
-                              (l) => l.ingredientId === f0.id,
-                            );
+                            const usage = rec.ingredients.find((l) => l.ingredientId === f0.id);
                             return (
                               <div key={rec.id} className="mt-0.5 text-[11px] text-[var(--text)] truncate">
                                 • {prod?.name ?? rec.code} ({rec.size}):{" "}
@@ -1241,7 +1040,6 @@ export default function DistributionPlanningPage() {
           </section>
         </div>
       )}
-
       {/* TAB 3: DISTRIBUTION & OVERRIDE HISTORY */}
       {ui.tab === "history" && (
         <>
@@ -1250,14 +1048,12 @@ export default function DistributionPlanningPage() {
               <SegmentedControl<"all" | DistributionHistoryItem["actionType"]>
                 ariaLabel="Loại biến động"
                 value={ui.historyActionFilter}
-                onChange={(next) =>
-                  setUi((p) => ({ ...p, historyActionFilter: next }))
-                }
+                onChange={(next) => setUi((p) => ({ ...p, historyActionFilter: next }))}
                 options={[
                   { value: "all", label: "Tất cả" },
-                  { value: "periodic", label: "Định kỳ cố định" },
-                  { value: "temp_shortage", label: "Bổ sung tạm thời" },
-                  { value: "promote_to_fixed", label: "Đã chuyển cố định" },
+                  { value: "in-transit", label: "Đang giao" },
+                  { value: "received", label: "Đã nhận" },
+                  { value: "discrepancy", label: "Chênh lệch" },
                 ]}
               />
             </PageFilterField>
@@ -1266,6 +1062,7 @@ export default function DistributionPlanningPage() {
               type="button"
               className="btn btn-secondary"
               onClick={exportHistoryCsv}
+              disabled={!filteredHistory.length}
             >
               Xuất CSV lịch sử
             </button>
@@ -1273,7 +1070,15 @@ export default function DistributionPlanningPage() {
           </PageFilter>
           <section className="card p-0 overflow-hidden">
           {filteredHistory.length === 0 ? (
-            <EmptyState title="Chưa có lịch sử phân phối phù hợp bộ lọc." />
+            <EmptyState
+              title={
+                history.loading
+                  ? "Đang tải lịch sử…"
+                  : history.error
+                    ? "Không thể tải lịch sử."
+                    : "Chưa có lịch sử phân phối phù hợp bộ lọc."
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="data-table text-xs">
@@ -1282,8 +1087,8 @@ export default function DistributionPlanningPage() {
                     <th>Ngày &amp; Phiếu</th>
                     <th>Chi nhánh</th>
                     <th>Nguyên liệu</th>
-                    <th className="text-right">Cố định gốc</th>
-                    <th className="text-right">Tạm thời (+)</th>
+                    <th className="text-right">Đề xuất</th>
+                    <th className="text-right">Thực nhận</th>
                     <th className="text-right">Tổng đã cấp</th>
                     <th>Loại biến động</th>
                     <th>Người thực hiện &amp; Ghi chú</th>
@@ -1295,22 +1100,16 @@ export default function DistributionPlanningPage() {
                     return (
                       <tr key={item.id}>
                         <td>
-                          <div className="font-mono font-semibold text-[var(--text)]">
-                            {item.ticketCode}
-                          </div>
-                          <div className="text-[11px] text-[var(--muted)]">
-                            {formatDate(item.date)}
-                          </div>
+                          <div className="font-mono font-semibold text-[var(--text)]">{item.ticketCode}</div>
+                          <div className="text-[11px] text-[var(--muted)]">{formatDate(item.date)}</div>
                         </td>
-                        <td className="font-semibold">{item.storeId}</td>
+                        <td>{getStore(data, item.storeId)?.name ?? item.storeId}</td>
                         <td>{ing?.name ?? item.ingredientId}</td>
                         <td className="text-right tabular-nums">
-                          {formatNumber(item.fixedQuantity)} {item.unit}
+                          {formatNumber(item.proposed)} {item.unit}
                         </td>
                         <td className="text-right tabular-nums text-sky-600 dark:text-sky-400 font-medium">
-                          {item.tempExtraQuantity > 0
-                            ? `+${formatNumber(item.tempExtraQuantity)} ${item.unit}`
-                            : "—"}
+                          {item.received === null ? "—" : formatNumber(item.received) + " " + item.unit}
                         </td>
                         <td className="text-right tabular-nums font-bold text-[var(--heading-color)]">
                           {formatNumber(item.totalDispatched)} {item.unit}
@@ -1322,9 +1121,7 @@ export default function DistributionPlanningPage() {
                           />
                         </td>
                         <td className="max-w-[260px]">
-                          <div className="font-medium text-[var(--text)]">
-                            {item.actor}
-                          </div>
+                          <div className="font-medium text-[var(--text)]">{item.actor}</div>
                           <div className="text-[11px] text-[var(--muted)] truncate" title={item.note}>
                             {item.note}
                           </div>
@@ -1339,7 +1136,6 @@ export default function DistributionPlanningPage() {
         </section>
         </>
       )}
-
       {/* TAB 4: PER-SHIFT DISTRIBUTION PLANS */}
       {ui.tab === "shifts" && (
         <section className="card p-0 overflow-hidden">
@@ -1351,7 +1147,19 @@ export default function DistributionPlanningPage() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => setShiftPlanDrawerOpen(true)}
+                onClick={() => {
+                  setPlanCode(documentCode("KH"));
+                  setShiftForm({
+                    storeId: defaultStore,
+                    ingredientId: activeIngredientId,
+                    date: selectedDate,
+                    shift: "Ca sáng",
+                    quantity: "",
+                    expectedCups: "0",
+                    note: "",
+                  });
+                  setShiftPlanDrawerOpen(true);
+                }}
               >
                 + Tạo kế hoạch ca
               </button>
@@ -1371,21 +1179,19 @@ export default function DistributionPlanningPage() {
               </thead>
               <tbody>
                 {data.plans
-                  .filter(
-                    (p) => activeBranch === "ALL" || p.storeId === activeBranch,
-                  )
+                  .filter((p) => activeBranch === "ALL" || p.storeId === activeBranch)
                   .map((plan) => (
                     <tr key={plan.id}>
                       <td className="font-mono font-semibold">{plan.code}</td>
                       <td>
-                        <div className="font-semibold">{plan.storeId}</div>
+                        <div className="font-semibold">
+                          {getStore(data, plan.storeId)?.name ?? plan.storeId}
+                        </div>
                         <div className="text-[11px] text-[var(--muted)]">
                           {formatDate(plan.date)} · {plan.shift}
                         </div>
                       </td>
-                      <td className="tabular-nums font-medium">
-                        {formatNumber(plan.expectedCups)} ly
-                      </td>
+                      <td className="tabular-nums font-medium">{formatNumber(plan.expectedCups)} ly</td>
                       <td>
                         {plan.lines.map((l) => {
                           const ing = getIngredient(data, l.ingredientId);
@@ -1394,13 +1200,12 @@ export default function DistributionPlanningPage() {
                               {ing?.name ?? l.ingredientId}:{" "}
                               <strong className="tabular-nums">
                                 {formatNumber(l.quantity)} {l.unit}
+                                {l.approvedQuantity !== null && " · Duyệt " + l.approvedQuantity}
                               </strong>
                             </div>
                           );
                         })}
-                        <div className="text-[11px] text-[var(--muted)]">
-                          {plan.note}
-                        </div>
+                        <div className="text-[11px] text-[var(--muted)]">{plan.note}</div>
                       </td>
                       <td>
                         <StatusPill
@@ -1418,7 +1223,7 @@ export default function DistributionPlanningPage() {
                             Gửi duyệt
                           </button>
                         )}
-                        {plan.status === "pending" && isChainOwner && (
+                        {plan.status === "pending" && manage && plan.createdBy !== actor?.id && (
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
@@ -1428,9 +1233,7 @@ export default function DistributionPlanningPage() {
                           </button>
                         )}
                         {plan.status === "approved" && (
-                          <span className="text-[11px] text-emerald-600 font-medium">
-                            Đã chốt cấp phát
-                          </span>
+                          <span className="text-[11px] text-emerald-600 font-medium">Đã chốt cấp phát</span>
                         )}
                       </td>
                     </tr>
@@ -1440,7 +1243,6 @@ export default function DistributionPlanningPage() {
           </div>
         </section>
       )}
-
       {/* DetailModal 1: Report Shortage / Add Temporary Override */}
       <DetailModal
         isOpen={tempDrawerOpen}
@@ -1449,28 +1251,16 @@ export default function DistributionPlanningPage() {
         subtitle="Chỉ cộng thêm vào khoảng ngày chọn, tự động quay về kế hoạch cố định khi hết hạn"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setTempDrawerOpen(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setTempDrawerOpen(false)}>
               Hủy
             </button>
-            <button
-              type="submit"
-              form="temp-override-form"
-              className="btn btn-primary"
-            >
+            <button type="submit" disabled={busy} form="temp-override-form" className="btn btn-primary">
               Lưu điều chỉnh tạm thời
             </button>
           </div>
         }
       >
-        <form
-          id="temp-override-form"
-          onSubmit={handleSaveTempOverride}
-          className="space-y-4"
-        >
+        <form id="temp-override-form" onSubmit={handleSaveTempOverride} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="form-label" htmlFor="temp-store">
@@ -1481,13 +1271,11 @@ export default function DistributionPlanningPage() {
                 className="form-input form-select"
                 value={tempForm.storeId}
                 disabled={Boolean(branchScope)}
-                onChange={(e) =>
-                  setTempForm((cur) => ({ ...cur, storeId: e.target.value }))
-                }
+                onChange={(e) => setTempForm((cur) => ({ ...cur, storeId: e.target.value }))}
               >
                 {data.stores.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.id} · {s.name}
+                    {s.code} · {s.name}
                   </option>
                 ))}
               </select>
@@ -1530,31 +1318,27 @@ export default function DistributionPlanningPage() {
                 onChange={(e) => {
                   const cups = Number(e.target.value) || 0;
                   const fixed = data.masterFixedPlans.find(
-                    (m) =>
-                      m.storeId === tempForm.storeId &&
-                      m.ingredientId === tempForm.ingredientId,
+                    (m) => m.storeId === tempForm.storeId && m.ingredientId === tempForm.ingredientId,
                   );
                   const perCup =
-                    fixed && fixed.fixedCupsPerDay > 0
-                      ? Math.round(fixed.fixedQuantity / fixed.fixedCupsPerDay)
-                      : 180;
+                    fixed && fixed.fixedCupsPerDay > 0 ? fixed.fixedQuantity / fixed.fixedCupsPerDay : 0;
                   setTempForm((cur) => ({
                     ...cur,
                     extraCups: e.target.value,
-                    extraQuantity: String(cups * perCup),
+                    extraQuantity: perCup ? String(Number((cups * perCup).toFixed(3))) : cur.extraQuantity,
                   }));
                 }}
               />
             </div>
             <div>
               <label className="form-label" htmlFor="temp-qty">
-                Lượng thêm ({" "}
-                {getIngredient(data, tempForm.ingredientId)?.baseUnit ?? "ml"} ) *
+                Lượng thêm ( {getIngredient(data, tempForm.ingredientId)?.baseUnit ?? "ml"} ) *
               </label>
               <input
                 id="temp-qty"
                 type="number"
-                min={1}
+                min="0.001"
+                step="0.001"
                 className="form-input tabular-nums"
                 value={tempForm.extraQuantity}
                 onChange={(e) =>
@@ -1583,10 +1367,11 @@ export default function DistributionPlanningPage() {
                   key={key}
                   type="button"
                   onClick={() => applyTempPreset(key)}
-                  className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${tempForm.preset === key
-                    ? "bg-sky-600 text-white border-sky-600 font-medium"
-                    : "border-[var(--border)] bg-[var(--background)] text-[var(--text)]"
-                    }`}
+                  className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
+                    tempForm.preset === key
+                      ? "bg-sky-600 text-white border-sky-600 font-medium"
+                      : "border-[var(--border)] bg-[var(--background)] text-[var(--text)]"
+                  }`}
                 >
                   {label}
                 </button>
@@ -1644,9 +1429,7 @@ export default function DistributionPlanningPage() {
               className="form-input"
               placeholder="Ví dụ: Cuối tuần nắng nóng lượng khách tăng, hôm nay quầy báo thiếu..."
               value={tempForm.reason}
-              onChange={(e) =>
-                setTempForm((cur) => ({ ...cur, reason: e.target.value }))
-              }
+              onChange={(e) => setTempForm((cur) => ({ ...cur, reason: e.target.value }))}
               required
             />
           </div>
@@ -1654,9 +1437,7 @@ export default function DistributionPlanningPage() {
           {/* Non-mutating Guarantee Banner */}
           {(() => {
             const fixed = data.masterFixedPlans.find(
-              (m) =>
-                m.storeId === tempForm.storeId &&
-                m.ingredientId === tempForm.ingredientId,
+              (m) => m.storeId === tempForm.storeId && m.ingredientId === tempForm.ingredientId,
             );
             const ing = getIngredient(data, tempForm.ingredientId);
             const unit = ing?.baseUnit ?? "ml";
@@ -1675,22 +1456,19 @@ export default function DistributionPlanningPage() {
                   (Không thay đổi)
                 </div>
                 <div>
-                  • Trong {formatDate(tempForm.startDate)} →{" "}
-                  {formatDate(tempForm.endDate)}:{" "}
+                  • Trong {formatDate(tempForm.startDate)} → {formatDate(tempForm.endDate)}:{" "}
                   <strong className="text-sky-600 tabular-nums">
                     {formatNumber(base + extra)} {unit}/ngày (+{formatNumber(extra)})
                   </strong>
                 </div>
                 <div className="text-[var(--muted)]">
-                  • Sau ngày {formatDate(tempForm.endDate)}: Tự động quay về{" "}
-                  {formatNumber(base)} {unit}/ngày.
+                  • Sau ngày {formatDate(tempForm.endDate)}: Tự động quay về {formatNumber(base)} {unit}/ngày.
                 </div>
               </div>
             );
           })()}
         </form>
       </DetailModal>
-
       {/* DetailModal 2: Edit Master Fixed Plan */}
       <DetailModal
         isOpen={fixedDrawerOpen}
@@ -1699,28 +1477,16 @@ export default function DistributionPlanningPage() {
         subtitle="Thiết lập định mức phân phối mặc định hằng ngày tại Kho Tổng"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setFixedDrawerOpen(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setFixedDrawerOpen(false)}>
               Hủy
             </button>
-            <button
-              type="submit"
-              form="fixed-plan-form"
-              className="btn btn-primary"
-            >
+            <button type="submit" disabled={busy} form="fixed-plan-form" className="btn btn-primary">
               Lưu kế hoạch cố định
             </button>
           </div>
         }
       >
-        <form
-          id="fixed-plan-form"
-          onSubmit={handleSaveFixedPlan}
-          className="space-y-4"
-        >
+        <form id="fixed-plan-form" onSubmit={handleSaveFixedPlan} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="form-label" htmlFor="fix-store">
@@ -1730,13 +1496,11 @@ export default function DistributionPlanningPage() {
                 id="fix-store"
                 className="form-input form-select"
                 value={fixedForm.storeId}
-                onChange={(e) =>
-                  setFixedForm((cur) => ({ ...cur, storeId: e.target.value }))
-                }
+                onChange={(e) => editFixed(e.target.value, fixedForm.ingredientId)}
               >
                 {data.stores.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.id} · {s.name}
+                    {s.code} · {s.name}
                   </option>
                 ))}
               </select>
@@ -1749,14 +1513,9 @@ export default function DistributionPlanningPage() {
                 id="fix-ing"
                 className="form-input form-select"
                 value={fixedForm.ingredientId}
-                onChange={(e) =>
-                  setFixedForm((cur) => ({
-                    ...cur,
-                    ingredientId: e.target.value,
-                  }))
-                }
+                onChange={(e) => editFixed(fixedForm.storeId, e.target.value)}
               >
-                {data.ingredients.map((ing) => (
+                {plannedIngredients.map((ing) => (
                   <option key={ing.id} value={ing.id}>
                     {ing.name} ({ing.baseUnit})
                   </option>
@@ -1773,7 +1532,7 @@ export default function DistributionPlanningPage() {
               <input
                 id="fix-cups"
                 type="number"
-                min={1}
+                min={0}
                 className="form-input tabular-nums"
                 value={fixedForm.fixedCupsPerDay}
                 onChange={(e) =>
@@ -1792,7 +1551,8 @@ export default function DistributionPlanningPage() {
               <input
                 id="fix-qty"
                 type="number"
-                min={1}
+                min="0"
+                step="0.001"
                 className="form-input tabular-nums"
                 value={fixedForm.fixedQuantity}
                 onChange={(e) =>
@@ -1813,19 +1573,16 @@ export default function DistributionPlanningPage() {
             <input
               id="fix-ratio"
               className="form-input"
-              value={fixedForm.ratioPerCupLabel}
-              onChange={(e) =>
-                setFixedForm((cur) => ({
-                  ...cur,
-                  ratioPerCupLabel: e.target.value,
-                }))
-              }
-              required
+              value={ratioLabel(
+                Number(fixedForm.fixedQuantity),
+                Number(fixedForm.fixedCupsPerDay),
+                getIngredient(data, fixedForm.ingredientId)?.baseUnit ?? "",
+              )}
+              readOnly
             />
           </div>
         </form>
       </DetailModal>
-
       {/* DetailModal 3: Create Per-Shift Plan */}
       <DetailModal
         isOpen={shiftPlanDrawerOpen}
@@ -1833,28 +1590,16 @@ export default function DistributionPlanningPage() {
         title="Tạo kế hoạch cấp hàng theo ca"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setShiftPlanDrawerOpen(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setShiftPlanDrawerOpen(false)}>
               Hủy
             </button>
-            <button
-              type="submit"
-              form="shift-plan-form"
-              className="btn btn-primary"
-            >
+            <button type="submit" disabled={busy} form="shift-plan-form" className="btn btn-primary">
               Lưu kế hoạch ca
             </button>
           </div>
         }
       >
-        <form
-          id="shift-plan-form"
-          onSubmit={handleCreateShiftPlan}
-          className="space-y-4"
-        >
+        <form id="shift-plan-form" onSubmit={handleCreateShiftPlan} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="form-label" htmlFor="sp-store">
@@ -1865,13 +1610,11 @@ export default function DistributionPlanningPage() {
                 className="form-input form-select"
                 disabled={Boolean(branchScope)}
                 value={shiftForm.storeId}
-                onChange={(e) =>
-                  setShiftForm((cur) => ({ ...cur, storeId: e.target.value }))
-                }
+                onChange={(e) => setShiftForm((cur) => ({ ...cur, storeId: e.target.value }))}
               >
                 {data.stores.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.id} · {s.name}
+                    {s.code} · {s.name}
                   </option>
                 ))}
               </select>
@@ -1908,9 +1651,7 @@ export default function DistributionPlanningPage() {
                 type="date"
                 className="form-input"
                 value={shiftForm.date}
-                onChange={(e) =>
-                  setShiftForm((cur) => ({ ...cur, date: e.target.value }))
-                }
+                onChange={(e) => setShiftForm((cur) => ({ ...cur, date: e.target.value }))}
               />
             </div>
             <div>
@@ -1920,7 +1661,7 @@ export default function DistributionPlanningPage() {
               <input
                 id="sp-cups"
                 type="number"
-                min={1}
+                min={0}
                 className="form-input tabular-nums"
                 value={shiftForm.expectedCups}
                 onChange={(e) =>
@@ -1949,7 +1690,7 @@ export default function DistributionPlanningPage() {
                   }))
                 }
               >
-                {data.ingredients.map((ing) => (
+                {plannedIngredients.map((ing) => (
                   <option key={ing.id} value={ing.id}>
                     {ing.name} ({ing.baseUnit})
                   </option>
@@ -1963,12 +1704,11 @@ export default function DistributionPlanningPage() {
               <input
                 id="sp-qty"
                 type="number"
-                min={1}
+                min="0.001"
+                step="0.001"
                 className="form-input tabular-nums"
                 value={shiftForm.quantity}
-                onChange={(e) =>
-                  setShiftForm((cur) => ({ ...cur, quantity: e.target.value }))
-                }
+                onChange={(e) => setShiftForm((cur) => ({ ...cur, quantity: e.target.value }))}
               />
             </div>
           </div>
@@ -1981,9 +1721,7 @@ export default function DistributionPlanningPage() {
               id="sp-note"
               className="form-input"
               value={shiftForm.note}
-              onChange={(e) =>
-                setShiftForm((cur) => ({ ...cur, note: e.target.value }))
-              }
+              onChange={(e) => setShiftForm((cur) => ({ ...cur, note: e.target.value }))}
             />
           </div>
         </form>

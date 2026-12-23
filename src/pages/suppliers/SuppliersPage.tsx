@@ -22,16 +22,25 @@ import {
   type SortOption,
 } from "../../components/shared/ui-kit";
 import { scopedBranch } from "../../utils/auth";
-import { formatCurrency, getTodayISO } from "../shared/formatters";
-import { useDemoState } from "../shared/useDemoState";
+import { useInventoryQuery, InventoryError } from "../inventory/inventory-ui";
+import { stockError } from "../inventory/stock-api";
+import { vietnamToday as getTodayISO } from "../reports/report-api";
+import { listWarehouses } from "../inventory/stock-api";
+import { listScopedBranches } from "../inventory/inventory-api";
+import { writeOperation } from "../shared/operations-api";
+import {
+  listSuppliers,
+  listOrders,
+  documentCode,
+  getSupplier,
+  purchaseRights,
+  usePurchaseAction,
+  money as formatCurrency,
+  type Supplier,
+} from "../purchases/purchase-api";
 
 type SupplierSortKey =
-  | "name-asc"
-  | "name-desc"
-  | "since-asc"
-  | "since-desc"
-  | "purchase-desc"
-  | "purchase-asc";
+  "name-asc" | "name-desc" | "since-asc" | "since-desc" | "purchase-desc" | "purchase-asc";
 
 const SORT_OPTIONS: SortOption<SupplierSortKey>[] = [
   { key: "name-asc", label: "Tên NCC A → Z", fieldLabel: "Tên nhà cung cấp" },
@@ -53,186 +62,57 @@ const SORT_OPTIONS: SortOption<SupplierSortKey>[] = [
   },
 ];
 
-interface SupplierRecord {
-  id: string;
-  name: string;
-  taxCode: string;
-  province: string;
-  address: string;
+interface SupplierRecord extends Supplier {
+  source: Supplier;
   initials: string;
   avatarBg: string;
   avatarColor: string;
-  category: string;
-  contactPerson: string;
-  phone: string;
-  email: string;
-  partnerSince: string; // YYYY-MM-DD
-  branchIds: string[]; // ["ALL"] or specific branch IDs
+  branchIds: string[];
   orderCount: number;
   totalPurchase: number;
   debt: number;
-  paymentTerm: string;
-  foodSafetyStandard: string;
   status: "Đang giao dịch" | "Tạm ngưng nhập";
 }
 
-const INITIAL_SUPPLIERS: SupplierRecord[] = [
-  {
-    id: "NCC-001",
-    name: "Công ty TNHH Trà Lộc Phát Bảo Lộc",
-    taxCode: "0312456789",
-    province: "Lâm Đồng",
-    address: "KCN Lộc Sơn, TP. Bảo Lộc, Lâm Đồng",
-    initials: "LP",
+async function loadSuppliers() {
+  const [records, orders, warehouses, stores] = await Promise.all([
+    listSuppliers(),
+    listOrders(),
+    listWarehouses(),
+    listScopedBranches(),
+  ]);
+  return {
+    records,
+    orders: orders.filter((o) => o.status !== "DRAFT" && o.status !== "CANCELLED"),
+    warehouses,
+    stores,
+  };
+}
+function profile(source: Supplier) {
+  return {
+    ...source,
+    id: source.code,
+    source,
+    initials: source.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase(),
     avatarBg: "bg-emerald-50 dark:bg-emerald-950/40",
     avatarColor: "text-emerald-700 dark:text-emerald-300",
-    category: "Trà lá & Cà phê",
-    contactPerson: "Nguyễn Văn Phát",
-    phone: "0903 412 888",
-    email: "kinhdoanh@tralocphat.vn",
-    partnerSince: "2020-04-15",
-    branchIds: ["ALL"],
-    orderCount: 148,
-    totalPurchase: 1420000000,
-    debt: 42000000,
-    paymentTerm: "Gối đầu 30 ngày",
-    foodSafetyStandard: "ISO 22000 & VietGAP",
-    status: "Đang giao dịch",
-  },
-  {
-    id: "NCC-002",
-    name: "CP Gia Thịnh Phát (GTP Nguyên liệu Trà Sữa)",
-    taxCode: "0309876123",
-    province: "TP.HCM",
-    address: "Lô C2, KCN Tân Bình, TP.HCM",
-    initials: "GT",
-    avatarBg: "bg-sky-50 dark:bg-sky-950/40",
-    avatarColor: "text-sky-700 dark:text-sky-300",
-    category: "Bột sữa & Topping trân châu",
-    contactPerson: "Trần Gia Thịnh",
-    phone: "0908 552 100",
-    email: "sales@gtpnguyenlieu.vn",
-    partnerSince: "2021-08-10",
-    branchIds: ["ALL"],
-    orderCount: 124,
-    totalPurchase: 1185000000,
-    debt: 0,
-    paymentTerm: "Gối đầu 15 ngày",
-    foodSafetyStandard: "HACCP & ATVSTP",
-    status: "Đang giao dịch",
-  },
-  {
-    id: "NCC-003",
-    name: "Bao Bì Xanh Sài Gòn",
-    taxCode: "0315220987",
-    province: "Bình Dương",
-    address: "VSIP 1, Thuận An, Bình Dương",
-    initials: "BB",
-    avatarBg: "bg-indigo-50 dark:bg-indigo-950/40",
-    avatarColor: "text-indigo-700 dark:text-indigo-300",
-    category: "Bao bì ly nắp & Vật tư",
-    contactPerson: "Lê Minh Hoàng",
-    phone: "0934 778 900",
-    email: "baogia@baobixanhsg.com",
-    partnerSince: "2022-05-01",
-    branchIds: ["ALL"],
-    orderCount: 92,
-    totalPurchase: 645000000,
-    debt: 18500000,
-    paymentTerm: "Gối đầu 30 ngày",
-    foodSafetyStandard: "QCVN 12-1 Bao bì thực phẩm",
-    status: "Đang giao dịch",
-  },
-  {
-    id: "NCC-004",
-    name: "Đường Biên Hòa F&B & Hương Liệu Việt",
-    taxCode: "0301122334",
-    province: "Đồng Nai",
-    address: "KCN Biên Hòa II, Đồng Nai",
-    initials: "BH",
-    avatarBg: "bg-amber-50 dark:bg-amber-950/40",
-    avatarColor: "text-amber-700 dark:text-amber-300",
-    category: "Sữa tươi & Kem béo",
-    contactPerson: "Phạm Thị Thu Hương",
-    phone: "0912 340 555",
-    email: "b2b@huonglieuviet.vn",
-    partnerSince: "2023-02-20",
-    branchIds: ["CN01", "CN05", "CN08", "CN02"],
-    orderCount: 68,
-    totalPurchase: 530000000,
-    debt: 12000000,
-    paymentTerm: "Gối đầu 15 ngày",
-    foodSafetyStandard: "ISO 22000",
-    status: "Đang giao dịch",
-  },
-  {
-    id: "NCC-005",
-    name: "HTX Nông Sản & Trái Cây Tươi Đà Lạt GAP",
-    taxCode: "5801234999",
-    province: "Lâm Đồng",
-    address: "Phường 8, TP. Đà Lạt, Lâm Đồng",
-    initials: "DL",
-    avatarBg: "bg-emerald-50 dark:bg-emerald-950/40",
-    avatarColor: "text-emerald-700 dark:text-emerald-300",
-    category: "Trái cây tươi & Nông sản",
-    contactPerson: "Đoàn Văn Lâm",
-    phone: "0977 882 331",
-    email: "dalatgap@htxnongsan.vn",
-    partnerSince: "2024-06-12",
-    branchIds: ["CN01", "CN05", "CN03"],
-    orderCount: 41,
-    totalPurchase: 312000000,
-    debt: 0,
-    paymentTerm: "Thanh toán ngay khi nhận hàng (COD)",
-    foodSafetyStandard: "VietGAP Tươi Sạch",
-    status: "Đang giao dịch",
-  },
-  {
-    id: "NCC-006",
-    name: "Thiết Bị Quầy Bar Á Châu (Barista Pro)",
-    taxCode: "0316998811",
-    province: "TP.HCM",
-    address: "180 Điện Biên Phủ, Bình Thạnh, TP.HCM",
-    initials: "AC",
-    avatarBg: "bg-slate-100 dark:bg-slate-800",
-    avatarColor: "text-slate-700 dark:text-slate-300",
-    category: "Thiết bị Barista quầy bar",
-    contactPerson: "Võ Tấn Dũng",
-    phone: "0909 777 444",
-    email: "support@baristapro.vn",
-    partnerSince: "2026-04-05",
-    branchIds: ["CN05", "CN06"],
-    orderCount: 14,
-    totalPurchase: 195000000,
-    debt: 0,
-    paymentTerm: "Gối đầu 45 ngày",
-    foodSafetyStandard: "CO/CQ Chính hãng",
-    status: "Đang giao dịch",
-  },
-  {
-    id: "NCC-007",
-    name: "Công ty Syrup Nhập Khẩu Phương Nam",
-    taxCode: "0314002211",
-    province: "TP.HCM",
-    address: "Quận 7, TP.HCM",
-    initials: "PN",
-    avatarBg: "bg-rose-50 dark:bg-rose-950/40",
-    avatarColor: "text-rose-700 dark:text-rose-300",
-    category: "Sữa tươi & Kem béo",
-    contactPerson: "Ngô Minh Tuấn",
-    phone: "0919 661 234",
-    email: "tuan@syrupphuongnam.vn",
-    partnerSince: "2021-11-18",
-    branchIds: ["CN02", "CN08"],
-    orderCount: 29,
-    totalPurchase: 168000000,
-    debt: 8500000,
-    paymentTerm: "Gối đầu 15 ngày",
-    foodSafetyStandard: "Đang chờ gia hạn hồ sơ kiểm định",
-    status: "Tạm ngưng nhập",
-  },
+    status: source.isActive ? ("Đang giao dịch" as const) : ("Tạm ngưng nhập" as const),
+  };
+}
+const categories = [
+  "Trà lá & Cà phê",
+  "Bột sữa & Topping trân châu",
+  "Sữa tươi & Kem béo",
+  "Bao bì ly nắp & Vật tư",
+  "Trái cây tươi & Nông sản",
+  "Thiết bị Barista quầy bar",
 ];
-
 function computeTenure(partnerSince: string, todayISO: string) {
   const start = new Date(`${partnerSince}T00:00:00Z`);
   const end = new Date(`${todayISO}T00:00:00Z`);
@@ -246,8 +126,7 @@ function computeTenure(partnerSince: string, todayISO: string) {
   }
   const totalMonths = Math.max(
     0,
-    (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
-    (end.getUTCMonth() - start.getUTCMonth()),
+    (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + (end.getUTCMonth() - start.getUTCMonth()),
   );
   const years = Math.floor(totalMonths / 12);
   const months = totalMonths % 12;
@@ -274,11 +153,11 @@ function computeTenure(partnerSince: string, todayISO: string) {
 export default function SuppliersPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const [data] = useDemoState();
+  const query = useInventoryQuery(loadSuppliers, stockError);
+  const { busy, run } = usePurchaseAction(query.reload);
+  const { admin, manage } = purchaseRights();
   const branchScope = scopedBranch();
   const today = getTodayISO();
-
-  const [suppliers, setSuppliers] = useState<SupplierRecord[]>(INITIAL_SUPPLIERS);
 
   const [ui, setUi] = usePageUiState<{
     branch: string;
@@ -298,36 +177,55 @@ export default function SuppliersPage() {
     showChart: false,
   });
 
-  const activeBranch = branchScope ?? ui.branch;
-  const [selectedSupplier, setSelectedSupplier] = useState<SupplierRecord | null>(
-    null,
-  );
+  const branchKey = branchScope ?? ui.branch;
+  const activeBranch =
+    query.data?.stores.find((s) => s.id === branchKey || s.code === branchKey)?.id ?? branchScope ?? "ALL";
+  const [selectedSupplier, setSelectedSupplier] = useState<SupplierRecord | null>(null);
   const [showAddDrawer, setShowAddDrawer] = useState(false);
 
-  // Add form
-  const [newForm, setNewForm] = useState({
+  const blank = () => ({
+    code: documentCode("NCC"),
+    isActive: true,
     name: "",
     taxCode: "",
     category: "Trà lá & Cà phê",
     contactPerson: "",
     phone: "",
     email: "",
-    province: "TP.HCM",
+    province: "",
     address: "",
     partnerSince: today,
-    paymentTerm: "Gối đầu 30 ngày",
-    foodSafetyStandard: "Đã thẩm định đạt chuẩn",
+    paymentTerm: "",
+    foodSafetyStandard: "",
   });
-
-  const branchScale = activeBranch === "ALL" ? 1 : 0.14;
+  const [newForm, setNewForm] = useState(blank);
+  const suppliers = useMemo<SupplierRecord[]>(() => {
+    const data = query.data;
+    if (!data) return [];
+    const branches = new Map(data.warehouses.map((w) => [w.id, w.branchId]));
+    return data.records.map((s) => {
+      const orders = data.orders.filter((o) => o.supplierId === s.id);
+      const branchIds = Array.from(
+        new Set(orders.map((o) => branches.get(o.warehouseId)).filter((x): x is string => !!x)),
+      );
+      const scoped = orders.filter(
+        (o) => activeBranch === "ALL" || branches.get(o.warehouseId) === activeBranch,
+      );
+      return {
+        ...profile(s),
+        branchIds,
+        orderCount: scoped.length,
+        totalPurchase: scoped.reduce((n, o) => n + Number(o.netTotalVnd), 0),
+        debt: scoped.reduce((n, o) => n + Number(o.debtVnd), 0),
+      };
+    });
+  }, [query.data, activeBranch]);
 
   const suggestions = useMemo<SearchSuggestion[]>(() => {
     const q = normalizeVi(ui.search.trim());
     if (!q) return [];
     return suppliers
-      .filter((s) =>
-        normalizeVi(`${s.id} ${s.name} ${s.category}`).includes(q),
-      )
+      .filter((s) => normalizeVi(`${s.id} ${s.name} ${s.category}`).includes(q))
       .slice(0, 8)
       .map((s) => ({
         id: s.id,
@@ -341,11 +239,7 @@ export default function SuppliersPage() {
   const filteredSuppliers = useMemo(() => {
     const q = normalizeVi(ui.search.trim());
     const rows = suppliers.filter((s) => {
-      if (
-        activeBranch !== "ALL" &&
-        !s.branchIds.includes("ALL") &&
-        !s.branchIds.includes(activeBranch)
-      ) {
+      if (activeBranch !== "ALL" && !s.branchIds.includes(activeBranch)) {
         return false;
       }
       if (ui.category && s.category !== ui.category) return false;
@@ -362,100 +256,54 @@ export default function SuppliersPage() {
     rows.sort((a, b) => {
       if (ui.sortBy === "name-asc") return a.name.localeCompare(b.name, "vi");
       if (ui.sortBy === "name-desc") return b.name.localeCompare(a.name, "vi");
-      if (ui.sortBy === "since-asc")
-        return a.partnerSince.localeCompare(b.partnerSince);
-      if (ui.sortBy === "since-desc")
-        return b.partnerSince.localeCompare(a.partnerSince);
-      if (ui.sortBy === "purchase-asc")
-        return a.totalPurchase - b.totalPurchase;
+      if (ui.sortBy === "since-asc") return a.partnerSince.localeCompare(b.partnerSince);
+      if (ui.sortBy === "since-desc") return b.partnerSince.localeCompare(a.partnerSince);
+      if (ui.sortBy === "purchase-asc") return a.totalPurchase - b.totalPurchase;
       return b.totalPurchase - a.totalPurchase;
     });
     return rows;
   }, [suppliers, activeBranch, ui.category, ui.status, ui.search, ui.sortBy]);
 
   const kpiStats = useMemo(() => {
-    const activeCount = filteredSuppliers.filter(
-      (s) => s.status === "Đang giao dịch",
-    ).length;
-    const totalPurchase = filteredSuppliers.reduce(
-      (acc, s) => acc + Math.round(s.totalPurchase * branchScale),
-      0,
-    );
-    const totalDebt = filteredSuppliers.reduce(
-      (acc, s) => acc + Math.round(s.debt * branchScale),
-      0,
-    );
+    const activeCount = filteredSuppliers.filter((s) => s.status === "Đang giao dịch").length;
+    const totalPurchase = filteredSuppliers.reduce((acc, s) => acc + s.totalPurchase, 0);
+    const totalDebt = filteredSuppliers.reduce((acc, s) => acc + s.debt, 0);
     return {
       total: filteredSuppliers.length,
       activeCount,
       totalPurchase,
       totalDebt,
     };
-  }, [filteredSuppliers, branchScale]);
+  }, [filteredSuppliers]);
 
   const chartData = useMemo(() => {
-    const top = [...filteredSuppliers]
-      .sort((a, b) => b.totalPurchase - a.totalPurchase)
-      .slice(0, 6);
+    const top = [...filteredSuppliers].sort((a, b) => b.totalPurchase - a.totalPurchase).slice(0, 6);
     return {
       labels: top.map((s) => s.initials + " · " + s.id),
-      values: top.map((s) =>
-        Number(((s.totalPurchase * branchScale) / 1000000).toFixed(1)),
-      ),
+      values: top.map((s) => Number((s.totalPurchase / 1000000).toFixed(1))),
     };
-  }, [filteredSuppliers, branchScale]);
+  }, [filteredSuppliers]);
 
   function handleAddSupplier(e: FormEvent) {
     e.preventDefault();
-    if (!newForm.name.trim() || !newForm.contactPerson.trim()) return;
-    const seq = String(suppliers.length + 1).padStart(3, "0");
-    const words = newForm.name.trim().split(/\s+/);
-    const initials = words
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("");
-    const record: SupplierRecord = {
-      id: `NCC-${seq}`,
-      name: newForm.name.trim(),
-      taxCode: newForm.taxCode.trim() || "0318000999",
-      province: newForm.province.trim() || "TP.HCM",
-      address: newForm.address.trim() || "Kho giao nhận chuẩn",
-      initials: initials || "NC",
-      avatarBg: "bg-sky-50 dark:bg-sky-950/40",
-      avatarColor: "text-sky-700 dark:text-sky-300",
-      category: newForm.category,
-      contactPerson: newForm.contactPerson.trim(),
-      phone: newForm.phone.trim(),
-      email: newForm.email.trim() || "contact@supplier.vn",
-      partnerSince: newForm.partnerSince || today,
-      branchIds: [activeBranch === "ALL" ? "ALL" : activeBranch],
-      orderCount: 0,
-      totalPurchase: 0,
-      debt: 0,
-      paymentTerm: newForm.paymentTerm,
-      foodSafetyStandard: newForm.foodSafetyStandard,
-      status: "Đang giao dịch",
-    };
-    setSuppliers((cur) => [record, ...cur]);
-    setShowAddDrawer(false);
-    setNewForm({
-      name: "",
-      taxCode: "",
-      category: "Trà lá & Cà phê",
-      contactPerson: "",
-      phone: "",
-      email: "",
-      province: "TP.HCM",
-      address: "",
-      partnerSince: today,
-      paymentTerm: "Gối đầu 30 ngày",
-      foodSafetyStandard: "Đã thẩm định đạt chuẩn",
-    });
-    toast.success(`Đã thêm nhà cung cấp đối tác ${record.name}.`);
+    if (!admin || !newForm.name.trim() || !newForm.code.trim()) return;
+    void run(
+      async () => {
+        await writeOperation("/inventory/suppliers", "POST", newForm);
+        setShowAddDrawer(false);
+      },
+      "Đã thêm nhà cung cấp",
+      () => {
+        setShowAddDrawer(false);
+        query.reload();
+      },
+    );
   }
 
   return (
     <div>
+      {query.error && <InventoryError message={query.error} retry={query.reload} />}
+      {query.loading && <p role="status">Đang tải dữ liệu…</p>}{" "}
       <div className="page-header !mb-4">
         <div>
           <ManagementBreadcrumb />
@@ -469,33 +317,34 @@ export default function SuppliersPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() =>
-              setUi((p) => ({ ...p, showChart: !p.showChart }))
-            }
+            onClick={() => setUi((p) => ({ ...p, showChart: !p.showChart }))}
           >
             {ui.showChart ? "Ẩn biểu đồ" : "Biểu đồ kim ngạch"}
           </button>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setShowAddDrawer(true)}
+            disabled={!admin || busy}
+            onClick={() => {
+              setNewForm(blank());
+              setShowAddDrawer(true);
+            }}
           >
             + Thêm Nhà Cung Cấp
           </button>
         </div>
       </div>
-
       {/* Scope Bar */}
       <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={data.stores}
+          stores={query.data?.stores ?? []}
           allLabel="Toàn chuỗi (Kho Tổng)"
           info={<InfoTip
               title="Thâm niên & phạm vi nhà cung cấp"
-            summary="Theo dõi mốc bắt đầu hợp tác (partnerSince), thâm niên cung ứng và lọc nhà cung cấp phục vụ theo từng chi nhánh hoặc Kho Tổng."
+          summary="Phạm vi chi nhánh dựa trên kho nhận của đơn đã đặt. Đơn tại kho tổng toàn chuỗi chỉ tính trong tổng toàn chuỗi."
           />}
         />
       </PageFilter>
@@ -514,7 +363,7 @@ export default function SuppliersPage() {
             key: "active",
             label: "Đang giao dịch ổn định",
             value: String(kpiStats.activeCount),
-            subLabel: "Hồ sơ ATVSTP đạt chuẩn",
+            subLabel: "Đối tác đang hoạt động",
             icon: "document-check",
             tone: "success",
             valueTone: "success",
@@ -523,7 +372,7 @@ export default function SuppliersPage() {
             key: "purchase",
             label: "Tổng kim ngạch nhập",
             value: formatCurrency(kpiStats.totalPurchase),
-            subLabel: activeBranch === "ALL" ? "Toàn chuỗi" : `Ước tính tại ${activeBranch}`,
+            subLabel: activeBranch === "ALL" ? "Toàn chuỗi" : "Theo kho nhận",
             icon: "currency",
             tone: "info",
           },
@@ -538,7 +387,6 @@ export default function SuppliersPage() {
           },
         ]}
       />
-
       {ui.showChart && (
         <section className="card p-4 mb-6">
           <div className="flex items-center justify-between mb-2">
@@ -558,7 +406,6 @@ export default function SuppliersPage() {
           </div>
         </section>
       )}
-
       <FilterBar
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
@@ -589,12 +436,9 @@ export default function SuppliersPage() {
                 onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
               >
                 <option value="">Tất cả nhóm hàng</option>
-                <option value="Trà lá & Cà phê">Trà lá &amp; Cà phê</option>
-                <option value="Bột sữa & Topping trân châu">Bột sữa &amp; Topping trân châu</option>
-                <option value="Sữa tươi & Kem béo">Sữa tươi &amp; Kem béo</option>
-                <option value="Bao bì ly nắp & Vật tư">Bao bì ly nắp &amp; Vật tư</option>
-                <option value="Trái cây tươi & Nông sản">Trái cây tươi &amp; Nông sản</option>
-                <option value="Thiết bị Barista quầy bar">Thiết bị Barista quầy bar</option>
+              {Array.from(new Set(suppliers.map((s) => s.category).filter(Boolean))).map((c) => (
+                <option key={c}>{c}</option>
+              ))}
               </PageFilterSelect>
             </PageFilterField>
             <PageFilterField label="Trạng thái">
@@ -618,7 +462,6 @@ export default function SuppliersPage() {
           />
         }
       />
-
       <section className="card p-0 overflow-hidden">
         {filteredSuppliers.length === 0 ? (
           <EmptyState
@@ -630,9 +473,7 @@ export default function SuppliersPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table
-              className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
-            >
+            <table className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}>
               <thead>
                 <tr>
                   <SortableTh
@@ -641,9 +482,7 @@ export default function SuppliersPage() {
                     ascKey="name-asc"
                     descKey="name-desc"
                     currentSort={ui.sortBy}
-                    onSort={(next) =>
-                      setUi((p) => ({ ...p, sortBy: next as SupplierSortKey }))
-                    }
+                    onSort={(next) => setUi((p) => ({ ...p, sortBy: next as SupplierSortKey }))}
                   />
                   <th>Nhóm hàng &amp; Liên hệ</th>
                   <SortableTh
@@ -652,9 +491,7 @@ export default function SuppliersPage() {
                     ascKey="since-asc"
                     descKey="since-desc"
                     currentSort={ui.sortBy}
-                    onSort={(next) =>
-                      setUi((p) => ({ ...p, sortBy: next as SupplierSortKey }))
-                    }
+                    onSort={(next) => setUi((p) => ({ ...p, sortBy: next as SupplierSortKey }))}
                   />
                   <SortableTh
                     label="Tổng nhập &amp; Công nợ"
@@ -662,9 +499,7 @@ export default function SuppliersPage() {
                     ascKey="purchase-asc"
                     descKey="purchase-desc"
                     currentSort={ui.sortBy}
-                    onSort={(next) =>
-                      setUi((p) => ({ ...p, sortBy: next as SupplierSortKey }))
-                    }
+                    onSort={(next) => setUi((p) => ({ ...p, sortBy: next as SupplierSortKey }))}
                     align="right"
                   />
                   <th>Trạng thái</th>
@@ -674,8 +509,8 @@ export default function SuppliersPage() {
               <tbody>
                 {filteredSuppliers.map((supplier) => {
                   const tenure = computeTenure(supplier.partnerSince, today);
-                  const scaledPurchase = Math.round(supplier.totalPurchase * branchScale);
-                  const scaledDebt = Math.round(supplier.debt * branchScale);
+                  const scaledPurchase = supplier.totalPurchase;
+                  const scaledDebt = supplier.debt;
                   return (
                     <tr key={supplier.id}>
                       <td>
@@ -697,9 +532,7 @@ export default function SuppliersPage() {
                       </td>
 
                       <td>
-                        <div className="font-medium text-xs text-[var(--text)]">
-                          {supplier.category}
-                        </div>
+                        <div className="font-medium text-xs text-[var(--text)]">{supplier.category}</div>
                         <div className="text-[11px] text-[var(--muted)] mt-0.5">
                           {supplier.contactPerson} · {supplier.phone}
                         </div>
@@ -719,12 +552,13 @@ export default function SuppliersPage() {
                           {formatCurrency(scaledPurchase)}
                         </div>
                         <div
-                          className={`text-[11px] ${scaledDebt > 0
-                            ? "text-amber-600 dark:text-amber-400 font-medium"
-                            : "text-[var(--muted)]"
-                            }`}
+                          className={`text-[11px] ${
+                            scaledDebt > 0
+                              ? "text-amber-600 dark:text-amber-400 font-medium"
+                              : "text-[var(--muted)]"
+                          }`}
                         >
-                          Nợ: {formatCurrency(scaledDebt)} ({supplier.orderCount} lô)
+                          Nợ: {formatCurrency(scaledDebt)} ({supplier.orderCount} đơn)
                         </div>
                       </td>
 
@@ -739,7 +573,13 @@ export default function SuppliersPage() {
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => setSelectedSupplier(supplier)}
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => {
+                              const latest = await getSupplier(supplier.source.id);
+                              setSelectedSupplier({ ...supplier, ...profile(latest) });
+                            })
+                          }
                         >
                           Hồ sơ NCC
                         </button>
@@ -752,7 +592,6 @@ export default function SuppliersPage() {
           </div>
         )}
       </section>
-
       {/* DetailModal 1: Supplier Details */}
       <DetailModal
         isOpen={!!selectedSupplier}
@@ -767,85 +606,93 @@ export default function SuppliersPage() {
           selectedSupplier && (
             <div className="flex items-center justify-between w-full">
               <button
+                disabled={!manage || !selectedSupplier.isActive}
                 type="button"
                 className="btn btn-primary"
                 onClick={() => {
                   const s = selectedSupplier;
                   setSelectedSupplier(null);
-                  navigate("/purchases/new");
+                  navigate("/purchases/new?supplier=" + s.source.id);
                   toast.info(`Bắt đầu lập đơn PO với ${s.name}`);
                 }}
               >
                 + Lập đơn mua PO với NCC này
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setSelectedSupplier(null)}
-              >
+              <button type="button" className="btn btn-secondary" onClick={() => setSelectedSupplier(null)}>
                 Đóng
               </button>
             </div>
           )
         }
       >
-        {selectedSupplier && (() => {
-          const tenure = computeTenure(selectedSupplier.partnerSince, today);
-          return (
-            <div className="space-y-4 text-xs">
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-[var(--muted)]">Thời gian hợp tác</div>
-                  <div className="text-sm font-bold text-[var(--heading-color)] mt-0.5">
-                    Từ {tenure.monthYear} ({tenure.durationLabel})
-                  </div>
-                </div>
-                <StatusPill label={tenure.tierLabel} tone={tenure.tierTone} />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-[var(--border)] p-3 space-y-1.5">
-                  <div className="font-semibold text-[var(--heading-color)]">
-                    Liên hệ &amp; Địa chỉ kho
-                  </div>
-                  <div>Người phụ trách: <strong>{selectedSupplier.contactPerson}</strong></div>
-                  <div>Hotline: <strong className="font-mono">{selectedSupplier.phone}</strong></div>
-                  <div>Email: <span className="text-sky-600">{selectedSupplier.email}</span></div>
-                  <div>Địa chỉ: {selectedSupplier.address}</div>
-                </div>
-
-                <div className="rounded-xl border border-[var(--border)] p-3 space-y-1.5">
-                  <div className="font-semibold text-[var(--heading-color)]">
-                    Điều khoản &amp; ATVSTP
-                  </div>
-                  <div>Kỳ hạn TT: <strong>{selectedSupplier.paymentTerm}</strong></div>
-                  <div>Chuẩn ATVSTP: <strong>{selectedSupplier.foodSafetyStandard}</strong></div>
+        {selectedSupplier &&
+          (() => {
+            const tenure = computeTenure(selectedSupplier.partnerSince, today);
+            return (
+              <div className="space-y-4 text-xs">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    Phạm vi cung ứng:{" "}
-                    <strong>
-                      {selectedSupplier.branchIds.includes("ALL")
-                        ? "Kho Tổng (Toàn chuỗi)"
-                        : selectedSupplier.branchIds.join(", ")}
-                    </strong>
+                    <div className="text-[var(--muted)]">Thời gian hợp tác</div>
+                    <div className="text-sm font-bold text-[var(--heading-color)] mt-0.5">
+                      Từ {tenure.monthYear} ({tenure.durationLabel})
+                    </div>
                   </div>
-                  <div>Số lô đã giao: <strong>{selectedSupplier.orderCount} lô</strong></div>
+                  <StatusPill label={tenure.tierLabel} tone={tenure.tierTone} />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-[var(--border)] p-3 space-y-1.5">
+                    <div className="font-semibold text-[var(--heading-color)]">Liên hệ &amp; Địa chỉ kho</div>
+                    <div>
+                      Người phụ trách: <strong>{selectedSupplier.contactPerson}</strong>
+                    </div>
+                    <div>
+                      Hotline: <strong className="font-mono">{selectedSupplier.phone}</strong>
+                    </div>
+                    <div>
+                      Email: <span className="text-sky-600">{selectedSupplier.email}</span>
+                    </div>
+                    <div>Địa chỉ: {selectedSupplier.address}</div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] p-3 space-y-1.5">
+                    <div className="font-semibold text-[var(--heading-color)]">Điều khoản &amp; ATVSTP</div>
+                    <div>
+                      Kỳ hạn TT: <strong>{selectedSupplier.paymentTerm}</strong>
+                    </div>
+                    <div>
+                      Chuẩn ATVSTP: <strong>{selectedSupplier.foodSafetyStandard}</strong>
+                    </div>
+                    <div>
+                      Chi nhánh có đơn mua:{" "}
+                      <strong>
+                        {selectedSupplier.branchIds
+                          .map((id) => query.data?.stores.find((s) => s.id === id)?.name ?? id)
+                          .join(", ") || "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      Số đơn đã đặt: <strong>{selectedSupplier.orderCount}</strong>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
       </DetailModal>
-
       {/* DetailModal 2: Add Supplier */}
       <DetailModal
         isOpen={showAddDrawer}
-        onClose={() => setShowAddDrawer(false)}
+        onClose={() => {
+          if (!busy) setShowAddDrawer(false);
+        }}
         title="Thêm Nhà Cung Cấp Mới"
         footer={
           <div className="flex justify-end gap-2">
             <button
               type="button"
               className="btn btn-secondary"
+              disabled={busy}
               onClick={() => setShowAddDrawer(false)}
             >
               Hủy
@@ -853,6 +700,7 @@ export default function SuppliersPage() {
             <button
               type="submit"
               form="add-supplier-form"
+              disabled={busy || !admin}
               className="btn btn-primary"
             >
               Lưu Nhà Cung Cấp
@@ -860,11 +708,7 @@ export default function SuppliersPage() {
           </div>
         }
       >
-        <form
-          id="add-supplier-form"
-          onSubmit={handleAddSupplier}
-          className="space-y-3 text-xs"
-        >
+        <form id="add-supplier-form" onSubmit={handleAddSupplier} className="space-y-3 text-xs">
           <div>
             <label className="form-label" htmlFor="sup-name">
               Tên Doanh Nghiệp / Nhà Cung Cấp *
@@ -880,7 +724,9 @@ export default function SuppliersPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="form-label" htmlFor="sup-mst">Mã số thuế</label>
+              <label className="form-label" htmlFor="sup-mst">
+                Mã số thuế
+              </label>
               <input
                 id="sup-mst"
                 className="form-input"
@@ -889,38 +735,41 @@ export default function SuppliersPage() {
               />
             </div>
             <div>
-              <label className="form-label" htmlFor="sup-since">Bắt đầu hợp tác từ *</label>
+              <label className="form-label" htmlFor="sup-since">
+                Bắt đầu hợp tác từ *
+              </label>
               <input
                 id="sup-since"
                 type="date"
                 className="form-input"
                 value={newForm.partnerSince}
-                onChange={(e) =>
-                  setNewForm((c) => ({ ...c, partnerSince: e.target.value }))
-                }
+                onChange={(e) => setNewForm((c) => ({ ...c, partnerSince: e.target.value }))}
                 required
               />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="form-label" htmlFor="sup-cat">Nhóm hàng</label>
+              <label className="form-label" htmlFor="sup-cat">
+                Nhóm hàng
+              </label>
               <select
                 id="sup-cat"
                 className="form-input form-select"
                 value={newForm.category}
                 onChange={(e) => setNewForm((c) => ({ ...c, category: e.target.value }))}
               >
-                <option value="Trà lá & Cà phê">Trà lá &amp; Cà phê</option>
-                <option value="Bột sữa & Topping trân châu">Bột sữa &amp; Topping trân châu</option>
-                <option value="Sữa tươi & Kem béo">Sữa tươi &amp; Kem béo</option>
-                <option value="Bao bì ly nắp & Vật tư">Bao bì ly nắp &amp; Vật tư</option>
-                <option value="Trái cây tươi & Nông sản">Trái cây tươi &amp; Nông sản</option>
-                <option value="Thiết bị Barista quầy bar">Thiết bị Barista quầy bar</option>
+                {Array.from(new Set([newForm.category, ...categories])).map((c) => (
+                  <option key={c} value={c}>
+                    {c || "—"}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="form-label" htmlFor="sup-prov">Tỉnh / Thành phố</label>
+              <label className="form-label" htmlFor="sup-prov">
+                Tỉnh / Thành phố
+              </label>
               <input
                 id="sup-prov"
                 className="form-input"
@@ -931,19 +780,21 @@ export default function SuppliersPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="form-label" htmlFor="sup-contact">Người liên hệ *</label>
+              <label className="form-label" htmlFor="sup-contact">
+                Người liên hệ *
+              </label>
               <input
                 id="sup-contact"
                 className="form-input"
                 value={newForm.contactPerson}
-                onChange={(e) =>
-                  setNewForm((c) => ({ ...c, contactPerson: e.target.value }))
-                }
+                onChange={(e) => setNewForm((c) => ({ ...c, contactPerson: e.target.value }))}
                 required
               />
             </div>
             <div>
-              <label className="form-label" htmlFor="sup-phone">Hotline *</label>
+              <label className="form-label" htmlFor="sup-phone">
+                Hotline *
+              </label>
               <input
                 id="sup-phone"
                 className="form-input"

@@ -4,7 +4,12 @@ import { build } from "esbuild";
 
 const bundle = await build({
   stdin: {
-    contents: 'export * from "./src/pages/reports/report-api"; export * from "./src/pages/expenses/expense-api";',
+    contents: `
+      export * from "./src/pages/reports/report-api";
+      export * from "./src/pages/expenses/expense-api";
+      export * from "./src/pages/invoices/invoice-api";
+      export { netRevenue, averageOrder } from "./src/pages/sales/useDashboardReports";
+    `,
     resolveDir: process.cwd(),
   },
   bundle: true, write: false, platform: "node", format: "esm",
@@ -14,7 +19,7 @@ const bundle = await build({
       builder.onLoad({ filter: /backend-auth\.ts$/ }, async ({ path }) => ({
         loader: "ts",
         contents: await readFile(path, "utf8") + `
-          staff = { id: "manager" } as BackendStaff;
+          staff = { id: "manager", permissions: ["invoices.issue"] } as BackendStaff;
           credentials = { accessToken: "report-token", expiresIn: 900 };
         `,
       }));
@@ -88,3 +93,48 @@ reply = () => new Response("", { headers: { "Content-Type": "text/csv" } });
 await assert.rejects(api.downloadCsv("sales", {}), /Empty CSV/);
 assert.deepEqual(downloads, ["test.csv"]);
 console.log("PASS report periods, expenses, version conflicts and authenticated CSV");
+
+const totals = { grossSalesVnd: 100, discountVnd: 10, refundedVnd: 20, netSalesVnd: 70, averageOrderVnd: 23 };
+assert.equal(api.netRevenue(totals), 70);
+assert.equal(api.averageOrder(totals), 23);
+assert.equal(api.netRevenue({ ...totals, netSalesVnd: 90 }), 90);
+const order = { id: "ord", status: "COMPLETED", paymentStatus: "PAID" };
+const invoice = {
+  code: "HD-01", orderCode: "DH-01", orderId: "ord", customer: {}, buyer: {}, branch: {},
+  issuedAt: "2026-12-01T12:00:00Z", paymentStatus: "PARTIALLY_REFUNDED", totalVnd: 100,
+  refundedVnd: 30, netTotalVnd: 70,
+};
+for (const paymentStatus of ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"]) {
+  assert.ok(api.canIssue({ ...order, paymentStatus }));
+}
+assert.ok(!api.canIssue({ ...order, status: "CANCELLED" }));
+assert.ok(!api.canIssue({ ...order, paymentStatus: "UNPAID" }));
+const failure = status => Response.json({ error: { code: "OR_TEST" } }, { status });
+reply = () => requests.at(-1).path.endsWith("/invoice") ? failure(404) : Response.json({ data: order });
+assert.deepEqual(await api.loadBill("DH-01"), { order, invoice: null });
+assert.ok(requests.slice(-2).every(req => req.method === "GET"));
+assert.equal(requests.at(-1).path, "/api/v1/orders/ord/invoice");
+for (const status of [403, 500]) {
+  reply = () => requests.at(-1).path.endsWith("/invoice") ? failure(status) : Response.json({ data: order });
+  await assert.rejects(api.loadBill("DH-01"), e => e.status === status);
+}
+reply = () => failure(404);
+await assert.rejects(api.loadIssuedInvoice("missing"), e => e.status === 404);
+reply = () => failure(409);
+await assert.rejects(api.issueInvoice(order.id), e => e.status === 409);
+for (const status of [201, 200]) {
+  reply = () => Response.json({ data: invoice }, { status });
+  assert.deepEqual(await api.issueInvoice(order.id), invoice);
+  assert.equal(requests.at(-1).method, "POST");
+  assert.deepEqual(requests.at(-1).body, {});
+}
+reply = () => Response.json({ data: { ...invoice, order } });
+assert.deepEqual(await api.loadIssuedInvoice(invoice.code), { invoice, order });
+assert.equal(requests.at(-1).path, "/api/v1/invoices/HD-01");
+const selection = { q: "DH", branchId: "branch", from: "2026-12-01", to: "2026-12-31" };
+reply = () => Response.json({ data: [invoice], meta: { total: 101 } });
+const rows = await api.listInvoices(selection);
+assert.equal(rows.length, 2);
+assert.equal(rows[0].paid, 70);
+assert.deepEqual(requests.at(-1).filters, { ...selection, page: "2", pageSize: "100" });
+console.log("PASS report totals and four staff invoice endpoints");

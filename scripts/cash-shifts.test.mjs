@@ -1,3 +1,4 @@
+import { sampleOrder } from "./sales-fixture.mjs";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 const result = await build({stdin:{contents:`export * as auth from './src/utils/auth'; export * as shifts from './src/pages/shared/cash-shifts-store'; export * as workflow from './src/pages/shared/cash-shift-workflow'; export * as rules from './src/pages/shared/cash-shift-rules'; export * as sales from './src/pages/shared/sales-orders-store'; export * as demo from './src/pages/shared/business-demo';`,resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm'});
@@ -78,9 +79,9 @@ actor=login();shift=open(actor);const mgr=login(manager.email);const q2=open(mgr
 actor=login();assert.throws(()=>w.requestCashShiftClose(closeInput(actor,q2)));
 // Cash is linked to exact shift/branch/counter. Unlinked history and card payments are excluded.
 localStorage.setItem(sales.STORAGE_ORDERS,JSON.stringify([
- {...sales.INITIAL_ORDERS[1],id:'match',shiftId:shift.id,branchId:'CN01',counterId:'POS01',payment:'paid',paymentMethod:'cash',total:39000},
- {...sales.INITIAL_ORDERS[1],id:'legacy',branchId:'CN01',payment:'paid',paymentMethod:'cash',total:999999},
- {...sales.INITIAL_ORDERS[1],id:'card',shiftId:shift.id,branchId:'CN01',counterId:'Q1',payment:'paid',paymentMethod:'card',total:100000},
+ {...sampleOrder,id:'match',shiftId:shift.id,branchId:'CN01',counterId:'POS01',payment:'paid',paymentMethod:'cash',total:39000},
+ {...sampleOrder,id:'legacy',branchId:'CN01',payment:'paid',paymentMethod:'cash',total:999999},
+ {...sampleOrder,id:'card',shiftId:shift.id,branchId:'CN01',counterId:'Q1',payment:'paid',paymentMethod:'card',total:100000},
 ]));assert.deepEqual(w.getShiftCashSummary(shift),{cashSales:39000,expectedCash:539000});
 // Cash >20k requires explicit second-party recount, even if all inventory counts match.
 w.requestCashShiftClose(closeInput(actor,shift,{countedCash:560000,note:'Lệch két cần đồng kiểm'}));pending=latest(shift.id);

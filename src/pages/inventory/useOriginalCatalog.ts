@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useToast } from "../../components/common/useToast";
 import { ApiError, getBackendBranchId } from "../../utils/backend-auth";
-import { INITIAL_DEMO_STATE, type DemoState, type Ingredient, type Product, type RecipeVersion, type StoreBranch } from "../shared/business-demo";
+import { type DemoState, type Ingredient, type Product, type RecipeVersion, type StoreBranch } from "../shared/business-demo";
 import { allOperationRows, canOperate, inBranchScope, listTerminals, operationPage, writeOperation, type StaffRow } from "../shared/operations-api";
 import { uuidPattern } from "../shared/operations-ui";
 import { getRecipe, listCatalogProducts, recipePath, scaleLabels, type Recipe } from "./catalog-workflow-api";
 import { createProductLock, getProduct, getProductReadiness, listBranches, listCategories, listManagedBranches, listProductLocks, listProducts, releaseProductLock, setProductStatus, type Branch, type ProductDetail, type ProductLock, type ProductSummary } from "./inventory-api";
 import { useInventoryQuery } from "./inventory-ui";
+import { listInventoryItems, inventoryDimensions } from "./inventory-api";
 import { loadPosMenu } from "../sales/pos-catalog-api";
 
 const emptySchedule = { "Ca sáng": "—", "Ca chiều": "—", "Ca tối": "—" };
-const emptyData: DemoState = { ...INITIAL_DEMO_STATE, stores: [], categories: [], products: [], recipes: [], ingredients: [], lots: [] };
+const emptyData: DemoState = {
+  stores: [], categories: [], products: [], recipes: [], ingredients: [], lots: [], units: [],
+  batches: [], purchaseOrders: [], receipts: [], plans: [], allocations: [], countSnapshots: [],
+  counts: [], reconciliations: [], ignoredThresholds: [], masterFixedPlans: [],
+  temporaryOverrides: [], distributionHistory: [], branchStaff: [],
+};
 const emptyRecipes = { recipes: [], ingredients: [], recipeDetails: [], recipeHistory: [] };
 const emptyAvailability = { locks: new Map<string, ProductLock[]>(), menu: null, complete: true };
 
@@ -55,6 +61,15 @@ async function loadOriginalRecipes(products: Pick<ProductSummary, "id" | "varian
     details.push(...await Promise.all(visible.slice(index, index + 12).map(({ id }) => getRecipe(id))));
   }
   const ingredients = new Map<string, Ingredient>();
+  if (!productId && !status && canOperate("inventory.read")) {
+    for (const row of await listInventoryItems()) {
+      ingredients.set(row.id, {
+        id:row.id, name:row.name, code:row.code, baseUnit:row.baseUnit, dimension:inventoryDimensions[row.dimension],
+        group:(row.group ?? row.kind).toLowerCase() as Ingredient["group"], minimum:Number(row.minimum),
+        storage:row.storage, shelfLifeDays:row.shelfLifeDays, tier:row.kind === "PREPARED" ? "F1" : "F0",
+      });
+    }
+  }
   const variants = new Map(products.flatMap((product) => product.variants.map((variant) => [variant.id, { product, variant }] as const)));
   const recipeHistory = productId ? summaries.flatMap((recipe) => {
     const target = recipe.variantId ? variants.get(recipe.variantId) : undefined;
@@ -70,7 +85,7 @@ async function loadOriginalRecipes(products: Pick<ProductSummary, "id" | "varian
     const target = recipe.variantId ? variants.get(recipe.variantId) : undefined;
     const kind = recipe.targetType === "INVENTORY_ITEM" ? "prep" : "drink";
     const lines: RecipeVersion["ingredients"] = (recipe.items ?? []).map((item) => {
-      ingredients.set(item.inventoryItemId, { id: item.inventoryItemId, name: item.itemName, code: item.itemCode,
+      if (!ingredients.has(item.inventoryItemId)) ingredients.set(item.inventoryItemId, { id: item.inventoryItemId, name: item.itemName, code: item.itemCode,
         baseUnit: item.unitCode, dimension: "count", group: "prepared", minimum: 0, storage: "", shelfLifeDays: null });
       return { id: item.id, ingredientId: item.inventoryItemId, quantity: Number(item.quantity), unit: item.unitCode,
         useType: "required", note: item.note, optionRule: item.scaleBy === "NONE" ? "" : scaleLabels[item.scaleBy] };

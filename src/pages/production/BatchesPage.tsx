@@ -23,34 +23,34 @@ import {
   type SearchSuggestion,
   type SortOption,
 } from "../../components/shared/ui-kit";
+import { useInventoryQuery, InventoryError } from "../inventory/inventory-ui";
+import { stockError } from "../inventory/stock-api";
+import { documentCode, validQty, purchaseRights } from "../purchases/purchase-api";
+import { vietnamToday as getTodayISO } from "../reports/report-api";
 import {
-  can,
-  isCashier,
-  isWarehouse,
-  scopedBranch,
-  sessionUser,
-} from "../../utils/auth";
-import {
-  availableLotQuantity,
-  getIngredient,
   getStore,
-  usableLotQuantity,
-  type AllocationTicket,
-  type BatchDistributionRecord,
-  type BatchStatus,
-  type DistributionHistoryItem,
-  type IngredientLot,
-  type ProductionBatch,
-  type Shift,
-} from "../shared/business-demo";
+  getIngredient,
+  availableLotQuantity,
+  saveFlow,
+  useFlowAction,
+  transition,
+  milli,
+  positive,
+  type Transfer,
+} from "../inventory/workflow-api";
 import {
-  formatDate,
-  formatNumber,
-  getTodayISO,
-  makeId,
-  sumBy,
-} from "../shared/formatters";
-import { useDemoState } from "../shared/useDemoState";
+  loadBatches,
+  loadTrace,
+  demandFor,
+  inputNeed,
+  distributionsFor,
+  type BatchStatus,
+  type BatchDistributionRecord,
+  type ProductionBatch,
+} from "./batch-api";
+import { formatDate, formatNumber as numberLabel, sumBy } from "../shared/formatters";
+const formatNumber = (n: number) => numberLabel(n, 3);
+type Shift = string;
 
 type BatchSortKey = "date-desc" | "date-asc" | "code-asc" | "qty-desc";
 type TraceDirection = "forward" | "reverse";
@@ -63,40 +63,51 @@ const BATCH_SORT_OPTIONS: SortOption<BatchSortKey>[] = [
 ];
 
 const STATUS_LABEL: Record<BatchStatus, string> = {
-  planned: "Kế hoạch",
+  cancelled: "Đã hủy",
   processing: "Đang chế biến",
   completed: "Đã hoàn thành",
   held: "Tạm giữ QC",
 };
 
 const STATUS_TONE: Record<BatchStatus, PillTone> = {
-  planned: "info",
+  cancelled: "neutral",
   processing: "warning",
   completed: "success",
   held: "danger",
 };
 
-const BRANCH_COLORS: Record<string, string> = {
-  CN01: "#2563eb",
-  CN05: "#059669",
-  CN08: "#7c3aed",
-  CN02: "#0284c7",
-  CN03: "#d97706",
-};
-
-function colorForBranch(storeId: string, index: number): string {
-  if (BRANCH_COLORS[storeId]) return BRANCH_COLORS[storeId];
+function colorForBranch(_storeId: string, index: number) {
   const palette = ["#0ea5e9", "#10b981", "#8b5cf6", "#6366f1", "#14b8a6"];
   return palette[index % palette.length];
 }
 
 export default function BatchesPage() {
   const toast = useToast();
-  const [data, setData] = useDemoState();
-  const branchScope = scopedBranch();
-  const currentUser = sessionUser();
-  const canProduce = can("batch.manage");
-  const canDistribute = !isCashier() && (!branchScope || isWarehouse());
+  const query = useInventoryQuery(loadBatches, stockError);
+  const data = query.data ?? {
+    ingredients: [],
+    lots: [],
+    batches: [],
+    stores: [],
+    recipes: [],
+    transfers: [],
+    kitchens: [],
+    sources: [],
+    warehouses: [],
+  };
+  const { actor, receive: canProduce } = purchaseRights();
+  const currentUser = { name: actor?.fullName ?? "" };
+  const canDistribute = canProduce && data.stores.length > 0;
+  const branchScope = null;
+  const [sourceId, setSourceId] = useState("");
+  const [kitchenId, setKitchenId] = useState("");
+  const [batchCode, setBatchCode] = useState("");
+  const [reason, setReason] = useState("");
+  const { busy, run } = useFlowAction(query.reload, () => {
+    setCompleteBatch(null);
+    setDistributeBatch(null);
+    setCreateOpen(false);
+  });
 
   const [ui, setUi] = usePageUiState<{
     branch: string;
@@ -104,7 +115,7 @@ export default function BatchesPage() {
     status: "all" | BatchStatus;
     sortBy: BatchSortKey;
     density: "normal" | "compact";
-  }>("mw_ui_batches_v1", {
+  }>("mw_ui_batches_api", {
     branch: branchScope ?? "ALL",
     search: "",
     status: "all",
@@ -112,26 +123,25 @@ export default function BatchesPage() {
     density: "normal",
   });
 
-  const activeBranch = branchScope ?? ui.branch;
+  const activeBranch = data.stores.some((s) => s.id === ui.branch) ? ui.branch : "ALL";
 
   // Drawers state
   const [createOpen, setCreateOpen] = useState(false);
   const [completeBatch, setCompleteBatch] = useState<ProductionBatch | null>(null);
   const [distributeBatch, setDistributeBatch] = useState<ProductionBatch | null>(null);
-  const [traceBatch, setTraceBatch] = useState<ProductionBatch | null>(null);
+  const [traceBatch, setTraceBatch] = useState<Awaited<ReturnType<typeof loadTrace>> | null>(null);
   const [traceDirection, setTraceDirection] = useState<TraceDirection>("forward");
   const [traceSelectedStore, setTraceSelectedStore] = useState<string>("ALL");
 
   // Create form state
   const prepRecipes = useMemo(
-    () =>
-      data.recipes.filter((r) => r.kind === "prep" && r.status === "approved"),
+    () => data.recipes.filter((r) => r.kind === "prep" && r.status === "approved"),
     [data.recipes],
   );
   const [createForm, setCreateForm] = useState(() => ({
     recipeId: prepRecipes[0]?.id ?? "",
     shift: "Ca sáng" as Shift,
-    plannedQuantity: String(prepRecipes[0]?.yieldQuantity ?? 10000),
+    plannedQuantity: String(prepRecipes[0]?.yieldQuantity ?? ""),
     operator: currentUser.name,
   }));
 
@@ -146,7 +156,9 @@ export default function BatchesPage() {
 
   // Distribution form state: map storeId -> quantity string
   const [distMap, setDistMap] = useState<Record<string, string>>({});
-  const [distImmediateReceive, setDistImmediateReceive] = useState(true);
+  const [sendNow, setSendNow] = useState(true);
+  const [distCodes, setDistCodes] = useState<Record<string, string>>({});
+  const [needs, setNeeds] = useState<Awaited<ReturnType<typeof demandFor>>>([]);
 
   const today = getTodayISO();
 
@@ -168,82 +180,18 @@ export default function BatchesPage() {
     >();
 
     for (const batch of data.batches) {
-      const recipe = data.recipes.find((r) => r.id === batch.recipeId);
-      const outputIng = recipe?.outputIngredientId
-        ? getIngredient(data, recipe.outputIngredientId)
-        : undefined;
-
-      const storedDists = batch.distributions ?? [];
-      const allocsForBatch = data.allocations.filter((a) =>
-        a.lines.some((l) => l.batchId === batch.id),
-      );
-
-      // Merge stored distributions + allocation records not yet reflected
-      const distByStore = new Map<string, BatchDistributionRecord>();
-      for (const d of storedDists) {
-        distByStore.set(d.storeId, { ...d });
-      }
-      for (const alloc of allocsForBatch) {
-        if (distByStore.has(alloc.storeId)) continue;
-        const line = alloc.lines.find((l) => l.batchId === batch.id);
-        if (!line) continue;
-        const counterLots = data.lots.filter(
-          (l) =>
-            l.location === "counter" &&
-            l.locationId === alloc.storeId &&
-            l.batchId === batch.id,
-        );
-        const remainingCounter = sumBy(counterLots, (l) => Math.max(0, l.quantity));
-        distByStore.set(alloc.storeId, {
-          id: `merged-${alloc.id}`,
-          storeId: alloc.storeId,
-          allocatedQuantity: line.sentQuantity || line.proposedQuantity,
-          receivedQuantity: line.receivedQuantity ?? 0,
-          remainingCounterQuantity: remainingCounter,
-          unit: line.unit,
-          transferCode: alloc.code,
-          distributedAt: alloc.sentAt ?? alloc.date,
-          status:
-            alloc.status === "received"
-              ? "Đã nhập quầy"
-              : alloc.status === "in-transit"
-                ? "Đang vận chuyển"
-                : "Đã xuất kho",
-        });
-      }
-
-      const distributions = Array.from(distByStore.values()).map((d) => {
-        const liveCounterLots = data.lots.filter(
-          (l) =>
-            l.location === "counter" &&
-            l.locationId === d.storeId &&
-            l.batchId === batch.id,
-        );
-        const liveQty = sumBy(liveCounterLots, (l) => Math.max(0, l.quantity));
-        return {
-          ...d,
-          remainingCounterQuantity:
-            liveCounterLots.length > 0 ? liveQty : d.remainingCounterQuantity,
-        };
-      });
-
-      const kitchenLots = data.lots.filter(
-        (l) => l.location === "kitchen" && l.batchId === batch.id && l.quantity > 0,
-      );
+      const recipe = batch.recipeSnapshot;
+      const outputIng = getIngredient(data, recipe.outputItemId);
+      const distributions = distributionsFor(batch, data.transfers, data.lots);
+      const output = data.lots.find((l) => l.id === batch.outputLotId);
       const totalOutput = batch.actualQuantity ?? batch.plannedQuantity;
       const distributedTotal = sumBy(distributions, (d) => d.allocatedQuantity);
-      const kitchenLotQty = sumBy(kitchenLots, (l) => l.quantity);
-      const remainingKitchen =
-        batch.status === "completed" && batch.quality === "pass"
-          ? kitchenLots.length > 0
-            ? kitchenLotQty
-            : Math.max(0, totalOutput - distributedTotal)
-          : 0;
+      const remainingKitchen = output ? availableLotQuantity(output) : 0;
 
       const inputLabels = batch.inputs.map((inp) => {
         const ing = getIngredient(data, inp.ingredientId);
         const lot = data.lots.find((l) => l.id === inp.lotId);
-        return `${ing?.name ?? inp.ingredientId} (${lot?.lotCode ?? inp.lotId})`;
+        return `${ing?.name ?? inp.ingredientId} (${lot?.code ?? inp.lotId})`;
       });
 
       const searchBlob = normalizeVi(
@@ -255,7 +203,7 @@ export default function BatchesPage() {
           outputIng?.name ?? "",
           outputIng?.code ?? "",
           ...inputLabels,
-          ...distributions.map((d) => `${d.storeId} ${d.transferCode}`),
+          ...distributions.map((d) => `${getStore(data, d.storeId)?.code ?? d.storeId} ${d.transferCode}`),
         ].join(" "),
       );
 
@@ -281,11 +229,11 @@ export default function BatchesPage() {
     let held = 0;
     for (const batch of data.batches) {
       const m = batchMetricsMap.get(batch.id);
-      if (batch.status === "processing" || batch.status === "planned") processing += 1;
+      if (batch.status === "processing") processing++;
       if (batch.status === "held") held += 1;
       if (batch.status === "completed" && batch.quality === "pass") {
         if ((m?.remainingKitchen ?? 0) > 0) readyToDistribute += 1;
-        else fullyDistributed += 1;
+        else if (m && m.distributedTotal >= m.totalOutput) fullyDistributed++;
       }
     }
     return {
@@ -303,9 +251,7 @@ export default function BatchesPage() {
     const items: SearchSuggestion[] = [];
     for (const batch of data.batches) {
       const m = batchMetricsMap.get(batch.id);
-      if (
-        normalizeVi(`${batch.code} ${m?.outputIngredientName ?? ""}`).includes(q)
-      ) {
+      if (normalizeVi(`${batch.code} ${m?.outputIngredientName ?? ""}`).includes(q)) {
         items.push({
           id: batch.id,
           group: "Mẻ chế biến F1",
@@ -338,10 +284,7 @@ export default function BatchesPage() {
       if (ui.sortBy === "date-desc") return b.startedAt.localeCompare(a.startedAt);
       if (ui.sortBy === "date-asc") return a.startedAt.localeCompare(b.startedAt);
       if (ui.sortBy === "code-asc") return a.code.localeCompare(b.code, "vi");
-      return (
-        (b.actualQuantity ?? b.plannedQuantity) -
-        (a.actualQuantity ?? a.plannedQuantity)
-      );
+      return (b.actualQuantity ?? b.plannedQuantity) - (a.actualQuantity ?? a.plannedQuantity);
     });
     return rows;
   }, [data.batches, batchMetricsMap, ui.status, ui.search, ui.sortBy, activeBranch]);
@@ -349,10 +292,15 @@ export default function BatchesPage() {
   // Helper: Open Create Batch Drawer
   function openCreateDrawer() {
     const first = prepRecipes[0];
+    if (!first || !data.sources.length || !data.kitchens.length)
+      return toast.error("Cần bếp, kho nguồn và công thức bán thành phẩm đã duyệt.");
+    setBatchCode(documentCode("ME"));
+    setKitchenId(data.kitchens[0].id);
+    setSourceId((data.sources.find((w) => w.kind === "CENTRAL") ?? data.sources[0]).id);
     setCreateForm({
       recipeId: first?.id ?? "",
       shift: "Ca sáng",
-      plannedQuantity: String(first?.yieldQuantity ?? 10000),
+      plannedQuantity: String(first.yieldQuantity),
       operator: currentUser.name,
     });
     setCreateOpen(true);
@@ -361,131 +309,71 @@ export default function BatchesPage() {
   // Calculated inputs preview for Create Batch
   const createPreview = useMemo(() => {
     const recipe = data.recipes.find((r) => r.id === createForm.recipeId);
-    const plannedQty = Math.max(1, Number(createForm.plannedQuantity) || 0);
+    const plannedQty = positive(createForm.plannedQuantity) ? Number(createForm.plannedQuantity) : 0;
     if (!recipe || recipe.yieldQuantity <= 0) return { recipe: null, inputs: [], hasShortage: false };
-    const ratio = plannedQty / recipe.yieldQuantity;
+
     let hasShortage = false;
     const inputs = recipe.ingredients.map((line) => {
-      const needed = Math.round(line.quantity * ratio);
+      const needed = inputNeed(line.quantity, plannedQty, recipe.yieldQuantity);
       const ing = getIngredient(data, line.ingredientId);
       const candidateLots = data.lots
         .filter(
           (l) =>
-            l.ingredientId === line.ingredientId &&
-            (l.location === "central" || l.location === "kitchen") &&
+            l.inventoryItemId === line.ingredientId &&
+            l.warehouseId === sourceId &&
             availableLotQuantity(l, today) > 0,
         )
-        .sort((a, b) =>
-          (a.expiryDate ?? "9999-12-31").localeCompare(b.expiryDate ?? "9999-12-31"),
-        );
+        .sort((a, b) => (a.expiryDate ?? "9999-12-31").localeCompare(b.expiryDate ?? "9999-12-31"));
       const bestLot = candidateLots[0];
-      const avail = bestLot ? availableLotQuantity(bestLot, today) : 0;
+      const avail = candidateLots.reduce((sum, l) => sum + milli(availableLotQuantity(l, today)), 0) / 1000;
       if (!bestLot || avail < needed) hasShortage = true;
       return {
         ingredientId: line.ingredientId,
         ingredientName: ing?.name ?? line.ingredientId,
         needed,
         unit: line.unit,
-        lot: bestLot ?? null,
+        lot: candidateLots.map((l) => l.code).join(", "),
         available: avail,
       };
     });
     return { recipe, inputs, hasShortage };
-  }, [createForm.recipeId, createForm.plannedQuantity, data, today]);
+  }, [createForm.recipeId, createForm.plannedQuantity, sourceId, data, today]);
 
   function handleCreateBatch(e: FormEvent) {
     e.preventDefault();
-    if (!createPreview.recipe) return;
-    if (createPreview.hasShortage) {
-      toast.error("Tồn nguyên liệu F0 khả dụng tại Kho Tổng chưa đủ cho mẻ này.");
-      return;
-    }
-    const plannedQty = Math.max(1, Number(createForm.plannedQuantity) || 0);
-    const seq = String(data.batches.length + 1).padStart(2, "0");
-    const newCode = `ME-${today.slice(2, 4)}${today.slice(5, 7)}${today.slice(8, 10)}-${seq}`;
-    const newBatch: ProductionBatch = {
-      id: makeId("batch"),
-      code: newCode,
-      recipeId: createPreview.recipe.id,
-      shift: createForm.shift,
-      plannedQuantity: plannedQty,
-      inputs: createPreview.inputs.map((inp) => ({
-        id: makeId("bi"),
-        ingredientId: inp.ingredientId,
-        lotId: inp.lot?.id ?? "",
-        plannedQuantity: inp.needed,
-        actualQuantity: null,
-        unit: inp.unit,
-      })),
-      actualQuantity: null,
-      wasteQuantity: null,
-      unit: createPreview.recipe.yieldUnit,
-      startedAt: `${today}T07:00`,
-      expiryDate: today,
-      quality: "unchecked",
-      operator: createForm.operator.trim() || currentUser.name,
-      approver: "",
-      status: "processing",
-      distributions: [],
-    };
-
-    // Reserve F0 inputs cleanly on chosen lots
-    setData((current) => ({
-      ...current,
-      lots: current.lots.map((l) => {
-        const used = createPreview.inputs.find((inp) => inp.lot?.id === l.id);
-        if (!used) return l;
-        return {
-          ...l,
-          reservedQuantity: (l.reservedQuantity ?? 0) + used.needed,
-        };
-      }),
-      batches: [newBatch, ...current.batches],
-    }));
-
-    setCreateOpen(false);
-    toast.success(`Đã khởi tạo mẻ chế biến ${newCode} (${formatNumber(plannedQty)} ${createPreview.recipe.yieldUnit}).`);
-  }
-
-  function handleStartBatch(batch: ProductionBatch) {
-    setData((current) => ({
-      ...current,
-      batches: current.batches.map((b) =>
-        b.id === batch.id ? { ...b, status: "processing" } : b,
-      ),
-    }));
-    toast.info(`Mẻ ${batch.code} đã chuyển sang trạng thái Đang chế biến.`);
-  }
-
-  function handleToggleHold(batch: ProductionBatch) {
-    if (batch.status === "held" && (batch.quality === "fail" || batch.actualQuantity !== null)) {
-      toast.error(`Mẻ ${batch.code} đã có kết quả kiểm định / hoàn thành trước đó — không thể mở khóa chạy lại.`);
-      return;
-    }
-    const nextStatus: BatchStatus = batch.status === "held" ? "processing" : "held";
-    setData((current) => ({
-      ...current,
-      batches: current.batches.map((b) =>
-        b.id === batch.id ? { ...b, status: nextStatus } : b,
-      ),
-    }));
-    toast.warning(
-      nextStatus === "held"
-        ? `Đã tạm giữ kiểm định mẻ ${batch.code}.`
-        : `Đã mở lại mẻ ${batch.code} để tiếp tục chế biến.`,
+    if (
+      !canProduce ||
+      !createPreview.recipe ||
+      createPreview.hasShortage ||
+      !positive(createForm.plannedQuantity) ||
+      !sourceId ||
+      !kitchenId
+    )
+      return toast.error("Kiểm tra kho, bếp, công thức và sản lượng.");
+    void run(
+      () =>
+        saveFlow("batches", {
+          code: batchCode,
+          recipeId: createForm.recipeId,
+          sourceWarehouseId: sourceId,
+          warehouseId: kitchenId,
+          shift: createForm.shift,
+          plannedQuantity: createForm.plannedQuantity,
+        }),
+      "Đã tạo mẻ và giữ chỗ nguyên liệu",
+      () => setCreateOpen(false),
     );
   }
-
+  function requestState(batch: ProductionBatch) {
+    const hold = batch.status === "processing";
+    const reason = hold ? "Tạm giữ mẻ để kiểm tra" : "Mở khóa để tiếp tục chế biến";
+    void run(() => transition("batches", batch, "hold", { reason, hold }), "Đã cập nhật trạng thái mẻ");
+  }
   function openCompleteDrawer(batch: ProductionBatch) {
-    const recipe = data.recipes.find((r) => r.id === batch.recipeId);
-    const outIng = recipe?.outputIngredientId
-      ? getIngredient(data, recipe.outputIngredientId)
-      : undefined;
-    const shelfDays = outIng?.shelfLifeDays ?? 2;
+    setReason("");
+    const shelfDays = getIngredient(data, batch.recipeSnapshot.outputItemId)?.shelfLifeDays;
     const baseMs = Date.parse(`${today}T00:00:00Z`);
-    const suggestedExp = new Date(baseMs + shelfDays * 86400000)
-      .toISOString()
-      .slice(0, 10);
+    const suggestedExp = shelfDays ? new Date(baseMs + shelfDays * 86400000).toISOString().slice(0, 10) : "";
 
     setCompleteForm({
       actual: String(batch.plannedQuantity),
@@ -499,147 +387,55 @@ export default function BatchesPage() {
 
   function handleCompleteSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!completeBatch) return;
-    const actualNum = Number(completeForm.actual);
-    const wasteNum = Number(completeForm.waste);
-    if (!Number.isFinite(actualNum) || actualNum <= 0) {
-      toast.error("Sản lượng thực tế phải lớn hơn 0.");
-      return;
-    }
-
-    const recipe = data.recipes.find((r) => r.id === completeBatch.recipeId);
-    const outputIngId = recipe?.outputIngredientId;
-
-    setData((current) => {
-      const nextLots = current.lots.map((lot) => {
-        const inputUsed = completeBatch.inputs.find((inp) => inp.lotId === lot.id);
-        if (!inputUsed) return lot;
-        const deduct = inputUsed.plannedQuantity;
-        return {
-          ...lot,
-          quantity: Math.max(0, lot.quantity - deduct),
-          reservedQuantity: Math.max(0, (lot.reservedQuantity ?? 0) - deduct),
-        };
-      });
-
-      if (completeForm.quality === "pass" && outputIngId) {
-        const inputCostTotal = completeBatch.inputs.reduce((sum, inp) => {
-          const srcLot = current.lots.find((l) => l.id === inp.lotId);
-          return sum + inp.plannedQuantity * (srcLot?.unitCost ?? 0);
-        }, 0);
-        const computedUnitCost = actualNum > 0 && inputCostTotal > 0
-          ? Math.round(inputCostTotal / actualNum)
-          : 65;
-        const newKitchenLot: IngredientLot = {
-          id: makeId("lot-kit"),
-          ingredientId: outputIngId,
-          lotCode: completeBatch.code,
-          manufactureDate: today,
-          expiryDate: completeForm.expiry,
-          quantity: actualNum,
-          unitCost: computedUnitCost || 65,
-          quality: "pass",
-          location: "kitchen",
-          locationId: "kitchen",
-          batchId: completeBatch.id,
-        };
-        nextLots.unshift(newKitchenLot);
-      }
-
-      const nextBatches = current.batches.map((b) =>
-        b.id === completeBatch.id
-          ? {
-            ...b,
-            actualQuantity: actualNum,
-            wasteQuantity: Math.max(0, wasteNum || 0),
-            expiryDate: completeForm.expiry,
-            quality: completeForm.quality,
-            approver: completeForm.approver.trim() || currentUser.name,
-            status: (completeForm.quality === "pass" ? "completed" : "held") as BatchStatus,
-            inputs: b.inputs.map((inp) => ({
-              ...inp,
-              actualQuantity: inp.actualQuantity ?? inp.plannedQuantity,
-            })),
-          }
-          : b,
-      );
-
-      return { ...current, lots: nextLots, batches: nextBatches };
-    });
-
-    toast.success(
-      completeForm.quality === "pass"
-        ? `Mẻ ${completeBatch.code} đã hoàn thành QC Đạt — sẵn sàng phân phối về chi nhánh.`
-        : `Mẻ ${completeBatch.code} không đạt QC — đã chuyển trạng thái Tạm giữ.`,
+    if (!completeBatch || !canProduce) return;
+    const { actual, waste, expiry, quality } = completeForm;
+    if (!positive(actual) || !validQty(waste || "0") || expiry <= today || !reason.trim())
+      return toast.error("Kiểm tra sản lượng, hao hụt, hạn dùng sau hôm nay và lý do.");
+    void run(
+      () =>
+        transition("batches", completeBatch, "complete", {
+          actualQuantity: actual,
+          wasteQuantity: waste || "0",
+          expiryDate: expiry,
+          quality: quality === "pass" ? "PASS" : "FAIL",
+          reason,
+        }),
+      quality === "pass" ? "Đã nhập lô đạt QC" : "Đã nhập lô cách ly",
+      () => setCompleteBatch(null),
     );
-    setCompleteBatch(null);
   }
-
-  // Distribute drawer helpers
   function openDistributeDrawer(batch: ProductionBatch) {
-    const initial: Record<string, string> = {};
-    for (const store of data.stores) {
-      initial[store.id] = "";
-    }
-    setDistMap(initial);
-    setDistImmediateReceive(true);
-    setDistributeBatch(batch);
+    void run(async () => {
+      setNeeds(await demandFor(batch));
+      setDistCodes(Object.fromEntries(data.stores.map((s) => [s.id, documentCode("CP")])));
+      setDistMap({});
+      setSendNow(true);
+      setDistributeBatch(batch);
+    });
   }
 
   const distContext = useMemo(() => {
     if (!distributeBatch) return null;
     const metrics = batchMetricsMap.get(distributeBatch.id);
-    const recipe = data.recipes.find((r) => r.id === distributeBatch.recipeId);
-    const outputIngId = recipe?.outputIngredientId ?? "";
+    const outputIngId = distributeBatch.recipeSnapshot.outputItemId;
     const remainingKitchen = metrics?.remainingKitchen ?? 0;
 
-    const totalEntering = Object.values(distMap).reduce(
-      (sum, val) => sum + Math.max(0, Number(val) || 0),
-      0,
-    );
-
-    const priorityStores = ["CN01", "CN05", "CN08", "CN02", "CN03", "CN06"];
-    const orderedStores = [...data.stores].sort((a, b) => {
-      const idxA = priorityStores.indexOf(a.id);
-      const idxB = priorityStores.indexOf(b.id);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return a.id.localeCompare(b.id);
-    });
-
-    const storeRows = orderedStores.map((store) => {
-      const fixed = data.masterFixedPlans.find(
-        (m) => m.storeId === store.id && m.ingredientId === outputIngId,
-      );
-      const activeTemp = data.temporaryOverrides.filter(
-        (o) =>
-          o.storeId === store.id &&
-          o.ingredientId === outputIngId &&
-          o.status === "active" &&
-          o.startDate <= today &&
-          o.endDate >= today,
-      );
-      const dailyNeed =
-        (fixed?.fixedQuantity ?? 0) +
-        sumBy(activeTemp, (o) => o.extraQuantity);
-      const currentCounter = sumBy(
-        data.lots.filter(
-          (l) =>
-            l.location === "counter" &&
-            l.locationId === store.id &&
-            l.ingredientId === outputIngId &&
-            usableLotQuantity(l, today) > 0,
-        ),
-        (l) => l.quantity,
-      );
+    const totalEntering = Object.values(distMap).reduce((n, v) => n + milli(v), 0) / 1000;
+    const storeRows = data.stores.map((store) => {
+      const dailyNeed = Number(needs.find((n) => n.warehouseId === store.id)?.totalQuantity ?? 0);
+      const currentCounter = data.warehouses.some((w) => w.id === store.id)
+        ? data.lots
+            .filter((l) => l.warehouseId === store.id && l.inventoryItemId === outputIngId)
+            .reduce((n, l) => n + milli(availableLotQuantity(l)), 0) / 1000
+        : null;
       return {
         store,
         dailyNeed,
         currentCounter,
         existingAllocated:
-          metrics?.distributions.find((d) => d.storeId === store.id)
-            ?.allocatedQuantity ?? 0,
+          metrics?.distributions
+            .filter((d) => d.storeId === store.id)
+            .reduce((n, d) => n + d.allocatedQuantity, 0) ?? 0,
       };
     });
 
@@ -650,313 +446,116 @@ export default function BatchesPage() {
       totalEntering,
       storeRows,
     };
-  }, [distributeBatch, batchMetricsMap, data, distMap, today]);
+  }, [distributeBatch, batchMetricsMap, data, distMap, needs, today]);
 
   function fillDistByDemand() {
     if (!distContext) return;
-    let remaining = distContext.remainingKitchen;
-    if (remaining <= 0) return;
-
-    const targetRows = distContext.storeRows.slice(0, 4);
-    const totalWeights = sumBy(targetRows, (r) =>
-      r.dailyNeed > 0 ? r.dailyNeed : 1000,
-    );
-    const next: Record<string, string> = {};
-    for (const row of distContext.storeRows) next[row.store.id] = "";
-
-    targetRows.forEach((row, idx) => {
-      if (remaining <= 0) return;
-      const weight = row.dailyNeed > 0 ? row.dailyNeed : 1000;
-      const share =
-        idx === targetRows.length - 1
-          ? remaining
-          : Math.min(remaining, Math.round((distContext.remainingKitchen * weight) / totalWeights / 100) * 100);
-      next[row.store.id] = share > 0 ? String(share) : "";
-      remaining = Math.max(0, remaining - share);
-    });
-    setDistMap(next);
+    let remaining = milli(distContext.remainingKitchen);
+    const picks: Record<string, string> = {};
+    for (const row of distContext.storeRows) {
+      const share = Math.min(remaining, Math.max(0, milli(row.dailyNeed) - milli(row.currentCounter ?? 0)));
+      if (share > 0 && row.currentCounter !== null) {
+        picks[row.store.id] = String(share / 1000);
+        remaining -= share;
+      }
+    }
+    if (!Object.keys(picks).length)
+      return toast.info("Chưa có nhu cầu thiếu trong phạm vi tồn quầy có thể xem.");
+    setDistMap(picks);
   }
-
   function handleConfirmDistribute(e: FormEvent) {
     e.preventDefault();
-    if (!distributeBatch || !distContext) return;
-    const entries = Object.entries(distMap)
-      .map(([storeId, raw]) => ({ storeId, qty: Math.round(Number(raw) || 0) }))
-      .filter((item) => item.qty > 0);
-
-    if (entries.length === 0) {
-      toast.error("Vui lòng nhập số lượng phân phối cho ít nhất 1 chi nhánh.");
-      return;
-    }
-    const total = sumBy(entries, (eItem) => eItem.qty);
-    if (total > distContext.remainingKitchen) {
-      toast.error(
-        `Tổng phân phối (${formatNumber(total)} ${distributeBatch.unit}) vượt quá lượng còn tại bếp (${formatNumber(distContext.remainingKitchen)} ${distributeBatch.unit}).`,
-      );
-      return;
-    }
-
-    const recipe = data.recipes.find((r) => r.id === distributeBatch.recipeId);
-    const outputIngId = recipe?.outputIngredientId ?? "";
-    const nowTime = "09:30";
-
-    setData((current) => {
-      let nextLots = [...current.lots];
-      const newAllocs: AllocationTicket[] = [];
-      const newHistory: DistributionHistoryItem[] = [];
-      const newDistRecords: BatchDistributionRecord[] = [];
-
-      // Deduct from kitchen lots tied to this batch
-      let toDeduct = total;
-      nextLots = nextLots.map((lot) => {
-        if (
-          toDeduct > 0 &&
-          lot.location === "kitchen" &&
-          lot.batchId === distributeBatch.id &&
-          lot.quantity > 0
-        ) {
-          const take = Math.min(lot.quantity, toDeduct);
-          toDeduct -= take;
-          return { ...lot, quantity: lot.quantity - take };
-        }
-        return lot;
-      });
-
-      const kitchenSample = current.lots.find(
-        (l) => l.location === "kitchen" && l.batchId === distributeBatch.id,
-      );
-
-      entries.forEach((entry, idx) => {
-        const pxkCode = `PXK-${today.slice(2, 4)}${today.slice(5, 7)}-${String(
-          current.allocations.length + idx + 10,
-        ).padStart(2, "0")}`;
-        const lotId = makeId("lot-cnt");
-
-        if (distImmediateReceive && outputIngId) {
-          const existingCounterIdx = nextLots.findIndex(
-            (l) =>
-              l.location === "counter" &&
-              l.locationId === entry.storeId &&
-              l.batchId === distributeBatch.id,
-          );
-          if (existingCounterIdx >= 0) {
-            nextLots[existingCounterIdx] = {
-              ...nextLots[existingCounterIdx],
-              quantity: nextLots[existingCounterIdx].quantity + entry.qty,
-            };
-          } else {
-            nextLots.push({
-              id: lotId,
-              ingredientId: outputIngId,
-              lotCode: distributeBatch.code,
-              manufactureDate: distributeBatch.startedAt.slice(0, 10),
-              expiryDate: distributeBatch.expiryDate,
-              quantity: entry.qty,
-              unitCost: kitchenSample?.unitCost ?? 65,
-              quality: "pass",
-              location: "counter",
-              locationId: entry.storeId,
-              batchId: distributeBatch.id,
+    if (!distributeBatch?.outputLotId || !distContext || !canDistribute) return;
+    const batch = distributeBatch;
+    const entries = Object.entries(distMap).filter(([, v]) => v && Number(v) !== 0);
+    if (
+      !entries.length ||
+      entries.some(([id, v]) => !positive(v) || !data.stores.some((s) => s.id === id)) ||
+      milli(distContext.totalEntering) > milli(distContext.remainingKitchen)
+    )
+      return toast.error("Kiểm tra lượng chia và tồn khả dụng.");
+    void run(
+      async () => {
+        let saved = 0;
+        try {
+          for (const [destinationId, qty] of entries) {
+            const ticket = await saveFlow<Transfer>("transfers", {
+              code: distCodes[destinationId],
+              sourceId: batch.warehouseId,
+              destinationId,
+              planId: null,
+              date: today,
+              shift: batch.shift,
+              lines: [{ lotId: batch.outputLotId, proposedQuantity: qty }],
             });
+            saved++;
+            if (sendNow) await transition("transfers", ticket, "request-dispatch");
           }
-        }
-
-        newAllocs.push({
-          id: makeId("alloc"),
-          code: pxkCode,
-          planId: null,
-          sourceId: "kitchen",
-          storeId: entry.storeId,
-          date: today,
-          shift: distributeBatch.shift,
-          lines: [
-            {
-              id: makeId("al"),
-              lotId: kitchenSample?.id ?? lotId,
-              ingredientId: outputIngId,
-              batchId: distributeBatch.id,
-              proposedQuantity: entry.qty,
-              sentQuantity: entry.qty,
-              receivedQuantity: distImmediateReceive ? entry.qty : null,
-              unit: distributeBatch.unit,
-            },
-          ],
-          sender: currentUser.name,
-          receiver: `Quầy ${entry.storeId}`,
-          sentAt: `${today}T${nowTime}`,
-          receivedAt: distImmediateReceive ? `${today}T${nowTime}` : null,
-          status: distImmediateReceive ? "received" : "in-transit",
-          discrepancyReason: "",
-        });
-
-        newDistRecords.push({
-          id: makeId("bd"),
-          storeId: entry.storeId,
-          allocatedQuantity: entry.qty,
-          receivedQuantity: distImmediateReceive ? entry.qty : 0,
-          remainingCounterQuantity: distImmediateReceive ? entry.qty : 0,
-          unit: distributeBatch.unit,
-          transferCode: pxkCode,
-          distributedAt: `${today} ${nowTime}`,
-          status: distImmediateReceive ? "Đã nhập quầy" : "Đang vận chuyển",
-        });
-
-        newHistory.push({
-          id: makeId("dh"),
-          date: today,
-          storeId: entry.storeId,
-          ingredientId: outputIngId,
-          fixedQuantity: entry.qty,
-          tempExtraQuantity: 0,
-          totalDispatched: entry.qty,
-          unit: distributeBatch.unit,
-          actionType: "periodic",
-          ticketCode: pxkCode,
-          actor: currentUser.name,
-          note: `Phân phối từ mẻ ${distributeBatch.code} về ${entry.storeId}`,
-        });
-      });
-
-      const nextBatches = current.batches.map((b) => {
-        if (b.id !== distributeBatch.id) return b;
-        const merged = [...(b.distributions ?? [])];
-        for (const rec of newDistRecords) {
-          const prevIdx = merged.findIndex((x) => x.storeId === rec.storeId);
-          if (prevIdx >= 0) {
-            merged[prevIdx] = {
-              ...merged[prevIdx],
-              allocatedQuantity: merged[prevIdx].allocatedQuantity + rec.allocatedQuantity,
-              receivedQuantity: merged[prevIdx].receivedQuantity + rec.receivedQuantity,
-              remainingCounterQuantity:
-                merged[prevIdx].remainingCounterQuantity + rec.remainingCounterQuantity,
-              transferCode: `${merged[prevIdx].transferCode}, ${rec.transferCode}`,
-              distributedAt: rec.distributedAt,
-              status: rec.status,
-            };
-          } else {
-            merged.push(rec);
-          }
-        }
-        return { ...b, distributions: merged };
-      });
-
-      return {
-        ...current,
-        lots: nextLots,
-        batches: nextBatches,
-        allocations: [...newAllocs, ...current.allocations],
-        distributionHistory: [...newHistory, ...current.distributionHistory],
-      };
-    });
-
-    toast.success(
-      `Đã phân phối ${formatNumber(total)} ${distributeBatch.unit} từ mẻ ${distributeBatch.code} đến ${entries.length} chi nhánh.`,
-    );
-    setDistributeBatch(null);
-  }
-
-  // Traceability timeline context
-  const traceContext = useMemo(() => {
-    if (!traceBatch) return null;
-    const liveBatch = data.batches.find((b) => b.id === traceBatch.id) ?? traceBatch;
-    const metrics = batchMetricsMap.get(liveBatch.id);
-    const recipe = data.recipes.find((r) => r.id === liveBatch.recipeId);
-    const outputIng = recipe?.outputIngredientId
-      ? getIngredient(data, recipe.outputIngredientId)
-      : undefined;
-
-    const step1Inputs = liveBatch.inputs.map((inp) => {
-      const ing = getIngredient(data, inp.ingredientId);
-      const lot = data.lots.find((l) => l.id === inp.lotId);
-      return {
-        ...inp,
-        ingredientName: ing?.name ?? inp.ingredientId,
-        ingredientCode: ing?.code ?? "",
-        lotCode: lot?.lotCode ?? inp.lotId,
-        supplierName: lot?.supplierName ?? "NCC Hợp đồng chuẩn",
-        poCode: lot?.poCode ?? "PO-Nội bộ",
-        manufactureDate: lot?.manufactureDate ?? null,
-        expiryDate: lot?.expiryDate ?? null,
-        lotQuality: lot?.quality ?? "pass",
-      };
-    });
-
-    const step3Dists = (metrics?.distributions ?? []).filter(
-      (d) => traceSelectedStore === "ALL" || d.storeId === traceSelectedStore,
-    );
-
-    const step4Products = outputIng
-      ? data.recipes
-        .filter(
-          (r) =>
-            r.kind === "drink" &&
-            r.status === "approved" &&
-            r.ingredients.some((line) => line.ingredientId === outputIng.id),
-        )
-        .map((r) => {
-          const product = data.products.find((p) => p.id === r.productId);
-          const usageLine = r.ingredients.find(
-            (line) => line.ingredientId === outputIng.id,
+        } catch (e) {
+          toast.info(
+            "Đã tạo " +
+              saved +
+              "/" +
+              entries.length +
+              " phiếu. Kiểm tra danh sách cấp phát trước khi tiếp tục.",
           );
-          return {
-            recipeId: r.id,
-            recipeCode: r.code,
-            size: r.size,
-            productName: product?.name ?? r.code,
-            productCode: product?.code ?? "",
-            lockedStoreIds: product?.lockedStoreIds ?? [],
-            usageQty: usageLine?.quantity ?? 0,
-            usageUnit: usageLine?.unit ?? outputIng.baseUnit,
-          };
-        })
-      : [];
-
-    return {
-      batch: liveBatch,
-      metrics,
-      recipe,
-      outputIng,
-      step1Inputs,
-      step3Dists,
-      step4Products,
-    };
-  }, [traceBatch, traceSelectedStore, data, batchMetricsMap]);
-
+          setDistributeBatch(null);
+          query.reload();
+          throw e;
+        }
+      },
+      sendNow ? "Đã gửi phiếu chờ xuất. Xác nhận xuất tại màn cấp phát." : "Đã lưu phiếu cấp phát nháp",
+      () => setDistributeBatch(null),
+    );
+  }
+  function openTrace(batch: ProductionBatch) {
+    void run(async () => setTraceBatch(await loadTrace(batch.id, data.ingredients, data.lots)));
+  }
+  const traceContext = traceBatch && {
+    ...traceBatch,
+    step3Dists: traceBatch.step3Dists.filter(
+      (d) => traceSelectedStore === "ALL" || d.storeId === traceSelectedStore,
+    ),
+  };
   const chips = [
     ...(ui.status !== "all"
       ? [
-        {
-          id: "status",
-          label: `Trạng thái: ${STATUS_LABEL[ui.status]}`,
-          onRemove: () => setUi((p) => ({ ...p, status: "all" })),
-        },
-      ]
+          {
+            id: "status",
+            label: `Trạng thái: ${STATUS_LABEL[ui.status]}`,
+            onRemove: () => setUi((p) => ({ ...p, status: "all" })),
+          },
+        ]
       : []),
     ...(ui.search.trim()
       ? [
-        {
-          id: "search",
-          label: `Tìm: "${ui.search.trim()}"`,
-          onRemove: () => setUi((p) => ({ ...p, search: "" })),
-        },
-      ]
+          {
+            id: "search",
+            label: `Tìm: "${ui.search.trim()}"`,
+            onRemove: () => setUi((p) => ({ ...p, search: "" })),
+          },
+        ]
       : []),
   ];
 
   return (
     <div>
+      <InventoryError message={query.error} retry={query.reload} />
+      {query.loading && <p role="status">Đang tải dữ liệu…</p>}{" "}
       <div className="page-header !mb-4">
         <div>
           <ManagementBreadcrumb />
           <h1 className="page-title">Mẻ chế biến &amp; Truy vết phân phối</h1>
           <p className="page-subtitle">
-            Điều hành sản xuất bán thành phẩm F1, chia lô xuất về quầy chi nhánh và truy vết nguồn gốc 2 chiều.
+            Điều hành sản xuất bán thành phẩm F1, chia lô xuất về quầy chi nhánh và truy vết nguồn gốc 2
+            chiều.
           </p>
         </div>
 
         <div className="page-header-actions">
           {canProduce && (
             <button
+              disabled={busy || !query.data}
               type="button"
               className="btn btn-primary"
               onClick={openCreateDrawer}
@@ -966,7 +565,6 @@ export default function BatchesPage() {
           )}
         </div>
       </div>
-
       {/* Scope Bar */}
       <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
@@ -977,7 +575,7 @@ export default function BatchesPage() {
           allLabel="Toàn chuỗi (Bếp trung tâm)"
           info={<InfoTip
               title="Quản lý mẻ & truy vết 2 chiều"
-            summary="Theo dõi đầy đủ vòng đời từ Lô nguyên liệu F0 (NCC/PO) -> Mẻ bán thành phẩm F1 -> Phân phối về từng chi nhánh -> Món bán tại quầy POS."
+          summary="Theo dõi đầy đủ vòng đời từ Lô nguyên liệu F0 (NCC/PO) -> Mẻ bán thành phẩm F1 -> Phân phối về từng chi nhánh -> Món bán tại quầy POS."
           />}
         />
       </PageFilter>
@@ -995,7 +593,7 @@ export default function BatchesPage() {
           },
           {
             key: "processing",
-            label: "Đang chế biến / Kế hoạch",
+            label: "Đang chế biến",
             value: String(kpiCounts.processing),
             subLabel: "Đang thực hiện tại bếp",
             icon: "clock",
@@ -1059,7 +657,7 @@ export default function BatchesPage() {
             >
               <option value="all">Tất cả trạng thái</option>
               <option value="processing">Đang chế biến</option>
-              <option value="planned">Kế hoạch</option>
+            <option value="cancelled">Đã hủy</option>
               <option value="completed">Đã hoàn thành</option>
               <option value="held">Tạm giữ QC</option>
             </PageFilterSelect>
@@ -1073,7 +671,6 @@ export default function BatchesPage() {
           />
         }
       />
-
       {/* Main Batches Table */}
       <section className="card p-0 overflow-hidden" aria-label="Bảng mẻ chế biến và phân phối">
         {filteredBatches.length === 0 ? (
@@ -1086,9 +683,7 @@ export default function BatchesPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table
-              className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
-            >
+            <table className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}>
               <thead>
                 <tr>
                   <SortableTh
@@ -1097,9 +692,7 @@ export default function BatchesPage() {
                     ascKey="code-asc"
                     descKey="date-desc"
                     currentSort={ui.sortBy}
-                    onSort={(next) =>
-                      setUi((p) => ({ ...p, sortBy: next as BatchSortKey }))
-                    }
+                    onSort={(next) => setUi((p) => ({ ...p, sortBy: next as BatchSortKey }))}
                   />
                   <th>Đầu vào F0 (Lô &amp; NCC)</th>
                   <SortableTh
@@ -1108,9 +701,7 @@ export default function BatchesPage() {
                     ascKey="date-asc"
                     descKey="qty-desc"
                     currentSort={ui.sortBy}
-                    onSort={(next) =>
-                      setUi((p) => ({ ...p, sortBy: next as BatchSortKey }))
-                    }
+                    onSort={(next) => setUi((p) => ({ ...p, sortBy: next as BatchSortKey }))}
                   />
                   <th className="min-w-[240px]">Phân phối về Chi nhánh</th>
                   <th>Trạng thái</th>
@@ -1121,8 +712,8 @@ export default function BatchesPage() {
                 {filteredBatches.map((batch) => {
                   const m = batchMetricsMap.get(batch.id)!;
                   const segments = m.distributions.map((d, idx) => ({
-                    key: d.storeId,
-                    label: `${d.storeId}: ${formatNumber(d.allocatedQuantity)} ${d.unit}`,
+                    key: d.id,
+                    label: `${getStore(data, d.storeId)?.code ?? d.storeId}: ${formatNumber(d.allocatedQuantity)} ${d.unit}`,
                     value: d.allocatedQuantity,
                     color: colorForBranch(d.storeId, idx),
                   }));
@@ -1139,13 +730,10 @@ export default function BatchesPage() {
                           <HighlightText text={batch.code} query={ui.search} />
                         </div>
                         <div className="text-xs font-medium text-[var(--heading-color)] mt-0.5">
-                          <HighlightText
-                            text={m.outputIngredientName}
-                            query={ui.search}
-                          />
+                          <HighlightText text={m.outputIngredientName} query={ui.search} />
                         </div>
                         <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                          {batch.shift} · {formatDate(batch.startedAt.slice(0, 10))}
+                          {batch.shift} · {formatDate(getTodayISO(new Date(batch.startedAt)))}
                         </div>
                       </td>
 
@@ -1163,8 +751,7 @@ export default function BatchesPage() {
                                   ({formatNumber(inp.actualQuantity ?? inp.plannedQuantity)} {inp.unit})
                                 </span>
                                 <div className="text-[11px] text-[var(--muted)] font-mono">
-                                  Lô: {lot?.lotCode ?? inp.lotId}
-                                  {lot?.poCode ? ` · ${lot.poCode}` : ""}
+                                  Lô: {lot?.code ?? inp.lotId}
                                 </div>
                               </div>
                             );
@@ -1182,7 +769,7 @@ export default function BatchesPage() {
                           </div>
                         )}
                         <div className="text-[11px] text-[var(--muted)]">
-                          HSD: {formatDate(batch.expiryDate)}
+                          HSD: {batch.expiryDate ? formatDate(batch.expiryDate) : "—"}
                         </div>
                       </td>
 
@@ -1202,7 +789,7 @@ export default function BatchesPage() {
                                   onClick={() => {
                                     setTraceDirection("reverse");
                                     setTraceSelectedStore(d.storeId);
-                                    setTraceBatch(batch);
+                                    openTrace(batch);
                                   }}
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] hover:border-sky-400 transition-colors"
                                   title="Truy vết chi tiết cho chi nhánh này"
@@ -1211,7 +798,9 @@ export default function BatchesPage() {
                                     className="w-1.5 h-1.5 rounded-full"
                                     style={{ backgroundColor: colorForBranch(d.storeId, idx) }}
                                   />
-                                  <span className="font-semibold">{d.storeId}</span>
+                                  <span className="font-semibold">
+                                    {getStore(data, d.storeId)?.code ?? d.storeId}
+                                  </span>
                                   <span className="tabular-nums text-[var(--muted)]">
                                     {formatNumber(d.allocatedQuantity)}
                                   </span>
@@ -1226,18 +815,13 @@ export default function BatchesPage() {
                           </div>
                         ) : (
                           <span className="text-xs text-[var(--muted)]">
-                            {batch.status === "held"
-                              ? "Tạm khóa phân phối (QC không đạt)"
-                              : "Chờ ghi nhận hoàn thành mẻ"}
+                            {batch.quality === "fail" ? "Cách ly sau kiểm định" : STATUS_LABEL[batch.status]}
                           </span>
                         )}
                       </td>
 
                       <td>
-                        <StatusPill
-                          label={STATUS_LABEL[batch.status]}
-                          tone={STATUS_TONE[batch.status]}
-                        />
+                        <StatusPill label={STATUS_LABEL[batch.status]} tone={STATUS_TONE[batch.status]} />
                         {batch.quality === "pass" && (
                           <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
                             QC: Đạt
@@ -1252,15 +836,6 @@ export default function BatchesPage() {
 
                       <td>
                         <div className="flex items-center justify-end gap-1.5 relative">
-                          {batch.status === "planned" && canProduce && (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() => handleStartBatch(batch)}
-                            >
-                              Bắt đầu
-                            </button>
-                          )}
                           {batch.status === "processing" && canProduce && (
                             <button
                               type="button"
@@ -1279,30 +854,31 @@ export default function BatchesPage() {
                               Phân phối CN
                             </button>
                           )}
-                          {!hasPendingDist &&
-                            batch.status !== "planned" &&
-                            batch.status !== "processing" && (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => {
-                                  setTraceDirection("forward");
-                                  setTraceSelectedStore("ALL");
-                                  setTraceBatch(batch);
-                                }}
-                              >
-                                Truy vết
-                              </button>
-                            )}
+                          {!hasPendingDist && batch.status !== "processing" && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                setTraceDirection("forward");
+                                setTraceSelectedStore("ALL");
+                                openTrace(batch);
+                              }}
+                            >
+                              Truy vết
+                            </button>
+                          )}
 
-                          <RowActions label={`Thêm thao tác cho ${batch.code}`} className="btn btn-secondary btn-sm px-2">
+                          <RowActions
+                            label={`Thêm thao tác cho ${batch.code}`}
+                            className="btn btn-secondary btn-sm px-2"
+                          >
                             <button
                               type="button"
                               className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
                               onClick={() => {
                                 setTraceDirection("forward");
                                 setTraceSelectedStore("ALL");
-                                setTraceBatch(batch);
+                                openTrace(batch);
                               }}
                             >
                               Truy vết 2 chiều
@@ -1318,19 +894,19 @@ export default function BatchesPage() {
                                 Phân phối về Chi nhánh
                               </button>
                             )}
-                            {batch.status !== "completed" && canProduce && (
-                              <button
-                                type="button"
-                                className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
-                                onClick={() => {
-                                  handleToggleHold(batch);
-                                }}
-                              >
-                                {batch.status === "held"
-                                  ? "Mở khóa chế biến"
-                                  : "Tạm giữ mẻ"}
-                              </button>
-                            )}
+                            {canProduce &&
+                              batch.actualQuantity === null &&
+                              ["processing", "held"].includes(batch.status) && (
+                                  <button
+                                    type="button"
+                                    className="w-full px-3 py-1.5 text-xs hover:bg-[var(--background)] text-[var(--text)] text-left"
+                                    onClick={() => {
+                                      requestState(batch);
+                                    }}
+                                  >
+                                    {batch.status === "held" ? "Mở khóa chế biến" : "Tạm giữ mẻ"}
+                                  </button>
+                              )}
                           </RowActions>
                         </div>
                       </td>
@@ -1342,8 +918,6 @@ export default function BatchesPage() {
           </div>
         )}
       </section>
-
-      {/* DetailModal 1: Create Batch */}
       <DetailModal
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -1351,18 +925,14 @@ export default function BatchesPage() {
         subtitle="Chọn công thức bán thành phẩm và tự động giữ chỗ lô F0 theo nguyên tắc FEFO"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setCreateOpen(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)}>
               Hủy
             </button>
             <button
               type="submit"
               form="create-batch-form"
               className="btn btn-primary"
-              disabled={createPreview.hasShortage}
+              disabled={busy || createPreview.hasShortage || !createPreview.recipe}
             >
               Tạo &amp; Bắt đầu chế biến
             </button>
@@ -1370,6 +940,38 @@ export default function BatchesPage() {
         }
       >
         <form id="create-batch-form" onSubmit={handleCreateBatch} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="form-label">
+              Kho nguồn
+              <select
+                className="form-input"
+                required
+                value={sourceId}
+                onChange={(e) => setSourceId(e.target.value)}
+              >
+                {data.sources.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-label">
+              Bếp chế biến
+              <select
+                className="form-input"
+                required
+                value={kitchenId}
+                onChange={(e) => setKitchenId(e.target.value)}
+              >
+                {data.kitchens.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div>
             <label className="form-label" htmlFor="new-batch-recipe">
               Công thức bán thành phẩm (F1) *
@@ -1383,15 +985,13 @@ export default function BatchesPage() {
                 setCreateForm((cur) => ({
                   ...cur,
                   recipeId: e.target.value,
-                  plannedQuantity: String(nextRecipe?.yieldQuantity ?? 10000),
+                  plannedQuantity: String(nextRecipe?.yieldQuantity ?? ""),
                 }));
               }}
               required
             >
               {prepRecipes.map((r) => {
-                const out = r.outputIngredientId
-                  ? getIngredient(data, r.outputIngredientId)
-                  : null;
+                const out = r.outputIngredientId ? getIngredient(data, r.outputIngredientId) : null;
                 return (
                   <option key={r.id} value={r.id}>
                     {r.code} · {out?.name ?? r.code} (Chuẩn {formatNumber(r.yieldQuantity)} {r.yieldUnit})
@@ -1409,8 +1009,8 @@ export default function BatchesPage() {
               <input
                 id="new-batch-qty"
                 type="number"
-                min={100}
-                step={100}
+                min="0.001"
+                step="0.001"
                 className="form-input tabular-nums"
                 value={createForm.plannedQuantity}
                 onChange={(e) =>
@@ -1448,15 +1048,7 @@ export default function BatchesPage() {
             <label className="form-label" htmlFor="new-batch-op">
               Nhân viên phụ trách *
             </label>
-            <input
-              id="new-batch-op"
-              className="form-input"
-              value={createForm.operator}
-              onChange={(e) =>
-                setCreateForm((cur) => ({ ...cur, operator: e.target.value }))
-              }
-              required
-            />
+            <input id="new-batch-op" className="form-input" value={createForm.operator} readOnly />
           </div>
 
           <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-2">
@@ -1469,18 +1061,17 @@ export default function BatchesPage() {
                 className="flex items-center justify-between text-xs border-b last:border-b-0 border-[var(--border)] pb-1.5 last:pb-0"
               >
                 <div>
-                  <div className="font-medium text-[var(--text)]">
-                    {inp.ingredientName}
-                  </div>
+                  <div className="font-medium text-[var(--text)]">{inp.ingredientName}</div>
                   <div className="text-[11px] text-[var(--muted)]">
                     {inp.lot
-                      ? `Lô ${inp.lot.lotCode} · Khả dụng ${formatNumber(inp.available)} ${inp.unit}`
+                      ? `Lô ${inp.lot} · Khả dụng ${formatNumber(inp.available)} ${inp.unit}`
                       : "Không còn lô khả dụng"}
                   </div>
                 </div>
                 <span
-                  className={`font-semibold tabular-nums ${inp.available < inp.needed ? "text-rose-600" : "text-emerald-600"
-                    }`}
+                  className={`font-semibold tabular-nums ${
+                    inp.available < inp.needed ? "text-rose-600" : "text-emerald-600"
+                  }`}
                 >
                   Cần {formatNumber(inp.needed)} {inp.unit}
                 </span>
@@ -1489,7 +1080,6 @@ export default function BatchesPage() {
           </div>
         </form>
       </DetailModal>
-
       {/* DetailModal 2: Complete Batch */}
       <DetailModal
         isOpen={!!completeBatch}
@@ -1498,18 +1088,10 @@ export default function BatchesPage() {
         subtitle="Ghi nhận sản lượng thực thu, hao hụt và kiểm định QC trước khi phân phối"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setCompleteBatch(null)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setCompleteBatch(null)}>
               Hủy
             </button>
-            <button
-              type="submit"
-              form="complete-batch-form"
-              className="btn btn-primary"
-            >
+            <button type="submit" disabled={busy} form="complete-batch-form" className="btn btn-primary">
               Lưu kết quả mẻ
             </button>
           </div>
@@ -1525,13 +1107,11 @@ export default function BatchesPage() {
                 <input
                   id="batch-actual"
                   type="number"
-                  min="1"
-                  step="1"
+                  min="0.001"
+                  step="0.001"
                   className="form-input tabular-nums"
                   value={completeForm.actual}
-                  onChange={(e) =>
-                    setCompleteForm((cur) => ({ ...cur, actual: e.target.value }))
-                  }
+                  onChange={(e) => setCompleteForm((cur) => ({ ...cur, actual: e.target.value }))}
                   required
                 />
               </div>
@@ -1543,12 +1123,10 @@ export default function BatchesPage() {
                   id="batch-waste"
                   type="number"
                   min="0"
-                  step="1"
+                  step="0.001"
                   className="form-input tabular-nums"
                   value={completeForm.waste}
-                  onChange={(e) =>
-                    setCompleteForm((cur) => ({ ...cur, waste: e.target.value }))
-                  }
+                  onChange={(e) => setCompleteForm((cur) => ({ ...cur, waste: e.target.value }))}
                 />
               </div>
             </div>
@@ -1564,9 +1142,7 @@ export default function BatchesPage() {
                   min={today}
                   className="form-input"
                   value={completeForm.expiry}
-                  onChange={(e) =>
-                    setCompleteForm((cur) => ({ ...cur, expiry: e.target.value }))
-                  }
+                  onChange={(e) => setCompleteForm((cur) => ({ ...cur, expiry: e.target.value }))}
                   required
                 />
               </div>
@@ -1595,24 +1171,24 @@ export default function BatchesPage() {
               <label className="form-label" htmlFor="batch-approver">
                 Người kiểm duyệt QC *
               </label>
-              <input
-                id="batch-approver"
-                className="form-input"
-                value={completeForm.approver}
-                onChange={(e) =>
-                  setCompleteForm((cur) => ({ ...cur, approver: e.target.value }))
-                }
-                required
-              />
+              <input id="batch-approver" className="form-input" value={completeForm.approver} readOnly />
             </div>
-
+            <label className="form-label">
+              Lý do / ghi chú QC *
+              <input
+                className="form-input"
+                required
+                maxLength={1000}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
             <p className="text-xs text-[var(--muted)]">
-              Đầu vào F0 được trừ khỏi Kho Tổng khi ghi kết quả. Chỉ mẻ đạt QC và còn hạn mới tạo tồn kho Bếp trung tâm để phân phối về chi nhánh.
+              Khi hoàn tất, kho nguồn bị trừ nguyên liệu đã giữ chỗ. Lô không đạt được cách ly tại bếp.
             </p>
           </form>
         )}
       </DetailModal>
-
       {/* DetailModal 3: Distribute Batch to Branches */}
       <DetailModal
         isOpen={!!distributeBatch}
@@ -1628,12 +1204,13 @@ export default function BatchesPage() {
           distContext && (
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
               <div className="text-xs">
-                Sẽ xuất:{" "}
+                Đề xuất:{" "}
                 <strong
-                  className={`tabular-nums ${distContext.totalEntering > distContext.remainingKitchen
-                    ? "text-rose-600"
-                    : "text-[var(--heading-color)]"
-                    }`}
+                  className={`tabular-nums ${
+                    distContext.totalEntering > distContext.remainingKitchen
+                      ? "text-rose-600"
+                      : "text-[var(--heading-color)]"
+                  }`}
                 >
                   {formatNumber(distContext.totalEntering)} {distributeBatch?.unit}
                 </strong>{" "}
@@ -1643,11 +1220,7 @@ export default function BatchesPage() {
                 </span>
               </div>
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setDistributeBatch(null)}
-                >
+                <button type="button" className="btn btn-secondary" onClick={() => setDistributeBatch(null)}>
                   Hủy
                 </button>
                 <button
@@ -1655,11 +1228,12 @@ export default function BatchesPage() {
                   form="dist-batch-form"
                   className="btn btn-primary"
                   disabled={
+                    busy ||
                     distContext.totalEntering <= 0 ||
                     distContext.totalEntering > distContext.remainingKitchen
                   }
                 >
-                  Xác nhận phân phối
+                  Tạo phiếu cấp phát
                 </button>
               </div>
             </div>
@@ -1672,18 +1246,14 @@ export default function BatchesPage() {
               <label className="inline-flex items-center gap-2 text-xs text-[var(--text)] cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={distImmediateReceive}
-                  onChange={(e) => setDistImmediateReceive(e.target.checked)}
+                  checked={sendNow}
+                  onChange={(e) => setSendNow(e.target.checked)}
                   className="rounded border-[var(--border)]"
                 />
-                <span>Xuất kho &amp; cập nhật tồn quầy chi nhánh ngay (ghi nhận đã nhận đủ)</span>
+                <span>Gửi chờ xuất ngay sau khi lập phiếu. Kho nhận xác nhận riêng.</span>
               </label>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={fillDistByDemand}
-              >
-                Chia đều theo nhu cầu
+              <button type="button" className="btn btn-secondary btn-sm" onClick={fillDistByDemand}>
+                Điền theo nhu cầu
               </button>
             </div>
 
@@ -1695,10 +1265,16 @@ export default function BatchesPage() {
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-[var(--text)]">
-                      {row.store.id} · {row.store.name}
+                      {row.store.code} · {row.store.name}
                     </div>
                     <div className="text-[11px] text-[var(--muted)] tabular-nums">
-                      Nhu cầu/ngày: {row.dailyNeed > 0 ? `${formatNumber(row.dailyNeed)} ${distributeBatch.unit}` : "Chưa cố định"} · Tồn quầy hiện tại: {formatNumber(row.currentCounter)} {distributeBatch.unit}
+                      Nhu cầu/ngày:{" "}
+                      {row.dailyNeed > 0
+                        ? `${formatNumber(row.dailyNeed)} ${distributeBatch.unit}`
+                        : "Chưa cố định"}{" "}
+                      · Tồn quầy hiện tại:{" "}
+                      {row.currentCounter === null ? "—" : formatNumber(row.currentCounter)}{" "}
+                      {distributeBatch.unit}
                     </div>
                     {row.existingAllocated > 0 && (
                       <div className="text-[11px] text-sky-600 dark:text-sky-400">
@@ -1709,7 +1285,8 @@ export default function BatchesPage() {
                   <div className="flex items-center gap-1.5 shrink-0">
                     <input
                       type="number"
-                      min={0}
+                      min="0"
+                      step="0.001"
                       max={distContext.remainingKitchen}
                       placeholder="0"
                       value={distMap[row.store.id] ?? ""}
@@ -1721,9 +1298,7 @@ export default function BatchesPage() {
                       }
                       className="w-24 h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-right tabular-nums text-[var(--text)]"
                     />
-                    <span className="text-xs text-[var(--muted)] w-7">
-                      {distributeBatch.unit}
-                    </span>
+                    <span className="text-xs text-[var(--muted)] w-7">{distributeBatch.unit}</span>
                   </div>
                 </div>
               ))}
@@ -1731,7 +1306,6 @@ export default function BatchesPage() {
           </form>
         )}
       </DetailModal>
-
       {/* DetailModal 4: Bi-directional 4-step Traceability */}
       <DetailModal
         isOpen={!!traceContext}
@@ -1741,17 +1315,10 @@ export default function BatchesPage() {
         size="lg"
         footer={
           <div className="flex items-center justify-between w-full">
-            <Link
-              to="/production/recipes"
-              className="text-xs font-medium text-sky-600 hover:underline"
-            >
+            <Link to="/production/recipes" className="text-xs font-medium text-sky-600 hover:underline">
               Mở Công thức &amp; Thay thế nguyên liệu →
             </Link>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setTraceBatch(null)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setTraceBatch(null)}>
               Đóng
             </button>
           </div>
@@ -1781,7 +1348,7 @@ export default function BatchesPage() {
                 <option value="ALL">Tất cả chi nhánh</option>
                 {data.stores.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.id} · {s.name}
+                    {s.code} · {s.name}
                   </option>
                 ))}
               </PageFilterSelect>
@@ -1815,9 +1382,15 @@ export default function BatchesPage() {
                           </span>
                         </div>
                         <div className="text-[11px] text-[var(--muted)] mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                          <span>Lô: <strong className="font-mono text-[var(--text)]">{inp.lotCode}</strong></span>
-                          <span>NCC: <strong className="text-[var(--text)]">{inp.supplierName}</strong></span>
-                          <span>Chứng từ: <strong className="font-mono">{inp.poCode}</strong></span>
+                          <span>
+                            Lô: <strong className="font-mono text-[var(--text)]">{inp.lotCode}</strong>
+                          </span>
+                          <span>
+                            NCC: <strong className="text-[var(--text)]">{inp.supplierName}</strong>
+                          </span>
+                          <span>
+                            Chứng từ: <strong className="font-mono">{inp.poCode}</strong>
+                          </span>
                           {inp.expiryDate && <span>HSD lô: {formatDate(inp.expiryDate)}</span>}
                         </div>
                       </div>
@@ -1848,12 +1421,48 @@ export default function BatchesPage() {
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--muted)] pt-1">
-                      <div>Thành phẩm: <strong className="text-[var(--text)]">{traceContext.outputIng?.name}</strong></div>
-                      <div>Sản lượng: <strong className="text-[var(--text)] tabular-nums">{formatNumber(traceContext.metrics?.totalOutput ?? 0)} {traceContext.batch.unit}</strong></div>
-                      <div>Người nấu: <strong className="text-[var(--text)]">{traceContext.batch.operator}</strong></div>
-                      <div>Kiểm duyệt QC: <strong className="text-[var(--text)]">{traceContext.batch.approver || "Chưa duyệt"}</strong></div>
-                      <div>HSD sau nấu: <strong className="text-[var(--text)]">{formatDate(traceContext.batch.expiryDate)}</strong></div>
-                      <div>Còn tại bếp: <strong className="text-sky-600 tabular-nums">{formatNumber(traceContext.metrics?.remainingKitchen ?? 0)} {traceContext.batch.unit}</strong></div>
+                      <div>
+                        Thành phẩm:{" "}
+                        <strong className="text-[var(--text)]">{traceContext.outputIng?.name}</strong>
+                      </div>
+                      <div>
+                        Sản lượng:{" "}
+                        <strong className="text-[var(--text)] tabular-nums">
+                          {formatNumber(
+                            traceContext.batch.actualQuantity ?? traceContext.batch.plannedQuantity,
+                          )}{" "}
+                          {traceContext.batch.unit}
+                        </strong>
+                      </div>
+                      {traceContext.outputLot && (
+                        <div>
+                          Lô {traceContext.outputLot.code} ·{" "}
+                          {traceContext.outputLot.quality === "PASS" ? "Đạt" : "Cách ly"}
+                        </div>
+                      )}
+                      <div>
+                        Người nấu:{" "}
+                        <strong className="text-[var(--text)]">{traceContext.batch.operator}</strong>
+                      </div>
+                      <div>
+                        Kiểm duyệt QC:{" "}
+                        <strong className="text-[var(--text)]">
+                          {traceContext.batch.approver || "Chưa duyệt"}
+                        </strong>
+                      </div>
+                      <div>
+                        HSD sau nấu:{" "}
+                        <strong className="text-[var(--text)]">
+                          {traceContext.batch.expiryDate ? formatDate(traceContext.batch.expiryDate) : "—"}
+                        </strong>
+                      </div>
+                      <div>
+                        Còn tại bếp:{" "}
+                        <strong className="text-sky-600 tabular-nums">
+                          {formatNumber(traceContext.metrics?.remainingKitchen ?? 0)}{" "}
+                          {traceContext.batch.unit}
+                        </strong>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1885,7 +1494,7 @@ export default function BatchesPage() {
                           >
                             <div>
                               <div className="font-semibold text-[var(--text)]">
-                                {d.storeId} · {store?.name ?? ""}
+                                {store?.code ?? d.storeId} · {store?.name}
                               </div>
                               <div className="text-[11px] text-[var(--muted)] mt-0.5">
                                 Phiếu: <span className="font-mono">{d.transferCode}</span> · {d.distributedAt}
@@ -1893,10 +1502,11 @@ export default function BatchesPage() {
                             </div>
                             <div className="text-right tabular-nums">
                               <div className="font-semibold text-[var(--text)]">
-                                Đã nhận {formatNumber(d.receivedQuantity)} / {formatNumber(d.allocatedQuantity)} {d.unit}
+                                Đã nhận {d.receivedQuantity === null ? "—" : formatNumber(d.receivedQuantity)}{" "}
+                                / {formatNumber(d.allocatedQuantity)} {d.unit}
                               </div>
                               <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                                Tồn tại quầy: {formatNumber(d.remainingCounterQuantity)} {d.unit}
+                                {d.status} · Tồn tại quầy: {d.remainingCounterQuantity ?? "—"} {d.unit}
                               </div>
                             </div>
                           </div>

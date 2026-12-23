@@ -1,3 +1,5 @@
+import {getSales,openingAmount} from "../settings/chain-settings";
+import {useInventoryQuery} from "../inventory/inventory-ui";
 import { counterLabel, sameCounter } from "../../utils/counters";
 import { getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
 import { branchTerminal } from "../../utils/branch-terminal";
@@ -130,6 +132,7 @@ function CredentialsFields({
 }
 
 export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { terminals: Terminal[] }) {
+const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==false;
   const [branchId] = useState(() => currentStaff()?.branchId ?? "");
   const terminal = branchTerminal(getBackendBranchId(), terminals, getBackendTerminalId());
   const [saving, setSaving] = useState(false);
@@ -143,7 +146,7 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
     if (saving || !terminal) return;
     setSaving(true);
     try {
-      await writeOperation("/cash-shifts/open", "POST", { terminalId: terminal.id, openingCashVnd: money(openingCash, "tiền đầu ca") });
+await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openingAmount(openingCash,required)});
       setOpeningCash(""); setError(""); onSaved("Đã mở ca tại quầy.");
     } catch (error) { setError(message(error)); }
     finally { setSaving(false); }
@@ -182,7 +185,7 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
               type="number"
               min="0"
               step="1"
-              required
+required={required} placeholder={required?"":"Không bắt buộc"}
               value={openingCash}
               onChange={event => setOpeningCash(event.target.value)}
             />

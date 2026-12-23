@@ -1,10 +1,154 @@
 # MilktyWay · Kế hoạch tích hợp API cho FE nội bộ
 
+## Sau khi khôi phục giao diện đợt 3A đến 6
+
+Mốc so sánh là FE `2ec5885` trên nhánh THuong, trước đợt 3A. FE nội bộ dùng lại các thao tác cũ. Số 111 trong kế hoạch bên dưới là số API mục tiêu. Sau khi gỡ nút, bộ lọc và hộp thoại thêm ngoài yêu cầu, Chromium ghi nhận **75/111** cặp phương thức và đường dẫn. Trong đó 33 cặp có phản hồi thành công từ bản BE `287b54f` chạy cục bộ. Các kịch bản còn lại dùng phản hồi giả lập trong môi trường kiểm thử. Không bao gồm API khách hàng.
+
+| Đợt | Ghi nhận | Tổng |
+|---|---:|---:|
+| 3A · Hóa đơn | 3 | 4 |
+| 3B · Kho | 12 | 20 |
+| 4A · Thu mua | 8 | 20 |
+| 4B · Báo cáo | 3 | 4 |
+| 5A · Sản xuất và cấp phát | 25 | 26 |
+| 5B · Kiểm kê và đối soát | 11 | 14 |
+| 6 · Nhân sự, thông báo và cấu hình | 13 | 23 |
+
+### Những điểm cần biết khi nghiệm thu
+
+- Lịch sử trên máy chỉ đọc các bản ghi đã lưu. Không xóa dữ liệu cũ vì không thể phân biệt chắc chắn dữ liệu mẫu đã lưu lẫn với chứng từ thật. Không còn điền sẵn tài khoản, mật khẩu nhân viên, ca thu ngân hoặc danh sách hội viên thử. Danh bạ nội bộ chưa kết nối API hội viên, nút tạo bị khóa.
+- Hóa đơn đã phát hành vẫn tra được qua `/invoices?issued=1`. Nút lịch sử ban đầu mở chứng từ trên máy. In và xem trước không tự phát hành hóa đơn.
+- Giữ các cột kiểm kê và đối soát ban đầu. Dấu `—` thể hiện BE không trả số liệu đến cấp lô và ca hoặc số liệu bị ẩn khi kiểm kê mù. Không dùng tổng theo ngày hoặc toàn kho thay cho từng lô. Ngày, người đếm và người duyệt vẫn chịu ràng buộc của BE.
+- Báo thiếu tại POS dùng món đang chọn. KDS chỉ gửi khi đơn có đủ công thức và xác định được một nguyên liệu duy nhất. Nếu không, FE thông báo để người dùng xác minh. Duyệt kế hoạch dùng lượng đề xuất. Báo cáo mua hàng và nhà cung cấp mặc định theo tháng. Chi tiết đơn trong báo cáo dùng thông báo sẵn có.
+- Đổi mật khẩu dùng nút lưu cũ. Trường mật khẩu hiện tại dùng vị trí ô định danh khi người dùng nhập mật khẩu mới. Thay đổi hồ sơ và mật khẩu được lưu riêng. Đổi ca chưa có biểu mẫu phù hợp. Lý do cập nhật cấu hình được tạo từ nhóm và tên trường thay đổi.
+- FE chờ trước khi khôi phục phiên gặp HTTP 429. Không thay đổi giới hạn BE. Khi đăng nhập mới có thể xuất hiện 401 ở bước kiểm tra cookie. Chỉ quản lý chi nhánh và thu ngân có quyền vào hàng đợi pha chế theo BE thử nghiệm.
+
+### Kiểm thử sau khi gỡ UI
+
+- Build React, TypeScript với kiểm tra biến và tham số không dùng, 17 tệp Node độc lập, kiểm tra đủ route trong `scripts/test_milktyway_e2e.py` và `git diff --check` đều đạt. Các ca demo đăng nhập cũ không được dùng để xác nhận BE.
+- Chromium chạy 10 kịch bản cục bộ, bao gồm dữ liệu trống, giữ hóa đơn đã lưu, retry sau 429, xung đột phiên bản, kiểm kê mù, cấp phát, xuất CSV, in và phân quyền. Kịch bản hồ sơ có một lần quá hạn tải trang khi chạy song song, chạy riêng đạt.
+- Chạy FE với BE và PostgreSQL thử nghiệm riêng trên bốn vai trò, 67 lượt truy cập, 359 phản hồi 200, bốn lần kiểm tra phiên chưa đăng nhập trả 401. Ghi hồ sơ và cấu hình bán hàng thành công. Không ghi nhận lỗi JavaScript, 403, 429 hoặc tràn ngang toàn trang ở các màn đã đo 390 và 1366 px. Chưa xác nhận mọi thao tác ghi với BE thật hay môi trường triển khai.
+
+<details>
+<summary>36 API chưa ghi nhận từ giao diện sau khi khôi phục</summary>
+
+Các đường dẫn dưới đây chưa được gọi trong bộ kiểm thử hiện tại. Giữ chúng trong danh mục để đối chiếu khi thống nhất lại thao tác trên FE.
+
+| Đợt | Phương thức | Đường dẫn |
+|---|---|---|
+| 3A | POST | `/orders/:orderId/invoice` |
+| 3B | POST | `/inventory/convert` |
+| 3B | GET | `/inventory/lots/:id` |
+| 3B | PATCH | `/inventory/lots/:id/quality` |
+| 3B | PATCH | `/inventory/shortages/:id` |
+| 3B | GET | `/inventory/stock-policy` |
+| 3B | PUT | `/inventory/stock-policy` |
+| 3B | PATCH | `/inventory/unit-conversions/:id` |
+| 3B | POST | `/inventory/warehouses` |
+| 4A | GET | `/inventory/purchase-orders/:id` |
+| 4A | POST | `/inventory/purchase-orders/:id/cancel` |
+| 4A | POST | `/inventory/purchase-orders/:id/payments` |
+| 4A | GET | `/inventory/purchase-orders/:id/refunds` |
+| 4A | POST | `/inventory/purchase-orders/:id/refunds` |
+| 4A | POST | `/inventory/receipts` |
+| 4A | GET | `/inventory/supplier-returns` |
+| 4A | POST | `/inventory/supplier-returns` |
+| 4A | GET | `/inventory/supplier-returns/:id` |
+| 4A | POST | `/inventory/supplier-returns/:id/cancel` |
+| 4A | POST | `/inventory/supplier-returns/:id/confirm` |
+| 4A | PATCH | `/inventory/suppliers/:id` |
+| 4B | GET | `/inventory/reports/stock` |
+| 5A | POST | `/inventory/batches/:id/cancel` |
+| 5B | POST | `/inventory/issues` |
+| 5B | GET | `/inventory/movements` |
+| 5B | POST | `/inventory/reconciliations/:id/withdraw` |
+| 6 | GET | `/staff/shift-changes` |
+| 6 | POST | `/staff/shift-changes` |
+| 6 | POST | `/staff/shift-changes/:id/decision` |
+| 6 | GET | `/staff/shift-replacements` |
+| 6 | GET | `/staff/work-shifts` |
+| 6 | POST | `/staff/work-shifts` |
+| 6 | POST | `/staff/work-shifts/:id/cancel` |
+| 6 | GET | `/users/:id/profile` |
+| 6 | PATCH | `/users/:id/profile` |
+| 6 | DELETE | `/users/me/sessions/:id` |
+
+</details>
+
+## Kế hoạch mới sau đợt 2 · 23/12/2026
+
+**Bắt đầu bằng đợt 3A.** Kiểm tra cách hiển thị tiền hoàn và giá vốn trước, sau đó nối hóa đơn. Đợt 3B mở dữ liệu kho thật cho các màn nhập hàng, sơ chế, phân phối và đối soát. Giữ bố cục, CSS và điều hướng hiện tại. Chỉ làm FE nội bộ, loại toàn bộ luồng đăng nhập và tự phục vụ của khách.
+
+Đã so sánh FE `THuong@2ec5885` với [12 commit BE mới](https://github.com/AnnieEvar/MilktyWay-BE/compare/233b8d3...287b54f) trên `origin/main`. Đã fetch về để đọc, thư mục BE vẫn ở `233b8d3`. Kết quả dựa trên mã nguồn. Chưa xác nhận phiên bản đang chạy, migration hay dữ liệu của môi trường tích hợp.
+
+- **120 → 239 API cho nhân viên.** Giữ đủ 120 API cũ. FE đã gọi 119, còn `POST /catalog/price-quotes` là tùy chọn vì POS đã báo giá toàn đơn qua `POST /orders/quote`.
+- **119 API mới chưa được FE gọi** gồm 84 cho kho và chuỗi cung ứng, 23 cho nhân sự, thông báo và cấu hình, 4 cho hóa đơn, 5 cho quản lý hội viên và 3 cho xử lý khiếu nại. Đưa **111** vào kế hoạch chính. Tách riêng 8 API nghiệp vụ liên quan khách do nhân viên thao tác. Không tính API web customer.
+- Đếm từng cặp phương thức và đường dẫn dưới [`/api/v1`](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/app.ts#L95), kể cả [bảng đăng ký kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory.routes.ts#L36), [vận hành](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.routes.ts#L26) và [ba nhóm cài đặt](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/domain/operations.ts#L3). Các liên kết phương thức ở cuối tệp trỏ đến mã BE đúng phiên bản. Trùng đường dẫn điều hướng FE như `/invoices` chưa chứng minh có gọi HTTP.
+
+### Thứ tự triển khai
+
+| Đợt | API mới | Màn hình và kết quả cần đạt |
+|---|---:|---|
+| 3A | 4 | [Dashboard](./src/pages/sales/useDashboardReports.ts), [Bán hàng](./src/pages/reports/SalesReportPage.tsx), [Lãi lỗ](./src/pages/reports/ProfitLossPage.tsx), [Hóa đơn](./src/pages/invoices/InvoicesPage.tsx) và [in bill](./src/pages/invoices/InvoiceDetailsPage.tsx) dùng số liệu BE. |
+| 3B | 20 | [Nguyên liệu](./src/pages/inventory/IngredientsPage.tsx), [tồn tại quầy](./src/pages/stores/StoreIngredientsPage.tsx), [đơn vị](./src/pages/inventory/UnitsPage.tsx), [công thức](./src/pages/production/RecipesPage.tsx), POS/KDS và cài đặt kho dùng chung danh mục, tồn và cảnh báo. |
+| 4A | 20 | [Nhà cung cấp](./src/pages/suppliers/SuppliersPage.tsx) → [lập đơn mua](./src/pages/purchases/AddPurchasePage.tsx) → [đặt và thanh toán](./src/pages/purchases/PurchasesPage.tsx) → [kiểm nhận](./src/pages/purchases/ReceiptsPage.tsx) → trả hàng, ghi nhận hoàn tiền. |
+| 4B | 4 | [Báo cáo tồn](./src/pages/reports/InventoryReportPage.tsx), [mua hàng](./src/pages/reports/PurchaseReportPage.tsx), kiểm nhận và [nhà cung cấp](./src/pages/reports/SupplierReportPage.tsx) theo kho và kỳ. |
+| 5A | 26 | [Sơ chế](./src/pages/production/BatchesPage.tsx) → [lập kế hoạch](./src/pages/distribution/DistributionPlanningPage.tsx) → [điều chuyển](./src/pages/purchases/StockTransfersPage.tsx) và truy vết lô. |
+| 5B | 14 | [Kiểm kê](./src/pages/inventory/StockAdjustmentPage.tsx), xuất dùng thủ công, lịch sử biến động và [đối soát ca](./src/pages/stores/ShiftReconciliationPage.tsx). |
+| 6 | 23 | [Hồ sơ](./src/pages/auth/ProfilePage.tsx), [nhân sự](./src/pages/users/UsersPage.tsx), [lịch ca](./src/pages/users/StaffOperationsPage.tsx), [chuông thông báo](./src/components/shared/Header.tsx) và cài đặt hệ thống. Có thể làm song song từ 3A sau khi thống nhất quyền. |
+
+### Cách tích hợp và điều kiện nghiệm thu
+
+**Trước khi nối.** Xác nhận môi trường test chạy bản có đủ các API và migration, có tài khoản theo vai trò, chi nhánh và kho. Dùng lại [staffRequest](./src/utils/backend-auth.ts#L129) và [operations-api](./src/pages/shared/operations-api.ts). Kiểm tra cả [quyền theo vai trò](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/domain/permissions.ts#L9) và phạm vi dữ liệu của BE. Tách dữ liệu theo người đăng nhập, chi nhánh, kho và bộ lọc. Hủy hoặc bỏ kết quả yêu cầu cũ khi người dùng đổi phạm vi.
+
+- Dùng UUID thật, giữ số thập phân dạng chuỗi theo schema kho, đọc đủ phân trang và trường ngoài `data` như `unreadCount`. Không gửi ID demo hoặc lấy dữ liệu mẫu khi API lỗi. Gỡ [nguồn demo](./src/pages/shared/useDemoState.ts) theo từng luồng đã chuyển xong.
+- Mỗi thao tác ghi cần đúng version, lý do và mã yêu cầu theo schema. Khóa gửi lặp, tải lại dữ liệu liên quan sau thành công. Khi gặp 409, đọc lại để đối chiếu trước khi ghi tiếp. Nếu mất kết nối sau khi gửi, kiểm tra kết quả trước khi thử lại.
+- Với mỗi đợt, kiểm tra tải lại trang, rỗng, lỗi mạng, phiên hết hạn, thiếu quyền, truy cập chéo chi nhánh, 409/422, nhấn hai lần, đổi bộ lọc nhanh và số liệu sau khi đăng nhập lại. Chạy kiểm tra kiểu, build và các test sẵn có. Đối chiếu giao diện desktop, mobile và bản in khi liên quan. API chưa có thao tác tương ứng trên UI chỉ ghi nhận trong danh mục.
+
+#### 3A · Báo cáo, hoàn tiền và hóa đơn
+
+1. Chỉnh kiểu dữ liệu và hàm tính ở [useDashboardReports](./src/pages/sales/useDashboardReports.ts#L43) cho cả kỳ hiện tại và kỳ trước. [BE đã trừ tiền hoàn](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/report/domain/metrics.ts#L75) trong `netSalesVnd` và `averageOrderVnd` theo ngày kinh doanh của đơn hoàn tất. Bỏ suy đoán và phép trừ bổ sung. Hiển thị riêng `refundedVnd`, `cancelledCount` và `cancelledValueVnd`. Không suy số đơn hoàn từ số tiền.
+2. [Lãi lỗ](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/report/domain/profit-loss.ts#L69) đã tính hoàn tiền vào `totalCostVnd`. `estimatedCogsVnd` bao gồm giá vốn thật và ước tính phần còn thiếu. `actualCogsVnd` là phần thật ở tổng bán hàng. Không cộng lại hai trường. Báo cáo món và khuyến mãi vẫn ước tính. So sánh Dashboard, bán hàng, lãi lỗ và các cột CSV cùng phạm vi với đơn hủy, hoàn toàn phần, hoàn nhiều lần khác kỳ và đơn thiếu giá vốn.
+3. Tách truy vấn đơn và [hóa đơn đã phát hành](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/order/07-stock-and-invoices.md#L32). Lọc hóa đơn theo ngày phát hành tại Việt Nam, mở chi tiết bằng ID hoặc mã hóa đơn, giữ đường dẫn xem bill theo mã đơn. Xem trước chỉ đọc. Chỉ phát hành khi có thao tác rõ ràng và quyền `invoices.issue`, đơn chưa hủy và đã trả hoặc đã hoàn một phần/toàn bộ. Kiểm tra lần đầu 201, gọi lại 200 cùng mã, đơn chưa đủ điều kiện 409, chưa có hóa đơn hoặc ngoài phạm vi 404. Không tự phát hành sau 404. Đối chiếu `refundedVnd`, `netTotalVnd` và bản in K57/K80.
+4. Khi KDS hoàn tất đơn, [BE tự xuất nguyên liệu](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/application/order.service.ts#L829). Chỉ tải lại tồn, báo thiếu và báo cáo liên quan. Không gọi thêm `POST /inventory/issues` cho cùng đơn. Kiểm tra hoàn tất lặp chỉ trừ một lần và thiếu tồn vẫn hoàn tất, phát sinh cảnh báo khẩn.
+
+#### 3B · Tồn, lô và quy đổi
+
+- Nối đọc trước theo [phạm vi kho](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/07-fe-gap-implementation.md#L129). Dùng `/inventory/warehouses` thay đề xuất cũ `locations`. Tách tồn vật lý, giữ chỗ, khả dụng và lô hết hạn/cách ly. Công thức lấy toàn bộ danh mục từ `GET /inventory/items` kể cả nguyên liệu chưa có công thức. Thử kho rỗng, cùng nguyên liệu ở hai kho và lô bị khóa.
+- Sau đó nối quy đổi, QC, chính sách tồn, tắt/khôi phục cảnh báo, gửi và giải quyết báo thiếu. Kiểm tra quy đổi sai đơn vị và phiên bản cũ. Cài đặt kho và mua hàng dùng chung `/inventory/settings`, đọc lại tránh ghi đè phần của màn còn lại. Phân biệt [thiết lập chỉ lưu](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/07-fe-gap-implementation.md#L153) với tác vụ BE tự chạy.
+
+#### 4A–4B · Mua hàng và báo cáo kho
+
+- [Đơn mua](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/07-fe-gap-implementation.md#L34) đi từ `DRAFT → PLACED → PARTIAL → RECEIVED` hoặc nhận đủ một lần. Tạo đơn chưa tăng tồn. Nhận theo đơn và nhập ngoài đơn dùng hai API riêng. Thử giao thiếu, cách ly, nhận trùng mã phiếu và nhận quá số còn lại. Chỉ lượng đạt làm giảm số còn phải giao.
+- [Trả hàng](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/08-p1-shortages-returns-reports.md#L99) làm giảm nghĩa vụ theo `creditVnd`. Ghi tiền thực hoàn bằng chứng từ riêng. Đối chiếu `debtVnd` và `refundDueVnd` từng đơn, giữ độc lập với hoàn tiền bán hàng.
+- Dùng [bốn API dưới `/inventory/reports`](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/08-p1-shortages-returns-reports.md#L112). Tồn, kiểm nhận và nhà cung cấp dùng `dateFrom/dateTo` theo ngày Việt Nam, tối đa 366 ngày. Mua hàng lọc ngày đơn mua và phản ánh công nợ hiện tại. Kiểm tra tồn đầu cộng nhập trừ xuất và điều chỉnh bằng tồn cuối, đối chiếu với lô, chứng từ và phân trang.
+
+#### 5A–5B · Sơ chế, điều chuyển và kiểm kê
+
+- [Sơ chế](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/07-fe-gap-implementation.md#L60) dùng công thức đã duyệt cho đầu ra nguyên liệu. Kiểm tra giữ chỗ, hủy giải phóng, hoàn tất trừ một lần và QC lỗi tạo lô cách ly. Nối kế hoạch cố định, ngoại lệ, gửi và duyệt. Điều chuyển chỉ trừ nguồn lúc xuất, cộng đích khi nhận. Kiểm tra nhận thiếu có lý do và truy ngược được lô.
+- [Kiểm kê](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/inventory/07-fe-gap-implementation.md#L93) lấy form từ `count-sheet`. Chế độ `BLIND` không để lộ tồn lý thuyết. Kiểm tra khác người đếm và duyệt, lô thay đổi phải lấy lại số liệu. Đối soát kho cho sửa/xóa nháp, gửi, rút, duyệt toàn bộ và khóa sau chốt. Giữ riêng dữ liệu thanh toán theo ca tiền mặt.
+
+#### 6 · Nhân sự, thông báo và cài đặt
+
+- [Hồ sơ](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/auth-users/05-p2-2-staff-operations.md#L14) dùng `profileVersion`, sửa cấp dưới kèm lý do. Bỏ thông tin giấy tờ và thiết bị mẫu. Kiểm tra thu hồi phiên, đổi mật khẩu buộc đăng nhập lại trên mọi phiên. [Đổi ca](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/auth-users/05-p2-2-staff-operations.md#L85) cần người thay nhận rồi quản lý độc lập duyệt. Thử từ chối, hủy, trùng lịch và duyệt đồng thời. Lịch nhân sự tách khỏi `/cash-shifts`.
+- [Hộp thư](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/auth-users/05-p2-2-staff-operations.md#L110) dùng `unreadCount` toàn hộp thư, kiểm tra đọc từng mục, đọc hàng loạt, lưu trữ và mở đúng đường dẫn theo quyền. Giữ thao tác duyệt hủy đơn riêng. [Cài đặt](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/auth-users/05-p2-2-staff-operations.md#L160) gửi đủ `value`, `lockVersion` và `reason`. Kiểm tra quyền ADMIN, tự xác nhận đơn, thời hạn và hành vi mở ca. Chỉ bỏ `openingCashVnd` khi `requireCashDeclaration=false`. Danh sách sản phẩm có thêm `sort=createdAt` nếu cần sắp theo ngày tạo.
+
+### Các mục còn tách riêng
+
+- **8 API nhân viên liên quan khách** được liệt kê riêng để tránh nhầm với web customer. [Quản lý hội viên](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/doc/modules/promotion/07-members.md#L22) có tra cứu, đăng ký có đồng ý, danh sách, chi tiết và lịch sử điểm. Khiếu nại có đọc và phản hồi cho quản lý. Chưa đưa các thao tác này vào 111 API chính.
+- **Còn thiếu hoặc chưa đủ dữ liệu** theo [đề xuất cũ](./TONG_KET_TICH_HOP_API_FE.md#L32) gồm tổng tiền theo toàn bộ bộ lọc `GET /orders`, số đơn hoàn riêng, giữ đơn POS trên máy chủ, tải ảnh đại diện và tệp chi phí, xem trước/thực hiện thay thế công thức và các trường khuyến mãi nội bộ. Giữ trạng thái chỉ đọc hoặc để trống nơi chưa có dữ liệu. Chưa dùng URL đề xuất để gửi yêu cầu.
+
+---
+
+## Mốc lịch sử ngày 22/12/2026
+
+Các mục 1–5 dưới đây ghi nhận kết quả ở `233b8d3`. Dùng kế hoạch ngày 23/12 ở trên và phụ lục 6 ở cuối tệp để triển khai bản mới.
+
 Phạm vi rà soát ngày 22/12/2026 gồm [FE nội bộ](./src/routes/AppRoutes.tsx) trên nhánh `THuong` tại `16e0acc` và [BE hiện tại](./.temp/MilktyWay-BE/src/app.ts) tại `233b8d3`. Tính cả thay đổi chưa commit trong thư mục làm việc.
 
 ## 1. Kết quả đối chiếu
 
-**119/120 API** có nơi gọi. Chỉ còn báo giá từng dòng, chưa cần gọi thêm tại POS. Sau hai đợt, 24/53 màn dùng API cho luồng chính, 7 màn kết hợp, 14 màn cục bộ và 8 màn tĩnh. Xem [kết quả và danh sách API đề xuất](./TONG_KET_TICH_HOP_API_FE.md#L5), kế hoạch 3A và 3B bên dưới, phụ lục 53 màn và 120 API hiện có ở cuối tệp.
+**119/120 API** có nơi gọi. Chỉ còn báo giá từng dòng, chưa cần gọi thêm tại POS. Sau hai đợt, 24/53 màn dùng API cho luồng chính, 7 màn kết hợp, 14 màn cục bộ và 8 màn tĩnh. Xem [kết quả và danh sách API đề xuất](./TONG_KET_TICH_HOP_API_FE.md#L7), kế hoạch 3A và 3B bên dưới, phụ lục 53 màn và 120 API hiện có ở cuối tệp.
 
 | Nhóm BE | API trong phạm vi | FE đã gọi | Việc còn lại |
 |---|---:|---:|---|
@@ -26,7 +170,7 @@ Phạm vi rà soát ngày 22/12/2026 gồm [FE nội bộ](./src/routes/AppRoute
 
 ### Đợt 3 · Kế hoạch sau rà soát ngày 22/12/2026
 
-Xem [19 nhóm yêu cầu BE và hành động cụ thể](./TONG_KET_TICH_HOP_API_FE.md#L30). Đợt 3A có thể làm ngay với mã BE hiện tại. Đợt 3B phụ thuộc dữ liệu BE, chưa gửi yêu cầu đến các URL đề xuất. Giữ bố cục hiện tại, chỉ làm FE nhân viên và quản trị.
+Xem [19 nhóm yêu cầu BE và hành động cụ thể](./TONG_KET_TICH_HOP_API_FE.md#L32). Đợt 3A có thể làm ngay với mã BE hiện tại. Đợt 3B phụ thuộc dữ liệu BE, chưa gửi yêu cầu đến các URL đề xuất. Giữ bố cục hiện tại, chỉ làm FE nhân viên và quản trị.
 
 #### 3A · Dùng đúng dữ liệu đã có
 
@@ -70,7 +214,7 @@ Xem [19 nhóm yêu cầu BE và hành động cụ thể](./TONG_KET_TICH_HOP_AP
 
 ## 3. Các phần cần BE bổ sung
 
-Bảng dưới gom phụ thuộc nghiệp vụ. Bảng [đề xuất cho BE](./TONG_KET_TICH_HOP_API_FE.md#L30) tách phần cần mở rộng API hiện có và phần cần route mới. Các URL đề xuất chưa phải hợp đồng đã triển khai.
+Bảng dưới gom phụ thuộc nghiệp vụ. Bảng [đề xuất cho BE](./TONG_KET_TICH_HOP_API_FE.md#L32) tách phần cần mở rộng API hiện có và phần cần route mới. Các URL đề xuất chưa phải hợp đồng đã triển khai.
 
 | Thứ tự | Hợp đồng cần thống nhất | Phụ thuộc và điều kiện nghiệm thu |
 |---|---|---|
@@ -311,3 +455,136 @@ Mỗi dòng ghi một nơi gọi đại diện hoặc xác định phần còn t
 | `POST /expenses/:expenseId/approve` | [expense-api](./src/pages/expenses/expense-api.ts#L54) |
 | `POST /expenses/:expenseId/reject` | [expense-api](./src/pages/expenses/expense-api.ts#L54) |
 | `POST /expenses/:expenseId/void` | [expense-api](./src/pages/expenses/expense-api.ts#L54) |
+
+## 6. Phụ lục 119 API mới tại 287b54f
+
+Mỗi phương thức là một liên kết đến khai báo BE. Đường dẫn đã lược bỏ tiền tố `/api/v1`.
+
+### 3A · Hóa đơn (4)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/invoices` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L86) |
+| `/invoices/:invoiceId` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L90) |
+| `/orders/:orderId/invoice` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L85) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L84) |
+
+### 3B · Tồn, lô, quy đổi và cảnh báo (20)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/inventory/balances` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L200) |
+| `/inventory/convert` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L130) |
+| `/inventory/lots` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L144) |
+| `/inventory/lots/:id` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L157) |
+| `/inventory/lots/:id/quality` | [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L165) |
+| `/inventory/settings` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L614) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L622) |
+| `/inventory/shortages` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L127) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L114) |
+| `/inventory/shortages/:id` | [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L140) |
+| `/inventory/stock-policy` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L280) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L289) |
+| `/inventory/summary` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L213) |
+| `/inventory/threshold-mutes` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L36) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L49) |
+| `/inventory/unit-conversions` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L101) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L109) |
+| `/inventory/unit-conversions/:id` | [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L120) |
+| `/inventory/warehouses` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L93) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L67) |
+
+### 4A · Nhà cung cấp, đơn mua, kiểm nhận và hoàn tiền (20)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/inventory/purchase-orders` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L329) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L350) |
+| `/inventory/purchase-orders/:id` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L342) |
+| `/inventory/purchase-orders/:id/cancel` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L368) |
+| `/inventory/purchase-orders/:id/payments` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L378) |
+| `/inventory/purchase-orders/:id/place` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L360) |
+| `/inventory/purchase-orders/:id/receipts` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L387) |
+| `/inventory/purchase-orders/:id/refunds` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L225) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L208) |
+| `/inventory/receipts` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L187) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L175) |
+| `/inventory/supplier-returns` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L161) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L150) |
+| `/inventory/supplier-returns/:id` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L174) |
+| `/inventory/supplier-returns/:id/cancel` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L196) |
+| `/inventory/supplier-returns/:id/confirm` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L182) |
+| `/inventory/suppliers` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L287) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L308) |
+| `/inventory/suppliers/:id` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L300) · [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L319) |
+
+### 4B · Báo cáo kho và mua hàng (4)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/inventory/reports/purchases` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L690) |
+| `/inventory/reports/receipts` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L248) |
+| `/inventory/reports/stock` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L233) |
+| `/inventory/reports/suppliers` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/inventory-p1.endpoints.ts#L261) |
+
+### 5A · Sơ chế, kế hoạch và điều chuyển (26)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/inventory/batches` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L398) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L419) |
+| `/inventory/batches/:id` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L411) |
+| `/inventory/batches/:id/cancel` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L439) |
+| `/inventory/batches/:id/complete` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L448) |
+| `/inventory/batches/:id/hold` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L429) |
+| `/inventory/batches/:id/trace` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L219) |
+| `/inventory/distribution-history` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L677) |
+| `/inventory/distribution-matrix` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L231) |
+| `/inventory/fixed-plans` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L554) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L567) |
+| `/inventory/plan-overrides` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L576) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L589) |
+| `/inventory/plan-overrides/:id/expire` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L599) |
+| `/inventory/plan-overrides/:id/promote` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L606) |
+| `/inventory/plans` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L514) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L527) |
+| `/inventory/plans/:id/approve` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L544) |
+| `/inventory/plans/:id/submit` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L536) |
+| `/inventory/transfer-destinations` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L59) |
+| `/inventory/transfers` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L458) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L479) |
+| `/inventory/transfers/:id` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L471) |
+| `/inventory/transfers/:id/dispatch` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L496) |
+| `/inventory/transfers/:id/receive` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L504) |
+| `/inventory/transfers/:id/request-dispatch` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L489) |
+
+### 5B · Kiểm kê và đối soát (14)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/inventory/count-sheet` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L78) |
+| `/inventory/counts` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L255) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L245) |
+| `/inventory/counts/:id/approve` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L268) |
+| `/inventory/issues` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L222) |
+| `/inventory/movements` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/stock.endpoints.ts#L232) |
+| `/inventory/reconciliations` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L631) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L652) |
+| `/inventory/reconciliations/:id` | [DELETE](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L270) · [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L644) · [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L254) |
+| `/inventory/reconciliations/:id/approve` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L669) |
+| `/inventory/reconciliations/:id/submit` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L662) |
+| `/inventory/reconciliations/:id/withdraw` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/inventory/http/workflow.endpoints.ts#L279) |
+
+### 6 · Nhân sự, thông báo và cài đặt (23)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/notifications` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L165) |
+| `/notifications/:id` | [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L175) |
+| `/notifications/inbox` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L185) |
+| `/settings/general` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L212) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L220) |
+| `/settings/notifications` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L212) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L220) |
+| `/settings/sales` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L212) · [PUT](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L220) |
+| `/staff/shift-changes` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L133) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L143) |
+| `/staff/shift-changes/:id/decision` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L153) |
+| `/staff/shift-replacements` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L123) |
+| `/staff/work-shifts` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L91) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L101) |
+| `/staff/work-shifts/:id/cancel` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L111) |
+| `/users/:id/profile` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L44) · [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L52) |
+| `/users/me/password` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L64) |
+| `/users/me/profile` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L27) · [PATCH](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L35) |
+| `/users/me/sessions` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L75) |
+| `/users/me/sessions/:id` | [DELETE](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/auth-users/staff-operations/http/operations.endpoints.ts#L83) |
+
+### Tách riêng · Hội viên và khiếu nại dành cho nhân viên (8)
+
+| Đường dẫn | Phương thức |
+|---|---|
+| `/complaints` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L87) |
+| `/complaints/:complaintId` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L88) |
+| `/complaints/:complaintId/respond` | [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/order/http/order.routes.ts#L89) |
+| `/customers` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/promotion/http/promotion.routes.ts#L80) · [POST](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/promotion/http/promotion.routes.ts#L81) |
+| `/customers/:customerId` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/promotion/http/promotion.routes.ts#L82) |
+| `/customers/:customerId/loyalty-transactions` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/promotion/http/promotion.routes.ts#L83) |
+| `/customers/lookup` | [GET](https://github.com/AnnieEvar/MilktyWay-BE/blob/287b54facf24f5ceb103f64ac912b2d1f65e79d5/src/modules/promotion/http/promotion.routes.ts#L79) |

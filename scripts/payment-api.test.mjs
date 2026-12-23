@@ -26,6 +26,12 @@ const bundled = await build({
 });
 const source = "data:text/javascript;base64," + Buffer.from(bundled.outputFiles[0].text).toString("base64");
 const api = await import(source);
+const pos = { role: "POS_STAFF", assignments: [{ terminalId: "assigned" }] };
+assert.equal(api.canReconcileTerminal("assigned", pos), true);
+assert.equal(api.canReconcileTerminal("other", pos), false);
+assert.equal(api.canReconcileTerminal("other", { ...pos, assignments: [{ terminalId: null }] }), false);
+assert.equal(api.canReconcileTerminal("other", { role: "BRANCH_MANAGER" }), true);
+assert.equal(api.canReconcileTerminal("other", null), false);
 const storage = new Map();
 globalThis.sessionStorage = {
   getItem: key => storage.get(key) ?? null,

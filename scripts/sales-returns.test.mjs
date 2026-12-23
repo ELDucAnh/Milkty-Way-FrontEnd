@@ -1,3 +1,4 @@
+import { sampleOrder } from "./sales-fixture.mjs";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
@@ -33,6 +34,9 @@ class Storage {
 }
 globalThis.localStorage = new Storage();
 globalThis.sessionStorage = new Storage();
+assert.deepEqual(sales.loadOrders(), []);
+assert.deepEqual(sales.loadInvoices(), []);
+assert.deepEqual(sales.loadReturns(), []);
 function login(email) {
   assert(auth.loginByEmail(email, "123456", false));
   return auth.currentStaff().staffId;
@@ -40,8 +44,8 @@ function login(email) {
 const cashier = () => login("anh.lqt@milktyway.vn");
 const manager = () => login("ql.cn01@milktyway.vn");
 const source = {
-  ...sales.INITIAL_ORDERS[1],
-  items: [{ ...sales.INITIAL_ORDERS[1].items[0], quantity: 3, unitPrice: 10000 }],
+  ...sampleOrder,
+  items: [{ ...sampleOrder.items[0], quantity: 3, unitPrice: 10000 }],
   subtotal: 30000, discount: 1001, tax: 2320, total: 31319,
   delivery: "delivered", shiftId: "past", counterId: "Q1",
 };
@@ -54,7 +58,7 @@ function reset() {
   sales.saveReturns([]);
   sales.saveOrders([source]);
   sales.saveInvoices([{
-    ...sales.INITIAL_INVOICES[2], items: source.items,
+    id: "HD-CN01-001248", orderId: source.id, branch: source.branchId, status: "Đã Thanh Toán", paymentMethod: "Tiền mặt", items: source.items,
     subtotal: source.subtotal, discount: source.discount, tax: source.tax,
     total: source.total, paid: source.total, change: 0,
   }]);

@@ -1,0 +1,38 @@
+@media print {
+  body:has(.printable-card) *:has(.printable-card) {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  body:has(.printable-card) > :not(:has(.printable-card)),
+  body *:has(.printable-card) > :not(.printable-card):not(:has(.printable-card)) {
+    display: none !important;
+  }
+  body .printable-card {
+    width: 76mm;
+    max-width: 100%;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    overflow-wrap: anywhere;
+  }
+  body.print-k57 .printable-card { width: 53mm; }
+  .printable-card * {
+    font-size: 9pt !important;
+    color: black !important;
+    max-width: 100%;
+    min-width: 0 !important;
+    white-space: normal !important;
+  }
+  .printable-card .grid { display: block; }
+  .printable-card table { width: 100%; table-layout: fixed; }
+  .printable-card :is(th, td) { padding: 2px !important; width: auto; }
+  .printable-card tr { break-inside: avoid; }
+  .printable-card tr > :first-child { display: none; }
+  .printable-card tr > :nth-child(2) { width: 36%; }
+  .printable-card tr > :nth-child(4) { width: 10%; }
+  .print-k57 .printable-card * { font-size: 8pt !important; }
+}

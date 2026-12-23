@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useEffect,useCallback, useRef, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
@@ -70,6 +70,14 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
     const [saving, setSaving] = useState(false);
     const activeRequest = useRef(false);
     const order = detail.data;
+const deadline=order?.status==="PENDING_CONFIRMATION"&&order.confirmDueAt?Date.parse(order.confirmDueAt):0;
+const [,tick]=useState(0);
+const expired=!!deadline&&deadline<=Date.now();
+useEffect(()=>{
+if(!deadline||deadline<=Date.now())return;
+const timer=setTimeout(()=>{tick(t=>t+1);detail.reload()},deadline-Date.now()+50);
+return ()=>clearTimeout(timer);
+},[deadline,detail.reload]);
     const customer = order?.customer ? [order.customer.name, order.customer.phone].filter(Boolean).join(" · ") : "";
     const recipient = order?.recipient ? [order.recipient.name, order.recipient.phone, order.recipient.address].filter(Boolean).join(" · ") : "";
     const { canReview, canComplete, reasons, canReviewRequest } = orderActions(order);
@@ -138,6 +146,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                 <div className="grid gap-2 text-sm sm:grid-cols-2">
                     <p><strong>Chi nhánh</strong> {order.branch.code} · {order.branch.name}</p>
                     <p><strong>Thời gian</strong> {formatDateTime(order.createdAt)}</p>
+{order.status==="PENDING_CONFIRMATION"&&order.confirmDueAt&&<p><strong>Hạn tiếp nhận</strong> {formatDateTime(order.confirmDueAt)} {expired&&"· Đã hết hạn"}</p>}
                     <p><strong>Kênh bán</strong> {orderChannels[order.channel]}</p>
                     <p><strong>Số thứ tự</strong> {order.queueNumber}</p>
                     <p><strong>Trạng thái</strong> {orderStatuses[order.status]}</p>
@@ -194,7 +203,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                     </div>
                 </div> : (canReview || canComplete || reasons.length > 0 || canReviewRequest) && <div className="flex flex-wrap gap-2">
                     {canReview && <>
-                        <button className="btn btn-primary btn-sm" type="button" disabled={disabled}
+                        <button className="btn btn-primary btn-sm" type="button" disabled={disabled||expired}
                             onClick={() => void changeOrder(() => acceptOnlineOrder(order.id, order.status))}>Tiếp nhận đơn</button>
                         <button className="btn btn-secondary btn-sm" type="button" disabled={disabled} onClick={() => begin("reject")}>Từ chối đơn</button>
                     </>}
