@@ -44,7 +44,13 @@ export default function ToastProvider({ children }: ToastProviderProps) {
                 duration: options.duration ?? 4000,
             };
 
-            setItems((current) => [...current, item].slice(-5));
+            setItems((current) => {
+                const remaining = current.filter((previous) =>
+                    previous.variant !== variant ||
+                    (variant !== "success" && (previous.message !== item.message || previous.title !== item.title)),
+                );
+                return [...remaining, item].slice(-5);
+            });
         },
         [],
     );

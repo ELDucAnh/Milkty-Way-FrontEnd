@@ -1,15 +1,14 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
-import type { FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import type { BadgeVariant } from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
-import Modal from "../../components/common/Modal";
 import StatCard from "../../components/common/StatCard";
-import { useToast } from "../../components/common/useToast";
 import { formatCurrency, SalesPageHeader } from "./sales-support";
 import { loadInvoices } from "../shared/sales-orders-store";
+import { canOperate } from "../shared/operations-api";
 
 type MemberTier = "member" | "silver" | "gold" | "vip";
 
@@ -33,16 +32,6 @@ interface Customer {
     points: number;
     lastPurchase: string;
     history: readonly PointTransaction[];
-}
-
-interface CustomerForm {
-    consent: boolean;
-    id: string;
-    email: string;
-    address: string;
-    registeredAt: string;
-    name: string;
-    phone: string;
 }
 
 export interface TierRule {
@@ -163,117 +152,16 @@ const tierLabels: Record<MemberTier, string> = {
     vip: "Hạng VIP",
 };
 
-const tierVariants: Record<MemberTier, BadgeVariant> = {
-    member: "gray",
-    silver: "info",
-    gold: "warning",
-    vip: "purple",
-};
-
-const initialCustomers: readonly Customer[] = [
-    {
-        id: "HV-0001",
-        name: "Nguyễn An",
-        phone: "0903 123 456",
-        email: "an.nguyen@gmail.com",
-        tier: "vip",
-        spending12Months: 12500000,
-        points: 1250,
-        lastPurchase: "28/10/2026",
-        history: [
-            { id: "GD01", invoiceId: "HD-CN01-003814", createdAt: "28/10/2026 09:15", action: "Tích điểm mua hàng", amount: 450000, points: 45, balance: 1250 },
-            { id: "GD02", invoiceId: "HD-CN01-003780", createdAt: "27/10/2026 15:20", action: "Điều chỉnh khiếu nại hoàn tiền", amount: 45000, points: -5, balance: 1205 },
-            { id: "GD03", invoiceId: "HD-CN05-001200", createdAt: "20/10/2026 18:30", action: "Tích điểm mua hàng", amount: 280000, points: 28, balance: 1210 }
-        ]
-    },
-    {
-        id: "HV-0002",
-        name: "Trần Văn An",
-        phone: "0908 123 456",
-        email: "vanan.tran@gmail.com",
-        tier: "gold",
-        spending12Months: 6800000,
-        points: 850,
-        lastPurchase: "28/10/2026",
-        history: [
-            { id: "GD04", invoiceId: "HD-CN05-001247", createdAt: "28/10/2026 14:32", action: "Tích điểm mua hàng", amount: 89000, points: 9, balance: 850 },
-            { id: "GD05", invoiceId: "HD-CN05-001150", createdAt: "25/10/2026 11:20", action: "Đổi voucher giảm 20.000đ", amount: 0, points: -100, balance: 841 }
-        ]
-    },
-    {
-        id: "HV-0003",
-        name: "Trần Bình",
-        phone: "0912 345 678",
-        email: "binh.tran@yahoo.com",
-        tier: "silver",
-        spending12Months: 3200000,
-        points: 420,
-        lastPurchase: "28/10/2026",
-        history: [
-            { id: "GD06", invoiceId: "HD-CN01-003810", createdAt: "28/10/2026 09:12", action: "Tích điểm mua hàng", amount: 35000, points: 4, balance: 420 }
-        ]
-    },
-    {
-        id: "HV-0004",
-        name: "Lê Minh Tuấn",
-        phone: "0988 777 666",
-        email: "tuan.le@outlook.com",
-        tier: "member",
-        spending12Months: 850000,
-        points: 150,
-        lastPurchase: "28/10/2026",
-        history: [
-            { id: "GD07", invoiceId: "HD-CN02-000892", createdAt: "28/10/2026 09:05", action: "Tích điểm mua hàng", amount: 78000, points: 8, balance: 150 }
-        ]
-    },
-    {
-        id: "HV-0005",
-        name: "Nguyễn Thị Mai",
-        phone: "0909 555 444",
-        email: "mai.nguyen@gmail.com",
-        tier: "gold",
-        spending12Months: 5400000,
-        points: 680,
-        lastPurchase: "26/10/2026",
-        history: [
-            { id: "GD08", invoiceId: "HD-CN03-002140", createdAt: "26/10/2026 16:40", action: "Tích điểm mua hàng", amount: 156000, points: 16, balance: 680 }
-        ]
-    },
-    {
-        id: "HV-0006",
-        name: "Hoàng Hải Đăng",
-        phone: "0933 222 111",
-        email: "haidang.h@fpt.com.vn",
-        tier: "vip",
-        spending12Months: 15200000,
-        points: 1820,
-        lastPurchase: "27/10/2026",
-        history: [
-            { id: "GD09", invoiceId: "HD-CN01-003750", createdAt: "27/10/2026 19:10", action: "Tích điểm mua hàng", amount: 320000, points: 32, balance: 1820 }
-        ]
-    }
-];
+// Member data is not available to the internal client.
+const customers: readonly Customer[] = [];
 
 export default function CustomersPage() {
-    const toast = useToast();
-    const [customers, setCustomers] = useState<Customer[]>(() => [...initialCustomers]);
     const [search, setSearch] = useState("");
     const [tier, setTier] = useState("");
-    const [addOpen, setAddOpen] = useState(false);
-    const [selectedCustomer, setSelectedCustomer] = useState<Customer>(initialCustomers[0]);
+    const [selectedCustomer, setSelectedCustomer] = useState<Customer>();
     const [applied, setApplied] = useState({ search: "", tier: "" });
     const [historySearchInput, setHistorySearchInput] = useState("");
     const [appliedHistorySearch, setAppliedHistorySearch] = useState("");
-    const [form, setForm] = useState<CustomerForm>({
-        id: `HV-${String(customers.length + 1).padStart(4, "0")}`,
-        consent: false,
-        name: "",
-        phone: "",
-        email: "",
-        address: "",
-        registeredAt: new Date().toISOString()
-    });
-
     const query = applied.search.trim().toLocaleLowerCase("vi-VN");
     const knownInvoiceIds = useMemo(() => {
         try {
@@ -282,14 +170,6 @@ export default function CustomersPage() {
             return new Set<string>();
         }
     }, [customers.length]);
-    const customerStats = useMemo(() => {
-        const total = customers.length;
-        const active = customers.filter((c) => c.points > 0).length;
-        const totalSpend = customers.reduce((s, c) => s + c.spending12Months, 0);
-        const avgSpend = total > 0 ? Math.round(totalSpend / total) : 0;
-        const vipGoldCount = customers.filter((c) => c.tier === "vip" || c.tier === "gold").length;
-        return { total, active, totalSpend, avgSpend, vipGoldCount };
-    }, [customers]);
     const visibleCustomers = customers.filter(
         (customer) =>
             (!applied.tier || customer.tier === applied.tier) &&
@@ -298,69 +178,6 @@ export default function CustomersPage() {
                 customer.phone.replace(/\s/g, "").includes(query.replace(/\s/g, ""))
             ),
     );
-
-    function addCustomer(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-
-        if (!form.consent) {
-            toast.warning("Cần đồng ý xử lý dữ liệu cá nhân để đăng ký thành viên.");
-            return;
-        }
-        const name = form.name.trim();
-        const phone = form.phone.replace(/\s/g, "");
-
-        if (!name || !/^(0\d{9}|\+84\d{9})$/.test(phone)) {
-            toast.warning("Vui lòng nhập tên và số điện thoại Việt Nam hợp lệ.");
-            return;
-        }
-
-        const normalizedPhone = phone.startsWith("+84")
-            ? `0${phone.slice(3)}`
-            : phone;
-
-        if (customers.some((customer) => customer.phone.replace(/\s/g, "") === normalizedPhone)) {
-            toast.warning("Số điện thoại này đã có trong danh sách.");
-            return;
-        }
-
-        const newCustomer: Customer = {
-            id: `HV-${String(customers.length + 1).padStart(4, "0")}`,
-            name,
-            phone: normalizedPhone,
-            email: form.email || `${name.toLowerCase().replace(/\s/g, "")}@gmail.com`,
-            tier: "member",
-            spending12Months: 0,
-            points: 10, // Thưởng 10 điểm chào mừng
-            lastPurchase: "Mới đăng ký",
-            history: [
-                {
-                    id: `GD${Date.now()}`,
-                    invoiceId: "DK-MOI",
-                    createdAt: new Date().toLocaleDateString("vi-VN") + " " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-                    action: "Thưởng kích hoạt thành viên mới",
-                    amount: 0,
-                    points: 10,
-                    balance: 10,
-                }
-            ],
-        };
-
-        setCustomers((current) => [newCustomer, ...current]);
-        setSelectedCustomer(newCustomer);
-        setForm({
-            id: `HV-${String(customers.length + 2).padStart(4, "0")}`,
-            consent: false,
-            name: "",
-            phone: "",
-            email: "",
-            address: "",
-            registeredAt: new Date().toISOString()
-        });
-        setAddOpen(false);
-        toast.success(`Đã đăng ký thành viên ${name} thành công! Thưởng 10 điểm chào mừng.`, {
-            title: "Đăng Ký Thành Công"
-        });
-    }
 
     const columns: readonly DataTableColumn<Customer>[] = [
         {
@@ -449,7 +266,7 @@ export default function CustomersPage() {
             render: (customer) => (
                 <button
                     type="button"
-                    className={`btn btn-sm ${selectedCustomer.id === customer.id ? "btn-primary" : "btn-secondary"}`}
+                    className={`btn btn-sm ${selectedCustomer?.id === customer.id ? "btn-primary" : "btn-secondary"}`}
                     onClick={() => {
                         setSelectedCustomer(customer);
                         setHistorySearchInput("");
@@ -457,7 +274,7 @@ export default function CustomersPage() {
                         document.getElementById("customer-history-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
                     }}
                 >
-                    {selectedCustomer.id === customer.id ? "Đang chọn" : "Xem lịch sử"}
+                    {selectedCustomer?.id === customer.id ? "Đang chọn" : "Xem lịch sử"}
                 </button>
             ),
         },
@@ -469,35 +286,16 @@ export default function CustomersPage() {
                 title="Khách hàng và hội viên"
                 breadcrumb="Khách hàng"
                 parent={{ label: "", to: "" }}
-                description="Quản lý khách hàng thân thiết, chính sách tích điểm và lịch sử tiêu dùng toàn chuỗi 12 cửa hàng."
+                description="Chưa kết nối danh bạ hội viên. Xem số liệu tổng hợp trong báo cáo hội viên."
                 actions={
                     <>
-                        <button
-                            className="btn btn-secondary"
-                            onClick={() => toast.success("Đã xuất danh sách hội viên ra file Excel thành công!", { title: "Xuất File" })}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                <polyline points="17 8 12 3 7 8" />
-                                <line x1="12" y1="3" x2="12" y2="15" />
-                            </svg>
-                            Xuất dữ liệu
-                        </button>
+            {canOperate("reports.read") && <Link className="btn btn-secondary" to="/reports/customer-report">
+              Báo cáo hội viên
+            </Link>}
                         <button
                             type="button"
                             className="btn btn-primary"
-                            onClick={() => {
-                                setForm({
-                                    id: `HV-${String(customers.length + 1).padStart(4, "0")}`,
-                                    consent: false,
-                                    name: "",
-                                    phone: "",
-                                    email: "",
-                                    address: "",
-                                    registeredAt: new Date().toISOString()
-                                });
-                                setAddOpen(true);
-                            }}
+                            disabled title="Chưa hỗ trợ tạo hội viên"
                         >
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -513,8 +311,8 @@ export default function CustomersPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
                     <StatCard
                         label="Tổng hội viên trong danh bạ"
-                        value={String(customerStats.total)}
-                        subLabel={`${customerStats.vipGoldCount} hội viên hạng Vàng & VIP`}
+                        value="—"
+                        subLabel="Hội viên hạng Vàng & VIP"
                         tone="info"
                         icon={
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -527,7 +325,7 @@ export default function CustomersPage() {
                     />
                     <StatCard
                         label="Hội viên đang tích điểm"
-                        value={String(customerStats.active)}
+                        value="—"
                         subLabel="Có giao dịch tích lũy điểm"
                         tone="primary"
                         icon={
@@ -540,7 +338,7 @@ export default function CustomersPage() {
                     />
                     <StatCard
                         label="Chi tiêu 12 tháng"
-                        value={formatCurrency(customerStats.totalSpend)}
+                        value="—"
                         subLabel="Tổng chi tiêu từ hội viên"
                         tone="warning"
                         icon={
@@ -552,7 +350,7 @@ export default function CustomersPage() {
                     />
                     <StatCard
                         label="Chi tiêu trung bình / KH"
-                        value={formatCurrency(customerStats.avgSpend)}
+                        value="—"
                         subLabel="Bình quân 12 tháng"
                         tone="success"
                         icon={
@@ -642,17 +440,19 @@ export default function CustomersPage() {
                 </div>
             </section>
 
-            <section className="card mb-6" aria-labelledby="customer-filter-title">
-                <h2 id="customer-filter-title" className="card-title mb-4">Bộ lọc hội viên</h2>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                    <div className="min-w-0 md:col-span-2">
+            <PageFilter label="Bộ lọc hội viên"
+                header={<h2 className="card-title mb-4">Bộ lọc hội viên</h2>}
+                onClear={() => { setSearch(""); setTier(""); setApplied({ search: "", tier: "" }); }}
+                onApply={() => setApplied({ search, tier })}
+            >
+                    <div className="min-w-0">
                         <label className="form-label" htmlFor="customer-search">
                             Tìm kiếm hội viên
                         </label>
                         <input
                             id="customer-search"
                             type="search"
-                            className="form-input w-full h-11"
+                            className="form-input"
                             placeholder="Nhập mã hội viên, họ tên hoặc số điện thoại..."
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
@@ -662,9 +462,8 @@ export default function CustomersPage() {
                         <label className="form-label" htmlFor="customer-tier">
                             Hạng thẻ hội viên
                         </label>
-                        <select
+                        <PageFilterSelect
                             id="customer-tier"
-                            className="form-input form-select w-full h-11"
                             value={tier}
                             onChange={(event) => setTier(event.target.value)}
                         >
@@ -672,30 +471,9 @@ export default function CustomersPage() {
                             {Object.entries(tierLabels).map(([value, label]) => (
                                 <option key={value} value={value}>{label}</option>
                             ))}
-                        </select>
+                        </PageFilterSelect>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            type="button"
-                            className="btn btn-primary h-11 flex-1"
-                            onClick={() => setApplied({ search, tier })}
-                        >
-                            Áp dụng
-                        </button>
-                        <button
-                            type="button"
-                            className="btn btn-secondary h-11"
-                            onClick={() => {
-                                setSearch("");
-                                setTier("");
-                                setApplied({ search: "", tier: "" });
-                            }}
-                        >
-                            Xóa bộ lọc
-                        </button>
-                    </div>
-                </div>
-            </section>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden mb-6" aria-label="Bảng danh sách khách hàng">
                 <DataTable<Customer>
@@ -710,7 +488,7 @@ export default function CustomersPage() {
             </section>
 
             {/* Bảng Lịch sử & Tiến trình thăng hạng của khách hàng được chọn */}
-            <section id="customer-history-section" className="card scroll-mt-24" aria-labelledby="history-title">
+            {selectedCustomer && <section id="customer-history-section" className="card scroll-mt-24" aria-labelledby="history-title">
                 <div className="card-header pb-3 mb-4 border-b border-[var(--border)] flex justify-between items-center flex-wrap gap-3">
                     <div>
                         <h2 id="history-title" className="card-title text-base">
@@ -761,13 +539,16 @@ export default function CustomersPage() {
                     );
                 })()}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h3 className="text-sm font-bold text-[var(--text)]">Lịch sử hóa đơn &amp; giao dịch tích điểm</h3>
-                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <PageFilter label="Lọc lịch sử hóa đơn và giao dịch"
+                    header={<h3 className="text-sm font-bold mb-4">Lịch sử hóa đơn &amp; giao dịch tích điểm</h3>}
+                    onClear={() => { setHistorySearchInput(""); setAppliedHistorySearch(""); }}
+                    onApply={() => setAppliedHistorySearch(historySearchInput.trim())}
+                >
+                    <PageFilterField label="Tìm giao dịch" htmlFor="customer-history-search">
                         <input
                             id="customer-history-search"
                             type="search"
-                            className="form-input h-9 text-xs sm:w-64"
+                            className="form-input"
                             placeholder="Nhập mã hóa đơn, nội dung, ngày..."
                             value={historySearchInput}
                             onChange={(e) => setHistorySearchInput(e.target.value)}
@@ -778,27 +559,8 @@ export default function CustomersPage() {
                                 }
                             }}
                         />
-                        <button
-                            type="button"
-                            className="btn btn-primary btn-sm h-9 px-3"
-                            onClick={() => setAppliedHistorySearch(historySearchInput.trim())}
-                        >
-                            Tìm kiếm
-                        </button>
-                        {appliedHistorySearch && (
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-sm h-9 px-3"
-                                onClick={() => {
-                                    setHistorySearchInput("");
-                                    setAppliedHistorySearch("");
-                                }}
-                            >
-                                Xóa lọc
-                            </button>
-                        )}
-                    </div>
-                </div>
+                    </PageFilterField>
+                </PageFilter>
 
                 <div className="overflow-x-auto">
                     <table className="data-table w-full">
@@ -868,91 +630,7 @@ export default function CustomersPage() {
                         </tbody>
                     </table>
                 </div>
-            </section>
-
-            <Modal
-                open={addOpen}
-                title="Đăng Ký Khách Hàng Hội Viên Mới"
-                size="lg"
-                onClose={() => setAddOpen(false)}
-                footer={
-                    <>
-                        <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() => setAddOpen(false)}
-                        >
-                            Hủy Bỏ
-                        </button>
-                        <button type="submit" form="customer-form" className="btn btn-primary">
-                            Lưu &amp; Thưởng Điểm
-                        </button>
-                    </>
-                }
-            >
-                <form id="customer-form" className="grid grid-cols-1 sm:grid-cols-2 gap-3.5" onSubmit={addCustomer}>
-                    <div>
-                        <label className="form-label">Mã khách hàng</label>
-                        <input className="form-input bg-[var(--background)] font-mono font-bold" value={form.id} readOnly />
-                    </div>
-                    <div>
-                        <label className="form-label">Ngày đăng ký</label>
-                        <input className="form-input bg-[var(--background)]" value={new Date(form.registeredAt).toLocaleDateString("vi-VN")} readOnly />
-                    </div>
-                    <div>
-                        <label className="form-label">Họ tên (*)</label>
-                        <input
-                            className="form-input"
-                            required
-                            placeholder="Ví dụ: Nguyễn Văn Nam"
-                            value={form.name}
-                            onChange={e => setForm({ ...form, name: e.target.value })}
-                        />
-                    </div>
-                    <div>
-                        <label className="form-label">Số điện thoại (*)</label>
-                        <input
-                            className="form-input"
-                            type="tel"
-                            required
-                            placeholder="Ví dụ: 0903 888 999"
-                            value={form.phone}
-                            onChange={e => setForm({ ...form, phone: e.target.value })}
-                        />
-                    </div>
-                    <div>
-                        <label className="form-label">Email</label>
-                        <input
-                            className="form-input"
-                            type="email"
-                            placeholder="email@example.com"
-                            value={form.email}
-                            onChange={e => setForm({ ...form, email: e.target.value })}
-                        />
-                    </div>
-                    <div>
-                        <label className="form-label">Địa chỉ</label>
-                        <input
-                            className="form-input"
-                            placeholder="Quận/Huyện, TP.HCM"
-                            value={form.address}
-                            onChange={e => setForm({ ...form, address: e.target.value })}
-                        />
-                    </div>
-                    <label className="flex items-start gap-2 sm:col-span-2 text-xs text-[var(--muted)] p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">
-                        <input
-                            type="checkbox"
-                            className="mt-0.5 accent-[var(--primary)]"
-                            required
-                            checked={form.consent}
-                            onChange={event => setForm({ ...form, consent: event.target.checked })}
-                        />
-                        <span>
-                            Tôi đồng ý tuân thủ quy định thành viên MilktyWay và cho phép hệ thống lưu trữ thông tin để tích điểm, gửi mã voucher sinh nhật.
-                        </span>
-                    </label>
-                </form>
-            </Modal>
+            </section>}
         </div>
     );
 }

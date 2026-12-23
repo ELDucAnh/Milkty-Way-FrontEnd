@@ -1,6 +1,9 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { ItemStock } from "./StockForms";
+import { getSummary, listBalances, stockError, type Balance } from "./stock-api";
 import { useCallback, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { can, homePath } from "../../utils/auth";
+import { can } from "../../utils/auth";
 import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -9,7 +12,7 @@ import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
 import KpiIcon from "../shared/KpiIcon";
 import {
-    createInventoryItem, getInventoryItem, listInventoryUnits, listManagedInventoryItems, updateInventoryItem,
+    createInventoryItem, getInventoryItem, inventoryItemChanges, listInventoryUnits, listManagedInventoryItems, updateInventoryItem,
     type InventoryGroup, type InventoryItem, type InventoryUnit,
 } from "./inventory-api";
 import { InventoryError, useInventoryQuery, useInventorySave } from "./inventory-ui";
@@ -28,47 +31,79 @@ export default function IngredientsPage() {
     const toast = useToast();
     const canManage = getBackendStaff()?.role === "ADMIN" && can("ingredient.manage");
     const items = useInventoryQuery(listManagedInventoryItems);
+    const [status,setStatus] = useState("");
+  const balances = useInventoryQuery(listBalances, stockError);
+  const summary = useInventoryQuery(getSummary, stockError);
+    const refresh = () => { items.reload(); balances.reload(); summary.reload(); };
+    const quantities = new Map<string,Balance[]>();
+    for (const row of balances.data ?? []) {
+        const group = quantities.get(row.inventoryItemId) ?? [];
+        group.push(row);
+        quantities.set(row.inventoryItemId,group);
+    }
+    function stockFor(id:string,field:"available"|"lotCount"|"minimum") {
+        const rows = quantities.get(id);
+        if (!rows) return "—";
+        return rows.reduce((sum,row)=>sum+Number(row[field]),0).toLocaleString("vi-VN");
+    }
     const [search, setSearch] = useState("");
     const [group, setGroup] = useState("all");
-    const [applied, setApplied] = useState({ search: "", group: "all" });
+    const [applied, setApplied] = useState({ search: "", group: "all", status:"" });
     const [selectedId, setSelectedId] = useState<string>();
     const [adding, setAdding] = useState(false);
 
     const normalized = applied.search.trim().normalize("NFC").toLocaleLowerCase("vi-VN");
     const filtered = items.data?.filter((item) =>
         (!normalized || `${item.code} ${item.name}`.normalize("NFC").toLocaleLowerCase("vi-VN").includes(normalized))
-        && (applied.group === "all" || item.group === applied.group),
+        && (applied.group === "all" || item.group === applied.group)
+        && (!applied.status || quantities.get(item.id)?.some(row=>applied.status==="low" ? row.low :
+            applied.status==="expiring" ? row.expiringLots > 0 : row.quarantineLots > 0)),
     ) ?? [];
 
     function clearFilters() {
         setSearch("");
         setGroup("all");
-        setApplied({ search: "", group: "all" });
+        setStatus("");
+        setApplied({ search:"", group:"all", status:"" });
     }
 
     return (
         <div>
-            <div className="page-header"><div><nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu &amp; nguyên liệu</Link><span className="sep">/</span><span className="current">Nguyên liệu</span></nav><h1 className="page-title">Quản lý nguyên liệu</h1><p className="page-subtitle">Danh mục nguyên liệu tách biệt với các lô nhập và lô chế biến.</p></div><span className="text-xs text-[var(--muted)]">Kho tổng &amp; khu chế biến</span></div>
+            <div className="page-header"><div><ManagementBreadcrumb groupTo="/inventory/products" /><h1 className="page-title">Quản lý nguyên liệu</h1><p className="page-subtitle">Danh mục nguyên liệu tách biệt với các lô nhập và lô chế biến.</p></div><span className="text-xs text-[var(--muted)]">Kho tổng &amp; khu chế biến</span></div>
+      <InventoryError message={balances.error || summary.error} retry={refresh}/>
 
             <section className="mb-6"><div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <StatCard label="Danh mục nguyên liệu" value={items.data ? String(items.data.length) : "—"} subLabel="Nguyên liệu và vật tư" tone="primary" icon={<KpiIcon kind="box" />} />
-                <StatCard label="Dưới tồn an toàn" value="—" subLabel="Chưa có dữ liệu tồn khả dụng" tone="warning" icon={<KpiIcon kind="warning" />} />
-                <StatCard label="Lô cận hạn 7 ngày" value="—" subLabel="Ưu tiên xuất FEFO" tone="warning" icon={<KpiIcon kind="clock" />} />
-                <StatCard label="Có lô cách ly" value="—" subLabel="Chưa có dữ liệu lô" tone="danger" icon={<KpiIcon kind="warning" />} />
+                <StatCard label="Dưới tồn an toàn" value={summary.data?.lowStockItems ?? "—"} subLabel="Theo tồn khả dụng" tone="warning" icon={<KpiIcon kind="warning" />} />
+                <StatCard label="Lô cận hạn" value={summary.data?.expiringLots ?? "—"} subLabel="Ưu tiên xuất FEFO" tone="warning" icon={<KpiIcon kind="clock" />} />
+                <StatCard label="Lô cách ly" value={summary.data?.quarantineLots ?? "—"} subLabel={summary.data ? `Hết hạn ${summary.data.expiredLots} lô` : "—"} tone="danger" icon={<KpiIcon kind="warning" />} />
             </div></section>
 
             <section className="card mb-6 border-l-4 border-[var(--warning)]"><h2 className="text-sm font-bold mb-1">Tồn khả dụng theo lô</h2><p className="text-sm text-[var(--muted)]">Tồn khả dụng là tổng số lượng các lô còn hạn, đạt chất lượng và chưa bị khóa tại vị trí đang xem. Lô cách ly/hết hạn không được tính vào khả dụng.</p></section>
 
-            <section className="card mb-6"><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-end">
-                <div><label className="form-label" htmlFor="ingredient-search">Tìm kiếm</label><input id="ingredient-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nguyên liệu..." /></div>
-                <div><label className="form-label" htmlFor="ingredient-group">Nhóm</label><select id="ingredient-group" className="form-input form-select" value={group} onChange={(event) => setGroup(event.target.value)}><option value="all">Tất cả nhóm</option>{Object.entries(GROUP_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-                <div><label className="form-label" htmlFor="ingredient-status">Trạng thái lô/tồn</label><select id="ingredient-status" className="form-input form-select" disabled><option>Chưa có dữ liệu lô/tồn</option></select></div>
-                <div className="flex gap-2"><button type="button" className="btn btn-secondary" onClick={clearFilters}>Xóa lọc</button><button type="button" className="btn btn-primary" onClick={() => setApplied({ search, group })}>Áp dụng</button></div>
-            </div></section>
+            <PageFilter className="apply-filters" onClear={clearFilters} onApply={() => setApplied({ search, group, status })}>
+                <PageFilterField label="Tìm kiếm" htmlFor="ingredient-search">
+                    <input id="ingredient-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nguyên liệu..." />
+                </PageFilterField>
+                <PageFilterField label="Nhóm" htmlFor="ingredient-group">
+                    <PageFilterSelect id="ingredient-group" value={group} onChange={(event) => setGroup(event.target.value)}>
+                        <option value="all">Tất cả nhóm</option>
+                        {Object.entries(GROUP_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </PageFilterSelect>
+                </PageFilterField>
+                <PageFilterField label="Trạng thái lô/tồn" htmlFor="ingredient-status">
+                    <PageFilterSelect id="ingredient-status" value={status} onChange={e => setStatus(e.target.value)}>
+                    <option value="">Tất cả</option>
+                    <option value="low">Dưới ngưỡng</option>
+                    <option value="expiring">Cận hạn</option>
+                    <option value="quarantine">Cách ly</option>
+                    </PageFilterSelect>
+                </PageFilterField>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh mục nguyên liệu</h2><p className="text-sm text-[var(--muted)] mt-1">Một nguyên liệu có thể có nhiều lô với hạn dùng và chất lượng khác nhau.</p></div>{canManage && <button className="btn btn-primary" onClick={() => setAdding(true)}>Thêm nguyên liệu</button>}</div>
                 {items.error && <div className="p-4"><InventoryError message={items.error} retry={items.reload} /></div>}
-                <DataTable><table className="w-full text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã", "Tên nguyên liệu", "Nhóm", "Đơn vị chuẩn", "Lô đang quản lý", "Khả dụng kho tổng", "Tồn an toàn", "Trạng thái"].map((label) => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>
+                <DataTable><table className="w-full text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã", "Tên nguyên liệu", "Nhóm", "Đơn vị chuẩn", "Lô đang quản lý", "Khả dụng", "Tồn an toàn", "Trạng thái"].map((label) => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>
                     {items.loading ? <tr><td colSpan={8} className="px-4 py-8 text-center" role="status">Đang tải danh mục nguyên liệu…</td></tr>
                         : items.data && (filtered.length === 0 ? <tr><td colSpan={8} className="px-4 py-8 text-center text-[var(--muted)]">Không tìm thấy nguyên liệu phù hợp.</td></tr>
                         : filtered.map((item) => <tr key={item.id} className="border-t border-[var(--border)] hover:bg-[var(--background)]">
@@ -76,18 +111,19 @@ export default function IngredientsPage() {
                             <td className="px-4 py-3"><button className="text-left font-medium text-[var(--primary)]" onClick={() => setSelectedId(item.id)}>{item.name}</button></td>
                             <td className="px-4 py-3">{item.group ? GROUP_LABEL[item.group] : "—"}</td>
                             <td className="px-4 py-3">{item.baseUnit} · {DIMENSION_LABEL[item.dimension].toLocaleLowerCase("vi-VN")}</td>
-                            <td className="px-4 py-3">—</td><td className="px-4 py-3">—</td>
-                            <td className="px-4 py-3">{Number(item.minimum).toLocaleString("vi-VN")} {item.baseUnit}</td>
+                        <td className="px-4 py-3">{stockFor(item.id,"lotCount")}</td>
+                        <td className="px-4 py-3">{stockFor(item.id,"available")}</td>
+                        <td className="px-4 py-3">{Number(item.minimum).toLocaleString("vi-VN")} {item.baseUnit}</td>
                             <td className="px-4 py-3"><Badge variant={item.isActive ? "success" : "gray"}>{item.isActive ? "Đang dùng" : "Ngừng dùng"}</Badge></td>
                         </tr>))}
                 </tbody></table></DataTable>
             </section>
 
             {selectedId && <IngredientDetails key={selectedId} id={selectedId} canManage={canManage}
-                onClose={() => setSelectedId(undefined)} onUpdated={items.reload} />}
+                onClose={() => setSelectedId(undefined)} onUpdated={refresh} />}
             {adding && canManage && <AddIngredient onClose={() => setAdding(false)} onSaved={(item) => {
                 setAdding(false);
-                items.reload();
+                refresh();
                 toast.success(`Đã thêm nguyên liệu ${item.code}.`);
             }} />}
         </div>
@@ -105,6 +141,7 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
     const reload = () => {
         setSaved(undefined);
         detail.reload();
+        onUpdated();
     };
 
     return <Modal isOpen title="Các lô & ngưỡng tồn an toàn của nguyên liệu" size="lg" onClose={onClose}>
@@ -112,39 +149,63 @@ function IngredientDetails({ id, canManage, onClose, onUpdated }: {
         {detail.loading && <p role="status">Đang tải chi tiết nguyên liệu…</p>}
         {item && <div className="space-y-3">
             <p className="font-semibold">{item.code} · {item.name}</p>
-            <p className="text-sm text-[var(--muted)]">Đơn vị chuẩn: {item.baseUnit}. Bảo quản: {item.storage || "—"}.</p>
-            {canManage && <IngredientMinimum key={item.lockVersion} item={item} onReload={reload} onSaved={(updated) => {
+            <p className="text-sm text-[var(--muted)]">Nhóm {item.group ? GROUP_LABEL[item.group] : "—"} · Đơn vị chuẩn {item.baseUnit}</p>
+            {!canManage && <p className="text-sm text-[var(--muted)]">Bảo quản {item.storage || "—"} · Hạn dùng {item.shelfLifeDays ? item.shelfLifeDays + " ngày" : "—"}</p>}
+            {canManage && <IngredientEditor key={item.lockVersion} item={item} onReload={reload} onSaved={(updated) => {
                 setSaved(updated);
                 onUpdated();
-                toast.success(`Đã cập nhật ngưỡng an toàn cho ${updated.name}.`);
+                toast.success(`Đã cập nhật nguyên liệu ${updated.name}.`);
             }} />}
-            <DataTable><table className="w-full text-sm"><thead><tr>{["Lô/mẻ", "Ngày SX", "Hạn dùng", "SL", "Vị trí", "Chất lượng"].map((label) => <th key={label} className="px-2 py-2 text-left">{label}</th>)}</tr></thead>
-                <tbody><tr><td colSpan={6} className="px-2 py-2 text-[var(--muted)]">Chưa có API dữ liệu lô cho nguyên liệu này.</td></tr></tbody>
-            </table></DataTable>
+        <ItemStock inventoryItemId={id} onUpdated={onUpdated} />
         </div>}
     </Modal>;
 }
 
-function IngredientMinimum({ item, onSaved, onReload }: {
+function IngredientEditor({ item, onSaved, onReload }: {
     item: InventoryItem; onSaved: (updated: InventoryItem) => void; onReload: () => void;
 }) {
     const { saving, error, run } = useInventorySave();
     const [conflict, setConflict] = useState(false);
+    const [name, setName] = useState(item.name);
+    const [storage, setStorage] = useState(item.storage);
+    const [shelfLife, setShelfLife] = useState(String(item.shelfLifeDays ?? ""));
+    const [minimum, setMinimum] = useState(item.minimum);
+    const changes = inventoryItemChanges(item, {
+        name, storage, shelfLifeDays: shelfLife === "" ? null : Number(shelfLife), minimum: String(Number(minimum)),
+    });
+    const canSave = !conflict && !saving && !!name.trim() && minimum !== "" &&
+        minimumPattern.test(String(Number(minimum))) && Object.keys(changes).length > 0;
+
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const input = new FormData(event.currentTarget).get("minimum");
-        const minimum = input ? String(Number(input)) : "";
-        if (conflict || saving || !minimumPattern.test(minimum) || Number(minimum) === Number(item.minimum)) return;
-        void run(async () => onSaved(await updateInventoryItem(item, minimum)), (failure) => {
+        if (!canSave) return;
+        void run(async () => onSaved(await updateInventoryItem(item, changes)), (failure) => {
             if (failure instanceof ApiError && failure.code === "IN_VERSION_CONFLICT") setConflict(true);
         });
     }
 
     return <form className="space-y-2 p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]" onSubmit={submit}>
+        <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0" disabled={saving || conflict}>
+            <div>
+                <label className="form-label" htmlFor="ingredient-edit-name">Tên nguyên liệu</label>
+                <input id="ingredient-edit-name" name="name" className="form-input" required maxLength={160}
+                    value={name} onChange={event => setName(event.target.value)} />
+            </div>
+            <div>
+                <label className="form-label" htmlFor="ingredient-edit-days">Hạn dùng (ngày)</label>
+                <input id="ingredient-edit-days" name="shelfLifeDays" className="form-input" type="number" min="1" max="36500" step="1"
+                    value={shelfLife} onChange={event => setShelfLife(event.target.value)} />
+            </div>
+            <div className="sm:col-span-2">
+                <label className="form-label" htmlFor="ingredient-edit-storage">Bảo quản</label>
+                <textarea id="ingredient-edit-storage" name="storage" className="form-input" rows={2} maxLength={1000}
+                    value={storage} onChange={event => setStorage(event.target.value)} />
+            </div>
+        </fieldset>
         <div className="flex flex-wrap items-end gap-2">
-            <div className="flex-1 min-w-[180px]"><label className="form-label" htmlFor="ingredient-edit-min">Thiết lập ngưỡng tồn an toàn ({item.baseUnit})</label><input id="ingredient-edit-min" name="minimum" type="number" min="0" max="999999999.999" step="0.001" className="form-input" defaultValue={item.minimum} disabled={saving || conflict} required /></div>
+            <div className="flex-1 min-w-[180px]"><label className="form-label" htmlFor="ingredient-edit-min">Thiết lập ngưỡng tồn an toàn ({item.baseUnit})</label><input id="ingredient-edit-min" name="minimum" type="number" min="0" max="999999999.999" step="0.001" className="form-input" value={minimum} onChange={event => setMinimum(event.target.value)} disabled={saving || conflict} required /></div>
             {conflict ? <button type="button" className="btn btn-primary" onClick={onReload}>Tải dữ liệu mới</button>
-                : <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Đang cập nhật…" : "Cập nhật ngưỡng an toàn"}</button>}
+                : <button type="submit" className="btn btn-primary" disabled={!canSave}>{saving ? "Đang cập nhật…" : "Cập nhật nguyên liệu"}</button>}
         </div>
         <InventoryError message={error} />
     </form>;

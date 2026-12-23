@@ -1,8 +1,8 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import "./promotions.css";
 import PromotionActions, { ActionDialog } from "./PromotionActions";
 import ProgressBar from "../../components/common/ProgressBar";
-import { Link } from "react-router-dom";
-import { homePath } from "../../utils/auth";
 import { scopedBranch } from "../../utils/auth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, InputHTMLAttributes } from "react";
@@ -23,7 +23,7 @@ import { listCategories } from "../inventory/inventory-api";
 import { usePromotionData } from "./usePromotionData";
 import { canOperate } from "../shared/operations-api";
 import {
-    activatePromotion, channelText, conflictCodesFor, needsProductLookup, loadPromotionProducts, promotionDetail,
+    activatePromotion, channelText, conflictCodesFor, deletePromotionDraft, needsProductLookup, loadPromotionProducts, promotionDetail,
     promotionError, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
 } from "./promotions-api";
 
@@ -63,10 +63,11 @@ const channels = {
 } satisfies Record<string, PromotionFields["channels"]>;
 type PromotionChannel = keyof typeof channels;
 
+const dateText = (date: string) => date.split("-").reverse().join("/");
+
 function formFor(row: Promotion): PromotionForm {
     const channel = (Object.keys(channels) as PromotionChannel[]).find(key =>
         channels[key].length === row.channels.length && channels[key].every(item => row.channels.includes(item)));
-    const dateText = (date: string) => date.split("-").reverse().join("/");
     return {
         name: row.name, code: row.code, description: row.description,
         startDate: dateText(row.startsOn), endDate: dateText(row.endsOn),
@@ -90,11 +91,11 @@ function fieldsFor(form: PromotionForm, editing: Promotion | null): PromotionFie
     const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
     if (!startsOn || !endsOn || startsOn > endsOn || !validTime.test(form.hourFrom) ||
         !validTime.test(form.hourTo) || form.hourFrom >= form.hourTo) {
-        throw new Error("Kiểm tra ngày (dd/MM/yyyy) và khung giờ áp dụng.");
+        throw new Error("Kiểm tra ngày áp dụng. Giờ bắt đầu phải trước giờ kết thúc trong ngày.");
     }
     const priority = Number(form.priority);
     if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Nhập ưu tiên từ 1 đến 5.");
-    if (form.giftProductId.trim()) throw new Error("API chưa hỗ trợ SKU quà riêng. Hãy xóa SKU và cấu hình ưu đãi trước khi lưu.");
+    if (form.giftProductId.trim()) throw new Error("Chưa hỗ trợ SKU quà riêng. Hãy xóa SKU và cấu hình ưu đãi trước khi lưu.");
     const code = form.code.trim().toUpperCase() || editing?.code || `KM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     if (!form.name.trim() || !/^[A-Z0-9-]{3,30}$/.test(code)) {
         throw new Error("Nhập tên và mã từ 3 đến 30 ký tự gồm chữ A–Z, số hoặc dấu gạch ngang.");
@@ -277,6 +278,20 @@ function PromotionIcon({ name }: { name: PromotionIconName }) {
     );
 }
 
+function promotionEnd(row: Promotion) {
+    return Date.parse(`${row.endsOn}T${row.hourTo}:00+07:00`);
+}
+
+function remainingTime(status: PromotionStatus, endsAt: number, now: number) {
+    if (status === "draft") return "Chưa kích hoạt";
+    if (status === "ended" || endsAt <= now) return "Đã kết thúc";
+    const minutes = Math.ceil((endsAt - now) / 60000);
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor(minutes % 1440 / 60);
+    const parts = [days && `${days} ngày`, hours && `${hours} giờ`, minutes % 60 && `${minutes % 60} phút`];
+    return `Còn ${parts.filter(Boolean).join(" ")}`;
+}
+
 export default function PromotionsPage() {
     const toast = useToast();
     const isChainAdmin = canOperate("promotions.manage");
@@ -290,6 +305,8 @@ export default function PromotionsPage() {
     const [editing, setEditing] = useState<Promotion | null>(null);
     const [readOnly, setReadOnly] = useState(false);
     const [ending, setEnding] = useState("");
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const canDelete = isChainAdmin && !readOnly && editing?.status === "DRAFT";
     const [saving, setSaving] = useState(false);
     const busy = saving || campaigns.loading || locations.loading || !!dataError;
     const [form, setForm] = useState<PromotionForm>(createForm);
@@ -326,6 +343,22 @@ export default function PromotionsPage() {
     }, [campaigns.data, branchIds, promotionProducts]);
     const locked = !!editing?.hasRedemptions;
     const reload = campaigns.reload;
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const deadlines = (campaigns.data ?? [])
+            .filter(row => row.effectiveStatus === "ACTIVE" || row.effectiveStatus === "SCHEDULED")
+            .map(promotionEnd);
+        let previous = Date.now();
+        const timer = window.setInterval(() => {
+            const current = Date.now();
+            setNow(current);
+            // Refresh the server status only when a countdown reaches its deadline.
+            if (deadlines.some(end => previous < end && end <= current)) reload();
+            previous = current;
+        }, 30000);
+        return () => window.clearInterval(timer);
+    }, [campaigns.data, reload]);
+
     const appliedCount = branchIds.filter(id => form.branchMode === "all" ||
         form.branchIds.includes(id) === (form.branchMode === "include")).length;
 
@@ -340,6 +373,7 @@ export default function PromotionsPage() {
             ]);
             setCategories(groups);
             setEditing(detail);
+            setConfirmDelete(false);
             setReadOnly(view || detail?.status === "ENDED");
             setForm(detail ? formFor(detail) : createForm());
             setIsCreateOpen(true);
@@ -359,6 +393,14 @@ export default function PromotionsPage() {
         }));
     }
 
+    function updateDateTime(boundary: "start" | "end", value: string) {
+        // The API takes local calendar dates and daily hours in Vietnam, without UTC conversion.
+        const [date, time] = value.split("T");
+        setForm(current => boundary === "start"
+            ? { ...current, startDate: dateText(date), hourFrom: time || current.hourFrom }
+            : { ...current, endDate: dateText(date), hourTo: time || current.hourTo });
+    }
+
     function toggleBranch(id: string) {
         updateForm("branchIds", form.branchIds.includes(id)
             ? form.branchIds.filter(branch => branch !== id) : [...form.branchIds, id]);
@@ -374,7 +416,7 @@ export default function PromotionsPage() {
 
     async function saveDraft(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (readOnly || !isChainAdmin || busy) return;
+        if (readOnly || !isChainAdmin || busy || confirmDelete) return;
         setSaving(true);
         try {
             const saved = await savePromotion(fieldsFor(form, editing), editing);
@@ -402,6 +444,23 @@ export default function PromotionsPage() {
             }
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function removeDraft() {
+        if (!editing || !canDelete || !confirmDelete || busy) return;
+        setSaving(true);
+        try {
+            await deletePromotionDraft(editing);
+            try { localStorage.removeItem(noteKey(editing)); } catch { /* Notes are local only. */ }
+            toast.success(`Đã xóa bản nháp ${editing.code}.`);
+        } catch (error) {
+            toast.error(promotionError(error));
+        } finally {
+            setSaving(false);
+            setConfirmDelete(false);
+            setIsCreateOpen(false);
+            reload();
         }
     }
 
@@ -438,7 +497,7 @@ export default function PromotionsPage() {
         <div className="promotions-page">
             <div className="page-header mb-6">
                 <div>
-                    <nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to={homePath()}>Tổng quan</Link><span className="sep">/</span><span>Marketing</span><span className="sep">/</span><span className="current">Khuyến mãi & Voucher</span></nav>
+                    <ManagementBreadcrumb />
                     <h1 className="page-title">Khuyến mãi & Voucher</h1>
                     <p className="page-subtitle">
                         {isChainAdmin ? "Quản lý chương trình, hạn mức và phân bổ khuyến mãi toàn chuỗi." : `Tra cứu thể lệ và ưu đãi áp dụng${userBranch ? ` tại ${userBranch}` : ""}.`}
@@ -447,7 +506,7 @@ export default function PromotionsPage() {
 
                 {isChainAdmin && (
                     <div className="flex flex-wrap items-center gap-2">
-                        <PromotionActions programs={rows} reload={reload} disabled={busy} />
+                        <PromotionActions programs={rows} branches={branches} reload={reload} disabled={busy} />
                         <button
                             type="button"
                             className="btn btn-primary"
@@ -475,18 +534,66 @@ export default function PromotionsPage() {
                 </p>
             )}
 
-            <section
-                aria-label="Danh sách khuyến mãi"
-                className="card data-list-card"
+            <PageFilter
+                className="apply-filters"
+                label="Bộ lọc khuyến mãi"
+                onSubmit={event => {
+                    event.preventDefault();
+                    if (dataError) retryFailed();
+                    setFilters({ ...draftFilters });
+                }}
+                onClear={() => {
+                    setFilters(emptyFilters);
+                    setDraftFilters(emptyFilters);
+                }}
             >
-                <form
-                    className="data-list-toolbar"
-                    onSubmit={event => {
-                        event.preventDefault();
-                        if (dataError) retryFailed();
-                        setFilters({ ...draftFilters });
-                    }}
-                >
+                <PageFilterField label="Tìm kiếm" htmlFor="promotion-search">
+                    <input
+                        id="promotion-search"
+                        type="search"
+                        className="form-input"
+                        placeholder="Mã, tên, quy định..."
+                        value={draftFilters.search}
+                        onChange={event => setDraftFilters(current => ({
+                            ...current,
+                            search: event.target.value,
+                        }))}
+                    />
+                </PageFilterField>
+                <PageFilterField label="Trạng thái" htmlFor="promotion-status">
+                    <PageFilterSelect
+                        id="promotion-status"
+                        value={draftFilters.status}
+                        onChange={event => setDraftFilters(current => ({
+                            ...current,
+                            status: event.target.value,
+                        }))}
+                    >
+                        <option value="">Mọi trạng thái</option>
+                        {Object.entries(statusLabels).map(([value, label]) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
+                    </PageFilterSelect>
+                </PageFilterField>
+                <PageFilterField label="Kênh bán" htmlFor="promotion-channel">
+                    <PageFilterSelect
+                        id="promotion-channel"
+                        value={draftFilters.channel}
+                        onChange={event => setDraftFilters(current => ({
+                            ...current,
+                            channel: event.target.value,
+                        }))}
+                    >
+                        <option value="">Mọi kênh</option>
+                        {Object.entries(channelLabels).map(([value, label]) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
+                    </PageFilterSelect>
+                </PageFilterField>
+            </PageFilter>
+
+            <section aria-label="Danh sách khuyến mãi" className="card data-list-card">
+                <div className="p-4 border-b border-[var(--border)]">
                     <div className="data-list-summary">
                         <span>
                             Tổng <strong>{rows.length}</strong>
@@ -512,85 +619,7 @@ export default function PromotionsPage() {
                         </span>
                     </div>
 
-                    <div className="search-box data-list-search">
-                        <svg
-                            className="search-icon"
-                            width="15"
-                            height="15"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.65"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                        >
-                            <circle cx="10.5" cy="10.5" r="6.5" />
-                            <path d="m16 16 4 4" />
-                        </svg>
-
-                        <input
-                            aria-label="Tìm khuyến mãi"
-                            type="search"
-                            className="form-input"
-                            placeholder="Mã, tên, quy định..."
-                            value={draftFilters.search}
-                            onChange={event => setDraftFilters(current => ({
-                                ...current,
-                                search: event.target.value,
-                            }))}
-                        />
-                    </div>
-
-                    <select
-                        aria-label="Lọc trạng thái"
-                        className="form-input form-select data-list-status-filter"
-                        value={draftFilters.status}
-                        onChange={event => setDraftFilters(current => ({
-                            ...current,
-                            status: event.target.value,
-                        }))}
-                    >
-                        <option value="">Mọi trạng thái</option>
-                        {Object.entries(statusLabels).map(([value, label]) => (
-                            <option key={value} value={value}>
-                                {label}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        aria-label="Lọc kênh bán"
-                        className="form-input form-select data-list-channel-filter"
-                        value={draftFilters.channel}
-                        onChange={event => setDraftFilters(current => ({
-                            ...current,
-                            channel: event.target.value,
-                        }))}
-                    >
-                        <option value="">Mọi kênh</option>
-                        {Object.entries(channelLabels).map(([value, label]) => (
-                            <option key={value} value={value}>
-                                {label}
-                            </option>
-                        ))}
-                    </select>
-
-                    <button type="submit" className="btn btn-primary btn-sm">
-                        Lọc
-                    </button>
-
-                    <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                            setFilters(emptyFilters);
-                            setDraftFilters(emptyFilters);
-                        }}
-                    >
-                        Xóa lọc
-                    </button>
-                </form>
+                </div>
 
                 <DataTable>
                     <table className="data-table data-table--detail w-full table-fixed min-w-[1100px]">
@@ -639,9 +668,9 @@ export default function PromotionsPage() {
                                 const capacity = usageCapacity(row, branchIds);
                                 const relatedCodes = relatedById.get(row.id) ?? [];
                                 const startsAt = Date.parse(`${row.startsOn}T${row.hourFrom}:00+07:00`);
-                                const endsAt = Date.parse(`${row.endsOn}T${row.hourTo}:00+07:00`);
+                                const endsAt = promotionEnd(row);
                                 const timePercent = endsAt > startsAt
-                                    ? Math.max(0, Math.min(100, (Date.now() - startsAt) / (endsAt - startsAt) * 100))
+                                    ? Math.max(0, Math.min(100, (now - startsAt) / (endsAt - startsAt) * 100))
                                     : 0;
 
                                 const usagePercent = capacity
@@ -800,7 +829,7 @@ export default function PromotionsPage() {
 
                                             <div className="table-notice table-notice--warning">
                                                 <PromotionIcon name="clock" />
-                                                <div><strong>—</strong></div>
+                                                <div><strong>{remainingTime(status, endsAt, now)}</strong></div>
                                             </div>
                                         </td>
 
@@ -912,7 +941,16 @@ export default function PromotionsPage() {
                 onClose={() => { if (!saving) setIsCreateOpen(false); }}
                 title={readOnly ? "Chi tiết chương trình khuyến mãi" : editing ? "Sửa chương trình khuyến mãi" : "Tạo chương trình khuyến mãi mới"}
                 size="2xl"
-                footer={readOnly ? undefined :
+                footer={readOnly ? undefined : confirmDelete && canDelete ?
+                    <div className="flex items-center justify-between w-full flex-wrap gap-2">
+                        <span role="alert">Xóa vĩnh viễn bản nháp <strong>{editing.code}</strong>?</span>
+                        <div className="flex items-center gap-2">
+                            <button type="button" className="btn btn-secondary" disabled={saving}
+                                onClick={() => setConfirmDelete(false)}>Quay lại</button>
+                            <button type="button" className="btn btn-danger" disabled={busy}
+                                onClick={() => void removeDraft()}>{saving ? "Đang xóa…" : "Xác nhận xóa"}</button>
+                        </div>
+                    </div> :
                     <div className="flex items-center justify-between w-full flex-wrap gap-2">
                         <button
                             type="button"
@@ -922,6 +960,8 @@ export default function PromotionsPage() {
                         >
                             Nhập lại dữ liệu
                         </button>
+                        {canDelete && <button type="button" className="btn btn-ghost h-10 text-xs text-[var(--danger)]"
+                            disabled={busy} onClick={() => setConfirmDelete(true)}>Xóa nháp</button>}
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
@@ -944,7 +984,7 @@ export default function PromotionsPage() {
                 }
             >
                 <form id="promotion-create-form" onSubmit={saveDraft} className="promotion-form">
-                    <fieldset className="space-y-4 min-w-0" disabled={readOnly || saving}>
+                    <fieldset className="space-y-4 min-w-0" disabled={readOnly || saving || confirmDelete}>
                     {/* Phần 1: Thông tin & Thời gian */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="form-panel">
@@ -962,13 +1002,14 @@ export default function PromotionsPage() {
                                 />
                                 <PromotionInput
                                     id="promo-code"
+                                    wrapperClassName={readOnly ? "" : "sm:col-span-2"}
                                     readOnly={locked} maxLength={30}
                                     label="Mã chương trình"
                                     placeholder="Ví dụ: KM-004"
                                     value={form.code}
                                     onChange={(event) => updateForm("code", event.target.value)}
                                 />
-                                <PromotionInput id="promo-version" label="Phiên bản" value={String(editing?.lockVersion ?? 0)} readOnly />
+                                {readOnly && <PromotionInput id="promo-version" label="Phiên bản" value={String(editing?.lockVersion ?? 0)} readOnly />}
                                 <div className="sm:col-span-2">
                                     <label className="form-label" htmlFor="promo-description">
                                         Mô tả và điều kiện áp dụng
@@ -991,42 +1032,31 @@ export default function PromotionsPage() {
                                 <span className="text-xs text-[var(--muted)]">Giờ Việt Nam (UTC+7)</span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <PromotionInput
-                                    id="promo-start"
-                                    label="Ngày bắt đầu *"
-                                    placeholder="dd/MM/yyyy"
-                                    maxLength={10}
-                                    required
-                                    value={form.startDate}
-                                    onChange={(event) => updateForm("startDate", event.target.value)}
-                                />
-                                <PromotionInput
-                                    id="promo-end"
-                                    label="Ngày kết thúc *"
-                                    placeholder="dd/MM/yyyy"
-                                    maxLength={10}
-                                    required
-                                    value={form.endDate}
-                                    onChange={(event) => updateForm("endDate", event.target.value)}
-                                />
-                                <PromotionInput
-                                    id="promo-hour-from"
-                                    label="Từ giờ *"
-                                    placeholder="HH:mm"
-                                    maxLength={5}
-                                    required
-                                    value={form.hourFrom}
-                                    onChange={(event) => updateForm("hourFrom", event.target.value)}
-                                />
-                                <PromotionInput
-                                    id="promo-hour-to"
-                                    label="Đến giờ *"
-                                    placeholder="HH:mm"
-                                    maxLength={5}
-                                    required
-                                    value={form.hourTo}
-                                    onChange={(event) => updateForm("hourTo", event.target.value)}
-                                />
+                                {readOnly ? <>
+                                    <PromotionInput id="promo-start" label="Ngày bắt đầu *" value={form.startDate} readOnly />
+                                    <PromotionInput id="promo-end" label="Ngày kết thúc *" value={form.endDate} readOnly />
+                                    <PromotionInput id="promo-hour-from" label="Từ giờ *" value={form.hourFrom} readOnly />
+                                    <PromotionInput id="promo-hour-to" label="Đến giờ *" value={form.hourTo} readOnly />
+                                </> : <>
+                                    <PromotionInput
+                                        id="promo-start"
+                                        label="Ngày giờ bắt đầu *"
+                                        wrapperClassName="sm:col-span-2"
+                                        type="datetime-local"
+                                        required
+                                        value={candidateStart ? `${candidateStart}T${form.hourFrom}` : ""}
+                                        onChange={event => updateDateTime("start", event.target.value)}
+                                    />
+                                    <PromotionInput
+                                        id="promo-end"
+                                        label="Ngày giờ kết thúc *"
+                                        wrapperClassName="sm:col-span-2"
+                                        type="datetime-local"
+                                        required
+                                        value={candidateEnd ? `${candidateEnd}T${form.hourTo}` : ""}
+                                        onChange={event => updateDateTime("end", event.target.value)}
+                                    />
+                                </>}
                             </div>
                         </div>
                     </div>

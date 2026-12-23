@@ -2,17 +2,8 @@ import { products } from "../../data/sales/products";
 
 export type PosSize = "M" | "L";
 
-export const POS_SIZE_SURCHARGE: Readonly<Record<PosSize, number>> = {
-  M: 0,
-  L: 6000,
-};
-
-export const POS_TOPPINGS = [
-  { id: "pearl", name: "Trân châu hoàng kim", price: 5000 },
-  { id: "pudding", name: "Pudding trứng", price: 7000 },
-  { id: "cheese", name: "Kem phô mai", price: 10000 },
-  { id: "aloe", name: "Thạch nha đam", price: 5000 },
-] as const;
+export const POS_SIZE_SURCHARGE: Partial<Record<PosSize, number>> = {};
+export const POS_TOPPINGS: { id: string; name: string; price: number }[] = [];
 
 export const POS_SUGAR_OPTIONS = [
   "0%",
@@ -61,8 +52,8 @@ export interface PosTotals {
   total: number;
 }
 
-function requireMoney(value: number, label: string): number {
-  if (!Number.isSafeInteger(value) || value < 0) {
+function requireMoney(value: number | undefined, label: string): number {
+  if (value === undefined || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(`${label} phải là số nguyên không âm trong giới hạn an toàn.`);
   }
 
@@ -157,7 +148,7 @@ export function calculatePosUnitPrice(
   let price = requireMoney(product.price, "Giá danh mục");
 
   price = requireMoney(
-    price + POS_SIZE_SURCHARGE[selection.size],
+    price + requireMoney(POS_SIZE_SURCHARGE[selection.size], "Phụ thu cỡ ly"),
     "Giá sau phụ thu cỡ ly",
   );
 

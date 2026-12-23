@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import { useState } from "react";
 import { scopedBranch } from "../../utils/auth";
 import { useToast } from "../../components/common/useToast";
@@ -107,6 +108,18 @@ export default function BranchPromotionsPage() {
                 </div>
 
                 {/* Bảng ma trận điều chỉnh chi nhánh */}
+                <PageFilter label="Bộ lọc chi nhánh">
+                    <PageFilterField label="Tìm chi nhánh" htmlFor="branch-promotion-search">
+                        <input id="branch-promotion-search"
+                                type="search"
+                                className="form-input"
+                                placeholder="Tìm mã hoặc tên chi nhánh..."
+                                value={branchSearch}
+                                onKeyDown={event => { if (event.key === "Enter" && dataError) retryFailed(); }}
+                                onChange={(e) => setBranchSearch(e.target.value)}
+                            />
+                    </PageFilterField>
+                </PageFilter>
                 <div className="card p-0 overflow-hidden">
                     <div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
                         <div>
@@ -116,16 +129,6 @@ export default function BranchPromotionsPage() {
                                     ? "Nhấp mã khuyến mãi để bật/tắt phân bổ. Phân bổ không thay thế trạng thái và thời hạn chương trình."
                                     : "Các chương trình được phân bổ tại chi nhánh của bạn. Không có quyền chỉnh sửa."}
                             </p>
-                        </div>
-                        <div className="w-full sm:w-72">
-                            <input
-                                type="search"
-                                className="form-input w-full h-10 text-xs"
-                                placeholder="Tìm mã hoặc tên chi nhánh..."
-                                value={branchSearch}
-                                onKeyDown={event => { if (event.key === "Enter" && dataError) retryFailed(); }}
-                                onChange={(e) => setBranchSearch(e.target.value)}
-                            />
                         </div>
                     </div>
 

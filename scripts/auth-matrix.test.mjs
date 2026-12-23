@@ -1,3 +1,4 @@
+import { seedStaff } from "./fixtures/staff.mjs";
 /**
  * Import và kiểm tra trực tiếp src/utils/auth.ts.
  * Chạy: node scripts/auth-matrix.test.mjs
@@ -30,6 +31,9 @@ const auth = await import(
   `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`
 );
 
+if (auth.staffDirectory.length || auth.loginByEmail("anh.lqt@milktyway.vn", "123456", false)) {
+  throw new Error("Không tự tạo tài khoản khi chưa có phiên BE.");
+}
 let passed = 0;
 const failures = [];
 
@@ -40,6 +44,8 @@ function check(condition, message) {
 
 function reset() {
   localStorage.clear();
+  seedStaff(auth);
+
   sessionStorage.clear();
 }
 

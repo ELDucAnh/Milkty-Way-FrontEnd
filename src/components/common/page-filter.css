@@ -1,0 +1,552 @@
+.page-filter {
+    container-type: inline-size;
+    --page-filter-option-background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+    --page-filter-option-color: #047857;
+}
+
+.dark .page-filter {
+    --page-filter-option-color: #6ee7b7;
+}
+
+.page-filter:focus-within {
+    z-index: 20;
+}
+
+.page-filter-label {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.page-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    align-items: end;
+    gap: 16px;
+}
+
+.page-filter-grid > *,
+.page-filter-field {
+    min-width: 0;
+}
+
+@container (min-width: 416px) {
+    .page-filter-field-wide {
+        grid-column: span 2;
+    }
+}
+
+.page-filter .form-input,
+.page-filter .btn {
+    min-height: 44px;
+}
+
+.page-filter-grid .form-input {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: 44px;
+}
+
+.dark .page-filter .form-input {
+    color-scheme: dark;
+}
+
+.page-filter .form-select {
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Use the native select picker with the same styling as the filter field. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+    .page-filter select.page-filter-select,
+    .page-filter select.page-filter-select::picker(select) {
+        appearance: base-select;
+    }
+
+    .page-filter select.page-filter-select {
+        display: block;
+    }
+
+    .page-filter select.page-filter-select > button,
+    .page-filter select.page-filter-select selectedcontent {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .page-filter select.page-filter-select > button {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+    }
+
+    .page-filter select.page-filter-select::picker-icon {
+        display: none;
+    }
+
+    .page-filter select.page-filter-select::picker(select) {
+        width: anchor-size(width);
+        min-width: 0;
+        max-width: calc(100vw - 24px);
+        max-height: min(320px, 50vh);
+        margin: 6px 0;
+        padding: 4px;
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .page-filter select.page-filter-select option {
+        min-height: 40px;
+        padding: 9px 10px;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+    }
+
+    .page-filter select.page-filter-select option:checked,
+    .page-filter select.page-filter-select option:hover:not(:disabled),
+    .page-filter select.page-filter-select option:focus-visible {
+        background: var(--page-filter-option-background);
+        color: var(--page-filter-option-color);
+    }
+
+    .page-filter select.page-filter-select option:checked {
+        font-weight: 600;
+    }
+
+    .page-filter select.page-filter-select:has(option:hover:not(:disabled)) option:checked:not(:hover),
+    .page-filter select.page-filter-select:has(option:hover:not(:disabled)) option:focus-visible:not(:hover) {
+        background: transparent;
+        outline-color: transparent;
+    }
+
+    .page-filter select.page-filter-select option::checkmark {
+        order: 1;
+        margin-inline-start: auto;
+        color: var(--page-filter-option-color);
+    }
+
+    .page-filter select.page-filter-select option:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+}
+
+.page-filter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.page-filter .page-filter-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.page-filter [role="tablist"] {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    border-radius: 10px;
+    padding: 3px;
+}
+
+.page-filter [role="tab"] {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 36px;
+    height: auto;
+    white-space: normal;
+}
+
+.page-filter .page-filter-menu {
+    width: 100%;
+    height: 44px;
+    justify-content: flex-start;
+}
+
+.page-filter-menu > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-filter .page-filter-popover {
+    max-width: min(100%, 320px);
+}
+
+.page-filter .page-filter-sort-option {
+    color: var(--text);
+}
+
+.page-filter .page-filter-sort-option[aria-pressed="true"],
+.page-filter .page-filter-sort-option:hover,
+.page-filter .page-filter-sort-option:focus-visible {
+    background: var(--page-filter-option-background);
+    color: var(--page-filter-option-color);
+}
+
+.page-filter .page-filter-sort-option[aria-pressed="true"] {
+    font-weight: 600;
+}
+
+.page-filter .page-filter-popover:has(.page-filter-sort-option:hover) .page-filter-sort-option[aria-pressed="true"]:not(:hover) {
+    background: transparent;
+    outline-color: transparent;
+}
+
+.page-filter .page-filter-suggestions {
+    width: min(320px, 100cqw);
+}
+
+/* Fit these lists to the space left by the sidebar. */
+.lookup-filters .page-filter-grid,
+.sales-filters .page-filter-grid,
+.expense-filters .page-filter-grid {
+    grid-template-columns: 1fr;
+}
+
+@container (min-width: 400px) {
+    .lookup-filters .page-filter-grid,
+    .sales-filters .page-filter-grid,
+    .expense-filters .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lookup-filters .btn,
+    .sales-filters .page-filter-grid > :first-child,
+    .sales-filters .page-filter-actions {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (min-width: 620px) {
+    .expense-filters .page-filter-grid,
+    .sales-filters .page-filter-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .sales-filters .page-filter-actions,
+    .lookup-filters .btn {
+        grid-column: auto;
+    }
+
+    .lookup-filters .page-filter-grid {
+        grid-template-columns: 1fr 1fr auto;
+    }
+
+    .lookup-filters .page-filter-field:nth-child(2) {
+        grid-column: span 2;
+    }
+}
+
+@container (min-width: 840px) {
+    .lookup-filters .page-filter-grid {
+        grid-template-columns: 1.5fr 1.4fr 1fr 1fr auto;
+    }
+
+    .lookup-filters .page-filter-field:nth-child(2) {
+        grid-column: auto;
+    }
+}
+
+/* Seven order criteria, followed by the date pair and the two actions. */
+@container (min-width: 900px) {
+    .sales-filters .page-filter-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(204px, 1fr);
+    }
+
+    .sales-filters .page-filter-grid > :first-child {
+        grid-column: auto;
+    }
+}
+
+@container (min-width: 1200px) {
+    .expense-filters .page-filter-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+/* Product tools share one row with sorting and the optional branch checkbox. */
+.product-filters .page-filter-grid {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.product-filters .page-filter-field,
+.product-filters .page-filter-checkbox {
+    flex: 1 1 100%;
+}
+
+@container (min-width: 416px) {
+    .product-filters .page-filter-field,
+    .product-filters .page-filter-checkbox {
+        flex-basis: calc(50% - 8px);
+    }
+
+    .product-filters .page-filter-field:has(.page-filter-menu) {
+        flex-basis: 100%;
+    }
+}
+
+@container (min-width: 600px) {
+    .product-filters .page-filter-field:has(.page-filter-menu) {
+        flex-basis: 210px;
+    }
+}
+
+@container (min-width: 800px) {
+    .product-filters .page-filter-field,
+    .product-filters .page-filter-checkbox {
+        flex-basis: calc(25% - 12px);
+    }
+}
+
+/* Report tabs sometimes hide the sort menu. Keep density beside a field. */
+.report-tab-filters .page-filter-grid {
+    grid-template-columns: 1fr;
+}
+
+.report-tab-filters .page-filter-field-wide {
+    grid-column: 1 / -1;
+}
+
+@container (width < 420px) {
+    .report-tab-filters .page-filter-actions .btn {
+        width: 100%;
+    }
+
+    .report-tab-filters [role="tablist"]:has(> :nth-child(4)) [role="tab"] {
+        flex-basis: 45%;
+    }
+}
+
+@container (min-width: 420px) {
+    .report-tab-filters .page-filter-grid {
+        grid-template-columns: 1fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > :first-child {
+        grid-column: 1 / -1;
+    }
+
+    .report-tab-filters .page-filter-grid:not(:has(.page-filter-menu)) .page-filter-field-wide {
+        grid-row: 2;
+    }
+}
+
+@container (min-width: 720px) {
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) {
+        grid-template-columns: 1fr 1fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > :first-child {
+        grid-column: auto;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > :is(.page-filter-field-wide, :has(.page-filter-menu)) {
+        grid-column: span 2;
+    }
+}
+
+@container (min-width: 880px) {
+    .report-tab-filters .page-filter-grid:not(:has(.page-filter-menu)) {
+        grid-template-columns: 1fr 2fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:not(:has(.page-filter-menu)) .page-filter-field-wide {
+        grid-area: auto;
+    }
+}
+
+@container (min-width: 1000px) {
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) {
+        grid-template-columns: 1fr minmax(460px, 2fr) 1.15fr max-content;
+    }
+
+    .report-tab-filters .page-filter-grid:has(.page-filter-menu) > .page-filter-field {
+        grid-column: auto;
+    }
+}
+
+/* Reserve both action buttons before distributing the available field width. */
+:is(.stock-list-filters, .supplier-list-filters) .page-filter-grid {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+:is(.stock-list-filters, .supplier-list-filters) .page-filter-field {
+    flex: 1 1 100%;
+}
+
+@container (min-width: 480px) {
+    .stock-list-filters .page-filter-field,
+    .supplier-list-filters .page-filter-field {
+        flex-basis: calc(50% - 8px);
+    }
+
+    .stock-list-filters .page-filter-field:has(.page-filter-menu) {
+        flex-basis: 200px;
+    }
+}
+
+@container (min-width: 640px) {
+    .supplier-list-filters .page-filter-field {
+        flex-basis: calc((100% - 32px) / 3);
+    }
+}
+
+@container (min-width: 860px) {
+    .stock-list-filters .page-filter-field {
+        flex-basis: 180px;
+    }
+}
+
+@container (min-width: 1060px) {
+    .supplier-list-filters .page-filter-field {
+        flex-basis: 180px;
+    }
+}
+
+@container (min-width: 600px) {
+    .transfer-filters .page-filter-grid {
+        grid-template-columns: 1fr 1fr 200px;
+    }
+
+    .transfer-filters .page-filter-grid > :first-child {
+        grid-column: span 2;
+    }
+}
+
+@container (min-width: 900px) {
+    .transfer-filters .page-filter-grid {
+        grid-template-columns: 1.5fr 1fr .85fr 1fr max-content;
+    }
+
+    .transfer-filters .page-filter-grid > :first-child {
+        grid-column: auto;
+    }
+}
+
+/* Keep four controls in pairs until the full row fits. */
+@container (416px <= width < 740px) {
+    :is(.directory-filters, .apply-filters) .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .directory-filters .page-filter-grid > :first-child:nth-last-child(3) {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (min-width: 740px) {
+    .directory-filters .page-filter-grid {
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    }
+
+    .apply-filters .page-filter-grid {
+        grid-template-columns: 1.25fr 1fr 1fr max-content;
+    }
+}
+
+@container (width < 460px) {
+    .planning-filters .page-filter-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .planning-filters .page-filter-actions .btn {
+        flex: 1;
+    }
+}
+
+@container (460px <= width < 790px) {
+    .planning-filters .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 790px) {
+    .planning-filters .page-filter-grid {
+        grid-template-columns: 1.3fr minmax(158px, 1fr) minmax(210px, 1.2fr) max-content;
+    }
+}
+
+/* Dashboard presets with a custom date add a fourth field. */
+.dashboard-filters .page-filter-grid {
+    grid-template-columns: 1fr;
+}
+
+.dashboard-filters .page-filter-field-wide {
+    grid-column: 1 / -1;
+}
+
+@container (min-width: 416px) {
+    .dashboard-filters .page-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dashboard-filters .page-filter-field-wide {
+        grid-row: 2;
+    }
+
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) > :first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (min-width: 740px) {
+    .dashboard-filters .page-filter-grid {
+        grid-template-columns: 1fr 1.9fr 1fr;
+    }
+
+    .dashboard-filters .page-filter-field-wide {
+        grid-area: auto;
+    }
+
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) {
+        grid-template-columns: 1fr 1.4fr;
+    }
+
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) > :first-child {
+        grid-column: auto;
+    }
+}
+
+@container (min-width: 1020px) {
+    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) {
+        grid-template-columns: 1fr 1.9fr 1fr 1fr;
+    }
+}

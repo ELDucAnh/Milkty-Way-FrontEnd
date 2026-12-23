@@ -5,8 +5,9 @@ import { MAX_LINE_OPTIONS, MAX_LINE_QUANTITY, type CartLine, type MenuOptionGrou
 
 type Selection = Record<string, number>;
 
-export default function PosProductOptions({ product, groups, busy, onClose, onAdd, onReportShortage }: {
+export default function PosProductOptions({defaultPercent, product, groups, busy, onClose, onAdd, onReportShortage }: {
   product: MenuProduct;
+defaultPercent?:number;
   groups: MenuOptionGroup[];
   busy: boolean;
   onClose: () => void;
@@ -14,9 +15,15 @@ export default function PosProductOptions({ product, groups, busy, onClose, onAd
   onReportShortage?: () => void;
 }) {
   const [variantId, setVariantId] = useState(() => product.variants.find((variant) => variant.isAvailable)?.id ?? "");
-  const [selected, setSelected] = useState<Selection>(() => Object.fromEntries(product.optionGroups.flatMap((group) =>
-    group.values.filter((value) => value.isDefault && value.isAvailable).map((value) => [value.optionValueId, 1]),
-  )));
+const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.optionGroups.flatMap(group=>{
+ const catalog=groups.find(g=>g.id===group.optionGroupId);
+ const defaults=group.values.filter(v=>v.isDefault&&v.isAvailable);
+ if(!defaults.length&&defaultPercent&&catalog?.selectionMode==="SINGLE"&&/(^|[^a-z])(sugar|ice|đường|đá)(?=$|[^a-z])/i.test(group.code+" "+catalog.name)){
+ const match=group.values.find(v=>v.isAvailable&&new RegExp("(?:^|[^0-9])"+defaultPercent+"(?:%|$|[^0-9])").test(v.code+" "+catalog.values.find(x=>x.id===v.optionValueId)?.name));
+ if(match)defaults.push(match);
+ }
+ return defaults.map(value=>[value.optionValueId,1]);
+})));
   const [quantity, setQuantity] = useState("1");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");

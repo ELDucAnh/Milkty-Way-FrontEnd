@@ -1,4 +1,8 @@
-import { can, homePath, currentStaff } from "../../utils/auth";
+import "./kds-filter.css";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import { useShortage } from "../inventory/useShortage";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { can, currentStaff } from "../../utils/auth";
 import { getBackendBranchId } from "../../utils/backend-auth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -26,6 +30,7 @@ export default function PreparationQueuePage() {
     const [statusFilter, setStatusFilter] = useState("");
     const [search, setSearch] = useState("");
     const [savingOrder, setSavingOrder] = useState("");
+    const shortage = useShortage();
     const inFlight = useRef(false);
     const branchId = getBackendBranchId();
     const branchCode = currentStaff()?.branchId ?? "";
@@ -127,14 +132,16 @@ export default function PreparationQueuePage() {
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm !text-rose-600"
-                                    onClick={() =>
-                                        toast.warning(
-                                            `Đơn ${order.code} tại ${order.branchCode}: ` +
-                                            "hãy liên hệ thu ngân/quản lý để xử lý thiếu nguyên liệu. " +
-                                            "Ứng dụng chưa có kênh gửi cảnh báo được lưu.",
-                                            { title: "Thiếu nguyên liệu" },
-                                        )
-                                    }
+                                    disabled={shortage.busy}
+                                    onClick={() => {
+                                        const ids = new Set(order.groups.flatMap(group =>
+                                            group.item.recipe?.perCup.map(item => item.inventoryItemId) ?? []));
+                                        if (ids.size !== 1 || order.groups.some(group => !group.item.recipe?.complete)) {
+                                            toast.info("Đơn có nhiều nguyên liệu hoặc thiếu công thức. Liên hệ quản lý để xác định nguyên liệu bị thiếu.");
+                                            return;
+                                        }
+                                        void shortage.send(order.branchId, { inventoryItemId: [...ids][0] }, `KDS báo thiếu nguyên liệu cho đơn ${order.code}`);
+                                    }}
                                 >
                                     Báo thiếu
                                 </button>
@@ -146,16 +153,10 @@ export default function PreparationQueuePage() {
     ];
 
     return (
-        <div className="space-y-6">
+        <div className="kds-queue space-y-6">
             <div className="page-header">
                 <div>
-                    <nav className="breadcrumb" aria-label="Đường dẫn trang">
-                        <Link to={homePath()}>Trang chủ</Link>
-                        <span className="sep">/</span>
-                        <Link to="/sales">Bán hàng</Link>
-                        <span className="sep">/</span>
-                        <span className="current">Hàng đợi pha chế (KDS)</span>
-                    </nav>
+                    <ManagementBreadcrumb groupTo="/sales" />
                     <div className="flex items-center gap-3 mt-1">
                         <h1 className="page-title mb-0">Hàng Đợi Pha Chế (KDS - Kitchen Display System)</h1>
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
@@ -186,13 +187,10 @@ export default function PreparationQueuePage() {
                 </div>
             </div>
 
-            <section
-                className="card overflow-hidden !p-0"
-                aria-label="Bộ lọc hàng đợi"
-            >
-                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-5">
+            <PageFilter label="Bộ lọc hàng đợi">
+                <PageFilterField label="Trạng thái pha chế" wide>
                     <div
-                        className="flex flex-wrap gap-2"
+                        className="page-filter-actions kds-status"
                         aria-label="Trạng thái pha chế"
                     >
                         {counters.map(counter => (
@@ -200,7 +198,7 @@ export default function PreparationQueuePage() {
                                 key={counter.value}
                                 type="button"
                                 aria-pressed={statusFilter === counter.value}
-                                className={`btn btn-sm ${statusFilter === counter.value
+                                className={`btn ${statusFilter === counter.value
                                         ? "btn-primary"
                                         : "btn-secondary"
                                     }`}
@@ -219,14 +217,15 @@ export default function PreparationQueuePage() {
                             </button>
                         ))}
                     </div>
-
+                </PageFilterField>
+                <PageFilterField label="Cách xem hàng đợi">
                     <div
-                        className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--background)] p-1"
+                        className="page-filter-actions"
                         aria-label="Cách xem hàng đợi"
                     >
                         <button
                             type="button"
-                            className={`btn btn-sm ${viewMode === "table"
+                            className={`btn ${viewMode === "table"
                                     ? "btn-primary"
                                     : "btn-secondary"
                                 }`}
@@ -238,7 +237,7 @@ export default function PreparationQueuePage() {
 
                         <button
                             type="button"
-                            className={`btn btn-sm ${viewMode === "cards"
+                            className={`btn ${viewMode === "cards"
                                     ? "btn-primary"
                                     : "btn-secondary"
                                 }`}
@@ -248,48 +247,29 @@ export default function PreparationQueuePage() {
                             Thẻ KDS gọn
                         </button>
                     </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 md:px-5">
-                    <div className="search-box min-w-0 flex-[1_1_240px]">
-                        <svg
-                            className="search-icon"
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                        >
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="m16 16 4 4" />
-                        </svg>
-
-                        <input
-                            aria-label="Tìm mã đơn hoặc tên món"
-                            placeholder="Tìm mã đơn / tên món"
-                            className="form-input"
-                            type="search"
-                            value={search}
-                            onChange={event => setSearch(event.target.value)}
-                        />
-                    </div>
-
-                    <select
-                        aria-label="Chi nhánh"
+                </PageFilterField>
+                <PageFilterField label="Tìm kiếm" htmlFor="prep-search">
+                    <input
+                        id="prep-search"
+                        placeholder="Tìm mã đơn / tên món"
+                        className="form-input"
+                        type="search"
+                        value={search}
+                        onChange={event => setSearch(event.target.value)}
+                    />
+                </PageFilterField>
+                <PageFilterField label="Chi nhánh" htmlFor="prep-branch">
+                    <PageFilterSelect
+                        id="prep-branch"
                         disabled
-                        className="form-input form-select !w-auto max-w-full flex-[1_1_220px] md:flex-none"
                         value={branchId ?? ""}
                     >
                         <option value={branchId ?? ""}>{branchCode || "Chưa được phân công chi nhánh"}</option>
-                    </select>
-
-                    <select
-                        aria-label="Số dòng hiển thị"
-                        className="form-input form-select !w-auto"
+                    </PageFilterSelect>
+                </PageFilterField>
+                <PageFilterField label="Số dòng hiển thị" htmlFor="prep-page-size">
+                    <PageFilterSelect
+                        id="prep-page-size"
                         value={pageSize}
                         onChange={event =>
                             setPageSize(Number(event.target.value))
@@ -298,9 +278,9 @@ export default function PreparationQueuePage() {
                         <option value={5}>5 đơn/trang</option>
                         <option value={10}>10 đơn/trang</option>
                         <option value={20}>20 đơn/trang</option>
-                    </select>
-                </div>
-            </section>
+                    </PageFilterSelect>
+                </PageFilterField>
+            </PageFilter>
             {loadError && (<div
                 role="alert"
                 className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"

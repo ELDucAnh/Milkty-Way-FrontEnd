@@ -1,6 +1,6 @@
-import { products, type PosProduct } from "../../data/sales/products";
-import { canVisit, currentStaff } from "../../utils/auth";
-import { POS_TOPPINGS } from "./sales-pricing";
+import { products, type PosProduct } from "../../src/data/sales/products";
+import { canVisit, currentStaff } from "../../src/utils/auth";
+import { POS_TOPPINGS } from "../../src/pages/shared/sales-pricing";
 import {
   CHECKOUT_PENDING_KEY,
   RETURN_PENDING_KEY,
@@ -10,7 +10,7 @@ import {
   type PreparationStatus,
   type SalesOrder,
   type SalesOrderItem,
-} from "./sales-orders-store";
+} from "../../src/pages/shared/sales-orders-store";
 
 export interface PreparationGroup {
   key: string;
@@ -230,12 +230,12 @@ export function buildPreparationRecipe(
   const product = mapping.product;
 
   if (
-    product.recipeSource !== "mock" ||
+    !("recipeSource" in product) || product.recipeSource !== "mock" ||
     !product.recipeItems?.length ||
     !product.prepSteps?.length
   ) {
     result.errors.push(
-      "Món đã có SKU nhưng chưa có recipe mock và bước pha đầy đủ.",
+      "Món này chưa có đầy đủ công thức và các bước pha chế.",
     );
     return result;
   }
@@ -271,15 +271,15 @@ export function buildPreparationRecipe(
     : undefined;
 
   if (sizeFactor === undefined) {
-    result.errors.push(`Chưa có hệ số mock cho size "${item.size}".`);
+    result.errors.push(`Chưa có hệ số cho size "${item.size}".`);
   }
 
   if (sugarFactor === undefined) {
-    result.errors.push(`Chưa có hệ số mock cho đường "${item.sugar}".`);
+    result.errors.push(`Chưa có hệ số cho đường "${item.sugar}".`);
   }
 
   if (iceFactor === undefined) {
-    result.errors.push(`Chưa có hệ số mock cho đá "${item.ice}".`);
+    result.errors.push(`Chưa có hệ số cho đá "${item.ice}".`);
   }
 
   result.steps = [...product.prepSteps];

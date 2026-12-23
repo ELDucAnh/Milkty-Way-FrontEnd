@@ -1,14 +1,16 @@
+import { seedStaff } from "./fixtures/staff.mjs";
+import { sampleOrder } from "./sales-fixture.mjs";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const bundle = await build({
   stdin: {
-    contents: `
+    contents: `import "./scripts/fixtures/catalogue";
       export * as auth from "./src/utils/auth";
       export * as sales from "./src/pages/shared/sales-orders-store";
       export * as returns from "./src/pages/shared/sales-returns-store";
       export * as shifts from "./src/pages/shared/cash-shift-workflow";
-      export * as kds from "./src/pages/shared/sales-preparation";
+      export * as kds from "./scripts/fixtures/sales-preparation";
     `,
     resolveDir: process.cwd(),
   },
@@ -33,6 +35,9 @@ class Storage {
 }
 globalThis.localStorage = new Storage();
 globalThis.sessionStorage = new Storage();
+assert.deepEqual(sales.loadOrders(), []);
+assert.deepEqual(sales.loadInvoices(), []);
+assert.deepEqual(sales.loadReturns(), []);
 function login(email) {
   assert(auth.loginByEmail(email, "123456", false));
   return auth.currentStaff().staffId;
@@ -40,8 +45,8 @@ function login(email) {
 const cashier = () => login("anh.lqt@milktyway.vn");
 const manager = () => login("ql.cn01@milktyway.vn");
 const source = {
-  ...sales.INITIAL_ORDERS[1],
-  items: [{ ...sales.INITIAL_ORDERS[1].items[0], quantity: 3, unitPrice: 10000 }],
+  ...sampleOrder,
+  items: [{ ...sampleOrder.items[0], quantity: 3, unitPrice: 10000 }],
   subtotal: 30000, discount: 1001, tax: 2320, total: 31319,
   delivery: "delivered", shiftId: "past", counterId: "Q1",
 };
@@ -49,12 +54,14 @@ const readOrder = id => sales.loadOrders().find(order => order.id === id);
 const readInvoice = id => sales.loadInvoices().find(invoice => invoice.orderId === id);
 function reset() {
   localStorage.data.clear();
+  seedStaff(auth);
+
   sessionStorage.data.clear();
   localStorage.setItem("miltyway_shifts_v1", "[]");
   sales.saveReturns([]);
   sales.saveOrders([source]);
   sales.saveInvoices([{
-    ...sales.INITIAL_INVOICES[2], items: source.items,
+    id: "HD-CN01-001248", orderId: source.id, branch: source.branchId, status: "Đã Thanh Toán", paymentMethod: "Tiền mặt", items: source.items,
     subtotal: source.subtotal, discount: source.discount, tax: source.tax,
     total: source.total, paid: source.total, change: 0,
   }]);

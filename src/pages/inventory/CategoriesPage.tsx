@@ -1,5 +1,6 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -42,9 +43,20 @@ export default function CategoriesPage() {
 
     return (
         <div>
-            <div className="page-header"><div><nav className="breadcrumb" aria-label="Đường dẫn trang"><Link to="/dashboard">Trang chủ</Link><span className="sep">/</span><Link to="/inventory/products">Menu &amp; nguyên liệu</Link><span className="sep">/</span><span className="current">Nhóm món</span></nav><h1 className="page-title">Nhóm món đồ uống</h1><p className="page-subtitle">Nhóm dùng để phân loại menu; số món được tính trực tiếp từ danh mục sản phẩm.</p></div><span className="text-xs text-[var(--muted)]">Dữ liệu backend</span></div>
+            <div className="page-header"><div><ManagementBreadcrumb groupTo="/inventory/products" /><h1 className="page-title">Nhóm món đồ uống</h1><p className="page-subtitle">Nhóm dùng để phân loại menu; số món được tính trực tiếp từ danh mục sản phẩm.</p></div></div>
 
-            <section className="card mb-6"><div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"><div><label className="form-label" htmlFor="category-search">Tìm kiếm</label><input id="category-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nhóm..." /></div><div><label className="form-label" htmlFor="category-status">Trạng thái</label><select id="category-status" className="form-input form-select" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Tất cả trạng thái</option><option value="active">Đang dùng</option><option value="inactive">Ngừng dùng</option></select></div><div className="flex gap-2"><button type="button" className="btn btn-secondary" onClick={() => { setSearch(""); setStatus("all"); setApplied({ search: "", status: "all" }); }}>Xóa lọc</button><button type="button" className="btn btn-primary" onClick={() => setApplied({ search, status })}>Áp dụng</button></div></div></section>
+            <PageFilter onClear={() => { setSearch(""); setStatus("all"); setApplied({ search: "", status: "all" }); }} onApply={() => setApplied({ search, status })}>
+                <PageFilterField label="Tìm kiếm" htmlFor="category-search">
+                    <input id="category-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nhóm..." />
+                </PageFilterField>
+                <PageFilterField label="Trạng thái" htmlFor="category-status">
+                    <PageFilterSelect id="category-status" value={status} onChange={(event) => setStatus(event.target.value)}>
+                        <option value="all">Tất cả trạng thái</option>
+                        <option value="active">Đang dùng</option>
+                        <option value="inactive">Ngừng dùng</option>
+                    </PageFilterSelect>
+                </PageFilterField>
+            </PageFilter>
 
             <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh mục nhóm món</h2><p className="text-sm text-[var(--muted)] mt-1">Số món lấy từ menu hiện hành, không lưu số đếm tĩnh.</p></div><button className="btn btn-primary" disabled={!canEdit} onClick={openNew}>+ Thêm nhóm món</button></div><DataTable><table className="w-full text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã nhóm", "Tên nhóm", "Số món", "Mô tả", "Trạng thái", "Thao tác"].map((label) => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center text-[var(--muted)]">Không có nhóm phù hợp.</td></tr> : rows.map((category) => <tr key={category.id} className="border-t border-[var(--border)]"><td className="px-4 py-3 font-semibold">{category.code}</td><td className="px-4 py-3">{category.name}</td><td className="px-4 py-3">{productsIn(category)}</td><td className="px-4 py-3">{category.description || "—"}</td><td className="px-4 py-3"><Badge variant={category.active ? "success" : "danger"}>{category.active ? "Đang dùng" : "Ngừng dùng"}</Badge></td><td className="px-4 py-3"><button className="btn btn-secondary" disabled={!canEdit} onClick={() => openEdit(category)}>Chỉnh sửa</button></td></tr>)}</tbody></table></DataTable></section>
 

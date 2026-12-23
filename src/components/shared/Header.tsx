@@ -1,5 +1,9 @@
-import { canVisit, scopedBranch, sessionUser } from "../../utils/auth";
-import { useEffect, useState } from "react";
+import { canVisit, sessionUser } from "../../utils/auth";
+import { useCallback, useEffect, useState } from "react";
+import { canOperate } from "../../pages/shared/operations-api";
+import { InventoryError, useInventoryQuery } from "../../pages/inventory/inventory-ui";
+import { listCancelRequests, orderReadError } from "../../pages/sales/order-api";
+import {useInbox,categoryNames} from "./useInbox";
 import { Link } from "react-router-dom";
 import avatar from "../../../assets/img/avator/1.jpg";
 import { navigationItems } from "../../routes/navigation";
@@ -12,137 +16,6 @@ export interface HeaderProps {
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
 }
-
-interface NotificationItemData {
-  id: string;
-  title: string;
-  message: string;
-  time: string;
-  category: "all" | "inventory" | "sales" | "shifts";
-  unread: boolean;
-  /** Trang liên quan: chỉ role vào được trang này mới nhận thông báo. */
-  path: string;
-  /** Chi nhánh phát sinh: role bị ràng buộc chi nhánh chỉ thấy thông báo của chi nhánh mình. */
-  branch?: string;
-  tone: "warning" | "success" | "info" | "danger" | "primary";
-}
-
-const INITIAL_NOTIFICATIONS: NotificationItemData[] = [
-  {
-    id: "notif-1",
-    path: "/inventory/ingredients",
-    branch: "CN05",
-    title: "Cảnh Báo Tồn Kho Thấp & Cận Date FEFO",
-    message: "Cốt hồng trà đặc tại CN05 chỉ còn 1,2 lít (dưới ngưỡng an toàn ca chiều)",
-    time: "5 phút trước",
-    category: "inventory",
-    unread: true,
-    tone: "warning",
-  },
-  {
-    id: "notif-2",
-    path: "/sales",
-    branch: "CN01",
-    title: "Đơn Hàng Mới Tại Quầy",
-    message: "HD-CN01-003815 vừa lập thành công: 285.000 ₫ (Khách VIP Diamond).",
-    time: "18 phút trước",
-    category: "sales",
-    unread: true,
-    tone: "success",
-  },
-  {
-    id: "notif-3",
-    path: "/invoices",
-    branch: "CN01",
-    title: "Thanh Toán Thành Công",
-    message: "Đã nhận 450.000 ₫ qua Chuyển khoản QR tại Quầy POS 01.",
-    time: "1 giờ trước",
-    category: "sales",
-    unread: true,
-    tone: "info",
-  },
-  {
-    id: "notif-4",
-    path: "/purchases/receipts",
-    title: "Phiếu Nhập Kho Chờ Phê Duyệt",
-    message: "PNK-202610-008 chờ thủ kho xác nhận kiểm nhận 50kg Trân châu hoàng kim.",
-    time: "2 giờ trước",
-    category: "inventory",
-    unread: true,
-    tone: "danger",
-  },
-  {
-    id: "notif-5",
-    path: "/purchases/transfers",
-    branch: "CN10",
-    title: "Điều Chuyển Nguyên Liệu Khẩn Cấp",
-    message: "Đã cấp phát 20kg Trân châu hoàng kim từ Khu chế biến sang CN10.",
-    time: "Hôm qua",
-    category: "inventory",
-    unread: false,
-    tone: "primary",
-  },
-  {
-    id: "notif-6",
-    path: "/sales/shifts",
-    branch: "CN01",
-    title: "Bàn Giao Ca Thành Công",
-    message: "Ca sáng CN01 đã bàn giao két 2.098.000 ₫ cho ca chiều, tiền mặt khớp 100%.",
-    time: "Hôm qua",
-    category: "shifts",
-    unread: false,
-    tone: "success",
-  },
-  {
-    id: "notif-7",
-    path: "/sales/returns",
-    branch: "CN01",
-    title: "Phê Duyệt Đổi Trả / Hoàn Tiền",
-    message: "Yêu cầu hoàn tiền HT-0002 (45.000 ₫) đã được Quản lý duyệt hoàn tiền mặt.",
-    time: "2 ngày trước",
-    category: "sales",
-    unread: false,
-    tone: "info",
-  },
-  {
-    id: "notif-8",
-    path: "/stores/shift-reconciliation",
-    branch: "CN06",
-    title: "Đối Soát Tiêu Hao Ca Trực",
-    message: "Biên bản đối soát ca tối CN06 ghi nhận khớp 100% định mức BOM.",
-    time: "3 ngày trước",
-    category: "shifts",
-    unread: false,
-    tone: "primary",
-  },
-  {
-    id: "notif-9",
-    path: "/inventory/stock-adjustment",
-    branch: "CN05",
-    title: "Phiếu Kiểm Kê Chờ Duyệt Điều Chỉnh",
-    message: "KK-261105-05 (Trân châu CN05) lệch 100g, chờ quản lý duyệt điều chỉnh tồn kho.",
-    time: "30 phút trước",
-    category: "inventory",
-    unread: true,
-    tone: "warning",
-  },
-  {
-    id: "notif-10",
-    path: "/sales/returns",
-    branch: "CN05",
-    title: "Yêu Cầu Hoàn Tiền Mới",
-    message: "HT-0003 (44.000 ₫, đơn DH-00122) tại CN05 đang chờ xử lý.",
-    time: "45 phút trước",
-    category: "sales",
-    unread: true,
-    tone: "danger",
-  },
-];
-
-const visibleNotifications = (): NotificationItemData[] => {
-  const branch = scopedBranch();
-  return INITIAL_NOTIFICATIONS.filter((n) => canVisit(n.path) && (!branch || !n.branch || n.branch === branch));
-};
 
 export default function Header({
   mobileOpen,
@@ -167,37 +40,22 @@ export default function Header({
   const user = sessionUser();
   const [notifications, setNotifications] = useState(false);
   const [showAllModal, setShowAllModal] = useState(false);
-  const [activeTab, setActiveTab] = useState<"all" | "inventory" | "sales" | "shifts">("all");
-  const [notificationState, setNotificationState] = useState<Record<string, NotificationItemData[]>>({});
-  const staffKey = user.staffId ?? "guest";
-  const visibleIds = new Set(visibleNotifications().map(n => n.id));
-  const notificationsList = (notificationState[staffKey] ?? INITIAL_NOTIFICATIONS).filter(n => visibleIds.has(n.id));
-  function setNotificationsList(update: (items: NotificationItemData[]) => NotificationItemData[]) {
-    setNotificationState(previous => ({ ...previous, [staffKey]: update(previous[staffKey] ?? INITIAL_NOTIFICATIONS) }));
-  }
+  const staffKey = user.staffId;
+  const canReview = canVisit("/sales") && canOperate("orders.cancel");
+  const loadRequests = useCallback(() => canReview && staffKey
+    ? listCancelRequests(1, "", 15) : Promise.resolve(null), [canReview, staffKey]);
+  const requests = useInventoryQuery(loadRequests, orderReadError);
+const inbox=useInbox(staffKey,showAllModal,()=>{setNotifications(false);setShowAllModal(false)});
+const {rows:notificationsList,unreadCount}=inbox;
+const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được thông báo":"Không có thông báo mới.";
+  const requestLink = canReview && <Link to="/sales?cancelRequests=1" className="text-xs text-[var(--primary)] hover:underline"
+    onClick={() => { setNotifications(false); setShowAllModal(false); }}>
+    Xem yêu cầu hủy {requests.data && `(${requests.data.meta?.total ?? requests.data.data.length})`}
+  </Link>;
   const [userOpen, setUserOpen] = useState(false);
   const [query, setQuery] = useState("");
 
-  const unreadCount = notificationsList.filter((n) => n.unread).length;
 
-  const filteredNotifications = notificationsList.filter((n) => {
-    if (activeTab === "all") return true;
-    return n.category === activeTab;
-  });
-
-  function handleMarkAllAsRead() {
-    setNotificationsList((prev) => prev.map((n) => visibleIds.has(n.id) ? ({ ...n, unread: false }) : n));
-  }
-
-  function handleClearRead() {
-    setNotificationsList((prev) => prev.filter((n) => !visibleIds.has(n.id) || n.unread));
-  }
-
-  function handleToggleRead(id: string) {
-    setNotificationsList((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, unread: !n.unread } : n))
-    );
-  }
 
   return (
     <header id="app-header" data-theme={isDark ? "dark" : "light"}>
@@ -326,9 +184,11 @@ export default function Header({
         </button>
 
         {/* Dropdown Chuông Thông Báo */}
-        <div className="relative" id="notification-dropdown-wrapper">
+        <div className="sm:relative" id="notification-dropdown-wrapper">
           <button
             onClick={() => {
+                if (!notifications && canReview) requests.reload();
+if(!notifications)inbox.reload();
               setNotifications((v) => !v);
               setUserOpen(false);
             }}
@@ -359,12 +219,13 @@ export default function Header({
           </button>
           <div
             id="notification-dropdown"
-            className="dropdown-menu"
+            className="dropdown-menu max-sm:!right-3 max-sm:top-full"
             style={{
               display: notifications ? "block" : "none",
               right: 0,
               width: "min(340px, 90vw)",
-              maxHeight: 440,
+              maxHeight: "min(440px, 80dvh)",
+              overflowY: "auto",
             }}
           >
             <div
@@ -379,18 +240,20 @@ export default function Header({
               <span style={{ fontSize: "15px", fontWeight: "600", color: "var(--text)" }}>
                 Thông báo
               </span>
-              {unreadCount > 0 ? (
+              {!!notificationsList.length && (unreadCount > 0 ? (
                 <span className="badge badge-danger">{unreadCount} Mới</span>
               ) : (
                 <span className="badge badge-success">Đã đọc hết</span>
-              )}
+              ))}
             </div>
             <div style={{ overflowY: "auto", maxHeight: "320px" }}>
+              {!notificationsList.length && <p className="p-3 text-xs text-[var(--muted)]">{status}</p>}
+<InventoryError message={inbox.error} retry={inbox.reload}/>
               {notificationsList.slice(0, 5).map((item) => (
                 <div
                   key={item.id}
                   className={`notification-item ${item.unread ? "unread" : ""}`}
-                  onClick={() => handleToggleRead(item.id)}
+onClick={()=>inbox.open(item)}
                   style={{ cursor: "pointer" }}
                 >
                   <div
@@ -430,7 +293,7 @@ export default function Header({
                 textAlign: "center",
               }}
             >
-              {/* Mở Popup Modal riêng chứ không redirect sang trang cài đặt cảnh báo */}
+              {requestLink}
               <button
                 type="button"
                 onClick={() => {
@@ -439,7 +302,7 @@ export default function Header({
                 }}
                 className="w-full text-center text-xs font-semibold text-[var(--primary)] hover:underline bg-transparent border-0 cursor-pointer py-1"
               >
-                Xem tất cả thông báo ({notificationsList.length}) →
+Thông báo gần đây ({inbox.total}) →
               </button>
             </div>
           </div>
@@ -570,7 +433,7 @@ export default function Header({
       {/* Modal Popup Trung Tâm Thông Báo Độc Lập */}
       <Modal
         open={showAllModal}
-        title="Trung Tâm Thông Báo Toàn Hệ Thống"
+        title="Thông báo gần đây"
         size="xl"
         onClose={() => setShowAllModal(false)}
         footer={
@@ -599,38 +462,8 @@ export default function Header({
         <div className="space-y-4">
           {/* Header Actions & Filter Tabs */}
           <div className="flex justify-between items-center flex-wrap gap-2.5 pb-2 border-b border-[var(--border)]">
-            <div className="flex gap-2 flex-wrap">
-              <button
-                type="button"
-                className={`btn btn-sm ${activeTab === "all" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setActiveTab("all")}
-              >
-                Tất cả ({notificationsList.length})
-              </button>
-              {notificationsList.some((n) => n.category === "inventory") && (<button
-                type="button"
-                className={`btn btn-sm ${activeTab === "inventory" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setActiveTab("inventory")}
-              >
-                Kho &amp; Hạn FEFO (
-                {notificationsList.filter((n) => n.category === "inventory").length})
-              </button>)}
-              <button
-                type="button"
-                className={`btn btn-sm ${activeTab === "sales" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setActiveTab("sales")}
-              >
-                Bán hàng &amp; POS (
-                {notificationsList.filter((n) => n.category === "sales").length})
-              </button>
-              {notificationsList.some((n) => n.category === "shifts") && (<button
-                type="button"
-                className={`btn btn-sm ${activeTab === "shifts" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setActiveTab("shifts")}
-              >
-                Ca trực &amp; Phê duyệt (
-                {notificationsList.filter((n) => n.category === "shifts").length})
-              </button>)}
+            <div className="flex flex-wrap gap-2 items-center">
+              {requestLink}
             </div>
 
             <div className="flex gap-2">
@@ -638,7 +471,7 @@ export default function Header({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={handleMarkAllAsRead}
+disabled={inbox.busy} onClick={()=>inbox.bulk("READ")}
                 >
                   Đánh dấu tất cả đã đọc
                 </button>
@@ -646,24 +479,24 @@ export default function Header({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm !text-[var(--danger)]"
-                onClick={handleClearRead}
+disabled={inbox.busy} onClick={()=>inbox.bulk("ARCHIVE_READ")}
               >
-                Xóa thông báo cũ
+Lưu trữ đã đọc
               </button>
             </div>
           </div>
 
           {/* Danh sách thông báo dạng Card */}
           <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-1">
-            {filteredNotifications.length === 0 ? (
+            {notificationsList.length === 0 ? (
               <div className="text-center py-10 text-[var(--muted)] text-sm">
-                Không có thông báo nào trong mục này.
+{status}<InventoryError message={inbox.error} retry={inbox.reload}/>
               </div>
             ) : (
-              filteredNotifications.map((item) => (
+              notificationsList.map((item) => (
                 <div
                   key={item.id}
-                  onClick={() => handleToggleRead(item.id)}
+onClick={()=>inbox.open(item)}
                   className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3.5 ${item.unread
                       ? "bg-[rgba(34,181,115,0.04)] border-[var(--primary)] shadow-sm"
                       : "bg-[var(--surface)] border-[var(--border)] hover:bg-[var(--background)]"
@@ -703,13 +536,7 @@ export default function Header({
                     </p>
                     <div className="flex gap-2 items-center mt-2">
                       <span className="badge badge-gray text-[10px]">
-                        {item.category === "inventory"
-                          ? "Kho hàng & FEFO"
-                          : item.category === "sales"
-                            ? "Bán hàng POS"
-                            : item.category === "shifts"
-                              ? "Vận hành ca"
-                              : "Hệ thống"}
+{categoryNames[item.category]}
                       </span>
                       <span className="text-[11px] text-[var(--primary)] hover:underline">
                         {item.unread ? "Nhấp để đánh dấu đã đọc" : "Đã đọc"}

@@ -10,7 +10,7 @@ export default function ResetPasswordPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    toast.warning("Backend chưa hỗ trợ đặt lại mật khẩu nhân viên.");
+    toast.warning("Chưa hỗ trợ đặt lại mật khẩu nhân viên.");
   }
 
   return (

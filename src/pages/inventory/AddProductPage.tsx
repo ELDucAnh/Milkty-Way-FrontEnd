@@ -1,18 +1,17 @@
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import { useToast } from "../../contexts/ToastContext";
-import { getTodayISO, makeId } from "../shared/formatters";
-import { homePath } from "../../utils/auth";
+import { formatCurrency, getTodayISO, makeId } from "../shared/formatters";
+import { staffRoleLabels } from "../shared/operations-api";
 import { useOriginalCatalog } from "./useOriginalCatalog";
 import { createProduct, getProduct, inventoryError, listInventoryItems, listOptionGroups, updateProduct, uploadProductImage, type OptionConfig } from "./inventory-api";
 import { InventoryError, useInventoryQuery } from "./inventory-ui";
 import ProductForm from "./ProductForm";
-import type {
-  ProductCategory,
-  RecipeIngredient,
-} from "../shared/business-demo";
+import { loadToppingPrices, toppingTotal, ToppingPortion } from "./ToppingPricing";
+import type { ProductCategory } from "../shared/business-demo";
 
 type DrinkSize = "M" | "L";
 interface DraftLine {
@@ -20,21 +19,12 @@ interface DraftLine {
   ingredientId: string;
   quantity: string;
   note: string;
-  useType: RecipeIngredient["useType"];
-  optionRule: string;
 }
-const makeRecipeLine = (
-  ingredientId = "",
-  quantity = "",
-  note = "",
-  useType: DraftLine["useType"] = "required",
-): DraftLine => ({
+const makeRecipeLine = (): DraftLine => ({
   id: makeId("line"),
-  ingredientId,
-  quantity,
-  note,
-  useType,
-  optionRule: "",
+  ingredientId: "",
+  quantity: "",
+  note: "",
 });
 const INITIAL_LINES: Record<DrinkSize, DraftLine[]> = {
   M: Array.from({ length: 4 }, () => makeRecipeLine()),
@@ -45,7 +35,8 @@ type ToppingMode = "optional" | "default-removable" | "default-required";
 
 interface ToppingConfig {
   optionValueId: string;
-  price: string;
+  price?: string;
+  portions: string;
   mode: ToppingMode;
 }
 
@@ -72,7 +63,7 @@ export default function AddProductPage() {
   const [lines, setLines] =
     useState<Record<DrinkSize, DraftLine[]>>(INITIAL_LINES);
   const [approver, setApprover] = useState("");
-  const [effectiveDate, setEffectiveDate] = useState(getTodayISO());
+  const [requestDate] = useState(getTodayISO);
   const [changeReason, setChangeReason] = useState("Tạo công thức ban đầu");
   const [description, setDescription] = useState("");
   const [image, setImage] = useState<File>();
@@ -92,6 +83,7 @@ export default function AddProductPage() {
     .flatMap((config) => config.values.map((value): ToppingConfig => ({
       optionValueId: value.optionValueId,
       price: value.currentPriceVnd === null ? "" : String(value.currentPriceVnd),
+      portions: "",
       mode: !value.isDefault ? "optional" : config.isRequired && config.values.length === 1 ? "default-required" : "default-removable",
     }))) ?? [];
   const selectedToppings = editId ? savedToppings : toppingConfigs;
@@ -99,6 +91,14 @@ export default function AddProductPage() {
     group.values.filter((value) => (group.isActive && value.isActive) ||
       savedToppings.some(({ optionValueId }) => optionValueId === value.id)),
   );
+  const needsPrices = !editId && toppingConfigs.length > 0;
+  const loadPrices = useCallback(() => loadToppingPrices(needsPrices
+    ? (optionGroups.data ?? []).filter(group => group.isActive && group.kind === "TOPPING")
+      .flatMap(group => group.values.filter(value => value.isActive).map(value => value.id))
+    : []), [needsPrices, optionGroups.data]);
+  const prices = useInventoryQuery(loadPrices);
+  const unitPrice = (config: ToppingConfig) =>
+    config.price ?? String(prices.data?.get(config.optionValueId) ?? "");
   useEffect(() => {
     setEditProduct(undefined);
     if (!editId) return;
@@ -127,7 +127,7 @@ export default function AddProductPage() {
           ...current,
           {
             optionValueId,
-            price: "",
+            portions: "1",
             mode: "optional",
           },
         ];
@@ -190,8 +190,12 @@ export default function AddProductPage() {
       return values.length ? [{ optionGroupId: group.id, isRequired: false, minSelect: 0,
         maxSelect: group.selectionMode === "SINGLE" ? 1 : null, maxQuantityPerValue: 1, values }] : [];
     });
-    const optionOverrides = toppingConfigs.flatMap(({ optionValueId, price }) =>
-      price.trim() ? [{ optionValueId, priceVnd: Number(price) }] : []);
+    const optionOverrides = toppingConfigs.flatMap(config => {
+      const priceVnd = toppingTotal(unitPrice(config), config.portions);
+      // Keep the shared price unless this product needs a different one.
+      return priceVnd === null || priceVnd === prices.data?.get(config.optionValueId)
+        ? [] : [{ optionValueId: config.optionValueId, priceVnd }];
+    });
     if (!editProduct && (configuredGroups.some(({ maxSelect, values }) => maxSelect === 1 && values.filter(({ isDefault }) => isDefault).length > 1) ||
       optionOverrides.some(({ priceVnd }) => !Number.isSafeInteger(priceVnd) || priceVnd < 0 || priceVnd > 10000000))) {
       showToast({ type: "error", title: "Topping", message: "Kiểm tra giá topping và chỉ chọn một mặc định cho nhóm chọn một." });
@@ -216,7 +220,7 @@ export default function AddProductPage() {
         try { await uploadProductImage(result.id, image); }
         catch (error) { showToast({ type: "error", title: "Món đã lưu, ảnh chưa tải lên", message: inventoryError(error) }); }
       }
-      showToast({ type: "success", title: "Sản phẩm", message: "Đã lưu sản phẩm vào backend." });
+      showToast({ type: "success", title: "Sản phẩm", message: "Đã lưu sản phẩm." });
       navigate(`/inventory/products/${result.id}`);
     } catch (error) { showToast({ type: "error", title: "Chưa lưu được sản phẩm", message: inventoryError(error) }); }
     finally { setSaving(false); }
@@ -226,22 +230,13 @@ export default function AddProductPage() {
     <div>
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/inventory/products">Menu đồ uống</Link>
-            <span className="sep">/</span>
-            <span className="current">Khai báo món</span>
-          </nav>
+          <ManagementBreadcrumb label={editId ? "Chỉnh sửa sản phẩm" : undefined} groupTo="/inventory/products" />
           <h1 className="page-title">Khai báo món &amp; công thức</h1>
           <p className="page-subtitle">
             Tạo món, khai báo size, giá chuẩn và định lượng nguyên liệu theo
             từng phiên bản công thức.
           </p>
         </div>
-        <span className="text-xs text-[var(--muted)]">
-          Lưu vào backend
-        </span>
       </div>
 
       <section className="card mb-6 border-l-4 border-[var(--info)]">
@@ -436,6 +431,7 @@ export default function AddProductPage() {
                 );
 
                 if (!option) return null;
+                const total = toppingTotal(unitPrice(config), config.portions);
 
                 return (
                   <section
@@ -452,7 +448,7 @@ export default function AddProductPage() {
                           className="form-label"
                           htmlFor={`topping-price-${option.id}`}
                         >
-                          Giá topping (đ)
+                          {editId ? "Giá topping (đ)" : "Giá gốc (đ/phần)"}
                         </label>
 
                         <input
@@ -461,16 +457,23 @@ export default function AddProductPage() {
                           min="0"
                           max="10000000"
                           step="1"
-                          readOnly={!!editId}
-                          placeholder="Theo bảng giá"
+                          readOnly={!!editId || prices.loading}
+                          required={!editId && Number(config.portions) !== 1}
+                          placeholder={!editId && prices.loading ? "Đang tải giá…" : "Theo bảng giá"}
                           className="form-input"
-                          value={config.price}
+                          value={unitPrice(config)}
                           onChange={(event) =>
                             updateTopping(option.id, {
                               price: event.target.value,
                             })
                           }
                         />
+                        {!editId && (
+                          <div className="text-xs text-[var(--muted)] mt-1">
+                            {prices.error && <button type="button" onClick={prices.reload}>Tải lại giá gốc</button>}
+                            {total !== null && <output className="block">Giá topping: {formatCurrency(total)}</output>}
+                          </div>
+                        )}
                       </div>
 
                       <div>
@@ -478,7 +481,7 @@ export default function AddProductPage() {
                           className="form-label"
                           htmlFor={`topping-quantity-${option.id}`}
                         >
-                          Định lượng topping
+                          {editId ? "Định lượng topping" : "Định lượng topping (phần)"}
                         </label>
 
                         <input
@@ -487,14 +490,18 @@ export default function AddProductPage() {
                           min="0.001"
                           step="0.001"
                           className="form-input"
-                          value=""
-                          placeholder="Theo công thức topping"
-                          readOnly
+                          value={config.portions}
+                          placeholder={editId ? "Theo công thức topping" : undefined}
+                          readOnly={!!editId}
+                          required={!editId}
+                          onChange={event => updateTopping(option.id, { portions: event.target.value })}
                         />
 
-                        <p className="text-xs text-[var(--muted)] mt-1">
-                          Định lượng lưu trong công thức topping riêng.
-                        </p>
+                        {editId ? (
+                          <p className="text-xs text-[var(--muted)] mt-1">
+                            Định lượng lưu trong công thức topping riêng.
+                          </p>
+                        ) : <ToppingPortion optionValueId={option.id} portions={config.portions} />}
                       </div>
 
                       <div>
@@ -587,7 +594,6 @@ export default function AddProductPage() {
                         "Nguyên liệu",
                         "Định lượng / ly",
                         "Đơn vị chuẩn",
-                        "Loại sử dụng",
                         "Quy tắc / ghi chú",
                         "",
                       ].map((label) => (
@@ -648,35 +654,12 @@ export default function AddProductPage() {
                           }
                         </td>
                         <td className="px-2 py-2">
-                          <select
-                            aria-label="Loại sử dụng"
-                            disabled
-                            className="form-input form-select min-w-[170px]"
-                            value={line.useType}
-                            onChange={(event) =>
-                              updateLine(selectedSize, line.id, {
-                                useType: event.target
-                                  .value as DraftLine["useType"],
-                              })
-                            }
-                          >
-                            <option value="required">Bắt buộc</option>
-                            <option value="default-topping">
-                              Topping mặc định
-                            </option>
-                            <option value="optional-topping">
-                              Topping tùy chọn
-                            </option>
-                          </select>
-                        </td>
-                        <td className="px-2 py-2">
                           <input
                             aria-label="Quy tắc hoặc ghi chú"
                             className="form-input min-w-[170px]"
-                            value={line.optionRule || line.note}
+                            value={line.note}
                             onChange={(event) =>
                               updateLine(selectedSize, line.id, {
-                                optionRule: event.target.value,
                                 note: event.target.value,
                               })
                             }
@@ -714,16 +697,15 @@ export default function AddProductPage() {
             <h2 className="font-bold mb-4">Phiên bản &amp; phê duyệt</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="form-label" htmlFor="effective-date">
-                  Ngày hiệu lực *
+                <label className="form-label" htmlFor="request-date">
+                  Ngày tạo yêu cầu *
                 </label>
                 <input
-                  id="effective-date"
+                  id="request-date"
                   readOnly
                   type="date"
                   className="form-input"
-                  value={effectiveDate}
-                  onChange={(event) => setEffectiveDate(event.target.value)}
+                  value={requestDate}
                   required
                 />
               </div>
@@ -731,14 +713,17 @@ export default function AddProductPage() {
                 <label className="form-label" htmlFor="recipe-approver">
                   Người duyệt
                 </label>
-                <input
+                <select
                   id="recipe-approver"
-                  readOnly
-                  className="form-input"
+                  className="form-input form-select"
                   value={approver}
                   onChange={(event) => setApprover(event.target.value)}
-                  placeholder="Chưa phân công"
-                />
+                >
+                  <option value="">Chưa phân công</option>
+                  {Object.entries(staffRoleLabels).map(([role, label]) => (
+                    <option key={role} value={role} disabled={role !== "ADMIN"}>{label}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="form-label" htmlFor="change-reason">
@@ -794,18 +779,15 @@ export default function AddProductPage() {
                   <b>{Number(priceL).toLocaleString("vi-VN")} đ</b>
                 </p>
               )}
-              <p className="text-xs text-[var(--muted)]">
-                COGS cần định lượng và giá vốn từng lô. Backend chưa trả số liệu này.
-              </p>
             </div>
           </section>
           <section className="card">
             <h2 className="font-bold mb-3">Hoàn tất</h2>
             <p className="text-sm text-[var(--muted)] mb-4">
-              Món mới và công thức đã chọn nguyên liệu được lưu nháp vào backend.
+              Món mới và công thức đã chọn nguyên liệu được lưu nháp.
               Món chỉ mở bán khi đủ điều kiện.
             </p>
-            <button type="submit" className="btn btn-primary w-full" disabled={saving || !records || (!!editId && editProduct?.id !== editId)}>
+            <button type="submit" className="btn btn-primary w-full" disabled={saving || !records || (needsPrices && prices.loading) || (!!editId && editProduct?.id !== editId)}>
               {editId ? "Lưu chỉnh sửa" : "Lưu bản nháp"}
             </button>
             <button

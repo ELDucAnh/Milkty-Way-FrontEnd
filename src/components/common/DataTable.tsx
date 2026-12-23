@@ -16,6 +16,7 @@ export interface DataTableProps<T> {
     children?: ReactNode;
     pageSize?: number;
     pagination?: boolean;
+    stackOnMobile?: boolean;
     serverPagination?: { page: number; total: number; onPageChange: (page: number) => void };
     loading?: boolean;
     emptyMessage?: string;
@@ -28,6 +29,7 @@ export default function DataTable<T>({
                                          caption,
                                          pageSize = 10,
                                          pagination = true,
+                                         stackOnMobile = false,
                                          serverPagination,
                                          loading = false,
                                          children,
@@ -66,7 +68,7 @@ export default function DataTable<T>({
     return (
         <div className="min-w-0" aria-busy={loading}>
             <div className="overflow-x-auto">
-                <table className="data-table">
+                <table className={stackOnMobile ? "data-table data-table-stacked" : "data-table"}>
                     <caption className="sr-only">{caption}</caption>
 
                     <thead>
@@ -104,8 +106,9 @@ export default function DataTable<T>({
                         rows.map((row, index) => (
                             <tr key={getRowKey(row) ?? index}>
                                 {tableColumns.map((column) => (
-                                    <td key={column.id} className={column.className}>
-                                        {column.render(row)}
+                                    <td key={column.id} className={column.className}
+                                        data-label={stackOnMobile && typeof column.header === "string" ? column.header : undefined}>
+                                        {stackOnMobile ? <div className="data-table-value">{column.render(row)}</div> : column.render(row)}
                                     </td>
                                 ))}
                             </tr>

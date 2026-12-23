@@ -1,10 +1,14 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import Modal from "../common/Modal";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../common/PageFilter";
+import InfoTip from "../common/HoverInfo";
 import type { StatTone } from "../common/StatCard";
 import KpiIcon, { type KpiIconKind } from "../../pages/shared/KpiIcon";
 
@@ -116,7 +120,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 h-8 ${className}`}
+      className={`inline-flex min-w-0 max-w-full overflow-x-auto items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 h-8 ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -170,6 +174,7 @@ export function ScopeBadge({
   allValue = "ALL",
   allLabel = "Toàn chuỗi",
   extraOptions = [],
+  info,
 }: {
   branchScope: string | null;
   value: string;
@@ -178,47 +183,47 @@ export function ScopeBadge({
   allValue?: string;
   allLabel?: string;
   extraOptions?: readonly { id: string; label: string }[];
+  info?: ReactNode;
 }) {
+  const scopeId = useId();
   const lockedStore = branchScope
     ? stores.find((s) => s.id === branchScope || s.code === branchScope)
     : null;
 
   if (branchScope) {
     return (
-      <span
-        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200"
-        title="Bị giới hạn theo tài khoản chi nhánh — không thể xem chi nhánh khác"
-      >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          className="shrink-0 text-emerald-600 dark:text-emerald-400"
-          aria-hidden="true"
+      <PageFilterField label="Phạm vi chi nhánh" labelAction={info}>
+        <span
+          className="inline-flex items-center gap-1.5 min-h-[44px] rounded-[10px] border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200"
+          title="Bị giới hạn theo tài khoản chi nhánh — không thể xem chi nhánh khác"
         >
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-        </svg>
-        <span>
-          {lockedStore ? `${lockedStore.code} — ${lockedStore.name}` : branchScope}
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            className="shrink-0 text-emerald-600 dark:text-emerald-400"
+            aria-hidden="true"
+          >
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span>
+            {lockedStore ? `${lockedStore.code} — ${lockedStore.name}` : branchScope}
+          </span>
         </span>
-      </span>
+      </PageFilterField>
     );
   }
 
   return (
-    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 h-8">
-      <span className="text-[11px] text-[var(--muted)] font-medium whitespace-nowrap">
-        Phạm vi:
-      </span>
-      <select
-        aria-label="Chọn phạm vi chi nhánh"
+    <PageFilterField label="Phạm vi chi nhánh" htmlFor={scopeId} labelAction={info}>
+      <PageFilterSelect
+        id={scopeId} aria-label="Chọn phạm vi chi nhánh"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="bg-transparent text-xs font-semibold text-[var(--text)] focus:outline-none cursor-pointer pr-1"
       >
         <option value={allValue}>{allLabel}</option>
         {extraOptions.map((opt) => (
@@ -231,230 +236,46 @@ export function ScopeBadge({
             {store.code} — {store.name}
           </option>
         ))}
-      </select>
-    </div>
+      </PageFilterSelect>
+    </PageFilterField>
   );
 }
 
-/* ============================================================================
- * 4. InfoTip (Hover tooltip 1-2 lines + Click Popover for rule details)
- * ========================================================================== */
-
-export function InfoTip({
-  label,
-  summary,
-  title,
-  details,
-  footerAction,
-  align = "right",
-  children,
-}: {
-  label?: string;
-  summary: string;
-  title?: string;
-  details?: readonly { label: string; value: string }[];
-  footerAction?: { label: string; onClick: () => void };
-  align?: "left" | "right";
-  children?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div
-      ref={ref}
-      className="relative inline-flex items-center"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      <button
-        type="button"
-        aria-label={label ?? title ?? "Xem thuyết minh"}
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((prev) => !prev);
-        }}
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--background)] text-[10px] font-bold text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition-colors"
-      >
-        i
-      </button>
-
-      {/* Lightweight hover tooltip when popover is closed */}
-      {hovered && !open && (
-        <div
-          role="tooltip"
-          className={`pointer-events-none absolute bottom-full mb-1.5 z-50 w-56 rounded-lg border border-[var(--border)] bg-slate-900 text-white px-2.5 py-1.5 text-[11px] leading-snug shadow-lg ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
-        >
-          {summary}
-        </div>
-      )}
-
-      {/* Rich click popover */}
-      {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl text-left ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
-        >
-          {title && (
-            <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[var(--border)]">
-              <span className="text-xs font-semibold text-[var(--heading-color)]">
-                {title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="text-xs text-[var(--muted)] hover:text-[var(--text)]"
-                aria-label="Đóng"
-              >
-                ×
-              </button>
-            </div>
-          )}
-          <p className="text-xs text-[var(--muted)] leading-relaxed">{summary}</p>
-          {details && details.length > 0 && (
-            <dl className="mt-2.5 space-y-1.5 rounded-lg bg-[var(--background)] p-2 text-xs border border-[var(--border)]">
-              {details.map((row) => (
-                <div
-                  key={row.label}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <dt className="text-[var(--muted)]">{row.label}</dt>
-                  <dd className="font-semibold tabular-nums text-[var(--text)] text-right">
-                    {row.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {children}
-          {footerAction && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                footerAction.onClick();
-              }}
-              className="mt-2.5 w-full text-center text-xs font-semibold text-[var(--primary)] hover:underline"
-            >
-              {footerAction.label} →
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+export { InfoTip };
 
 /* ============================================================================
- * 5. SideDrawer (Slide-over right panel 440-560px with pinned header & footer)
+ * 5. DetailModal
  * ========================================================================== */
 
-export function SideDrawer({
-  isOpen,
-  onClose,
-  title,
-  subtitle,
-  badge,
-  widthClass = "max-w-[500px]",
-  footer,
-  children,
+export function DetailModal({
+  isOpen, onClose, title, subtitle, badge, size, footer, children,
 }: {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
   badge?: ReactNode;
-  widthClass?: string;
+  size?: "md" | "lg";
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`relative flex h-full w-full ${widthClass} flex-col bg-[var(--surface)] border-l border-[var(--border)] shadow-2xl animate-fadeIn`}
-      >
-        <header className="shrink-0 flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--border)] bg-[var(--surface)]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-semibold text-[var(--heading-color)] truncate">
-                {title}
-              </h2>
-              {badge}
-            </div>
-            {subtitle && (
-              <p className="text-xs text-[var(--muted)] mt-0.5 leading-snug">
-                {subtitle}
-              </p>
-            )}
+    <Modal className="detail-modal" isOpen={isOpen} onClose={onClose} size={size} title={title} footer={footer}>
+      <div className="space-y-4">
+        {(badge || subtitle) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+            {badge}
+            {subtitle}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng panel"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-sm font-semibold text-[var(--muted)] hover:bg-[var(--background)] hover:text-[var(--text)]"
-          >
-            ×
-          </button>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {children}
-        </div>
-
-        {footer && (
-          <footer className="shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border)] bg-[var(--background)]">
-            {footer}
-          </footer>
         )}
+        {children}
       </div>
-    </div>
+    </Modal>
   );
 }
 
 /* ============================================================================
- * 6. SortMenu & SortableTh (Explicit field names shown in sort options)
+ * 6. SortMenu & SortableTh
  * ========================================================================== */
 
 export interface SortOption<T extends string = string> {
@@ -497,19 +318,21 @@ export function SortMenu<T extends string>({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--text)] hover:border-[var(--primary)] whitespace-nowrap"
+        className="btn btn-secondary page-filter-menu"
+        aria-label={`Sắp xếp: ${current?.label ?? ""}`}
+        aria-expanded={open}
+        title={current?.label}
       >
         <span aria-hidden="true">↕</span>
-        <span>Sắp xếp:</span>
         <span className="font-semibold text-[var(--heading-color)]">
           {current?.label}
         </span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
+        <div className="absolute right-0 top-full mt-1.5 z-50 w-72 page-filter-popover rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
           <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)] border-b border-[var(--border)] mb-1">
-            Chọn tiêu chí &amp; trường dữ liệu
+            Chọn tiêu chí sắp xếp
           </div>
           {options.map((opt) => {
             const active = opt.key === value;
@@ -517,20 +340,14 @@ export function SortMenu<T extends string>({
               <button
                 key={opt.key}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   onChange(opt.key);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
-                  active
-                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold"
-                    : "hover:bg-[var(--background)] text-[var(--text)]"
-                }`}
+                className="page-filter-sort-option w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
               >
                 <span>{opt.label}</span>
-                <span className="text-[10px] font-mono text-[var(--muted)] shrink-0">
-                  {opt.fieldLabel}
-                </span>
               </button>
             );
           })}
@@ -570,7 +387,7 @@ export function SortableTh({
       <button
         type="button"
         onClick={() => onSort(next)}
-        title={fieldHint ? `Sắp xếp theo ${fieldHint}` : undefined}
+        title={fieldHint ? `Sắp xếp theo ${label}` : undefined}
         className="inline-flex items-center gap-1 hover:text-[var(--primary)] transition-colors"
       >
         <span>{label}</span>
@@ -583,7 +400,7 @@ export function SortableTh({
 }
 
 /* ============================================================================
- * 7. FilterBar (Sticky 48px toolbar + smart suggestions + active filter chips)
+ * 7. FilterBar (management filter card + smart suggestions + active filter chips)
  * ========================================================================== */
 
 export interface SearchSuggestion {
@@ -608,6 +425,7 @@ export interface ColumnToggleOption {
 }
 
 export function FilterBar({
+  className,
   search,
   onSearchChange,
   searchPlaceholder = "Tìm kiếm...",
@@ -621,6 +439,7 @@ export function FilterBar({
   onToggleDensity,
   rightActions,
 }: {
+  className?: string;
   search?: string;
   onSearchChange?: (next: string) => void;
   searchPlaceholder?: string;
@@ -634,6 +453,7 @@ export function FilterBar({
   onToggleDensity?: () => void;
   rightActions?: ReactNode;
 }) {
+  const searchId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [colsOpen, setColsOpen] = useState(false);
@@ -681,97 +501,109 @@ export function FilterBar({
   }, [suggestions]);
 
   return (
-    <div ref={wrapRef} className="space-y-2.5 mb-6">
-      <div className="card !p-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+    <div ref={wrapRef}>
+      <PageFilter className={className} onClear={onClearAll} footer={
+        chips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-4">
+            {chips.map((chip) => (
+              <span key={chip.id} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
+                <span>{chip.label}</span>
+                <button type="button" onClick={chip.onRemove} aria-label={`Bỏ ${chip.label}`} className="font-bold hover:text-rose-600">×</button>
+              </span>
+            ))}
+          </div>
+        )
+      }>
           {onSearchChange !== undefined && (
-            <div className="relative flex-1 min-w-[210px] max-w-[340px]">
-              <svg
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={search ?? ""}
-                onFocus={() => setSuggestOpen(true)}
-                onChange={(e) => {
-                  onSearchChange(e.target.value);
-                  setSuggestOpen(true);
-                }}
-                placeholder={searchPlaceholder}
-                className="w-full h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] pl-8 pr-7 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:outline-none"
-              />
-              {search ? (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange("")}
-                  aria-label="Xóa từ khóa"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+            <PageFilterField label="Tìm kiếm" htmlFor={searchId}>
+              <div className="relative">
+                <svg
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
                 >
-                  ×
-                </button>
-              ) : (
-                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[var(--border)] px-1 text-[10px] text-[var(--muted)]">
-                  /
-                </span>
-              )}
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  ref={searchInputRef}
+                  id={searchId}
+                  type="text"
+                  value={search ?? ""}
+                  onFocus={() => setSuggestOpen(true)}
+                  onChange={(e) => {
+                    onSearchChange(e.target.value);
+                    setSuggestOpen(true);
+                  }}
+                  placeholder={searchPlaceholder}
+                  className="form-input !pl-8 !pr-7"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    onClick={() => onSearchChange("")}
+                    aria-label="Xóa từ khóa"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    ×
+                  </button>
+                ) : (
+                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[var(--border)] px-1 text-[10px] text-[var(--muted)]">
+                    /
+                  </span>
+                )}
 
-              {suggestOpen && search && groupedSuggestions.length > 0 && (
-                <div className="absolute left-0 top-full mt-1 z-50 w-80 max-w-[90vw] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl max-h-72 overflow-y-auto">
-                  {groupedSuggestions.map(([group, list]) => (
-                    <div key={group} className="mb-1 last:mb-0">
-                      <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                        {group}
-                      </div>
-                      {list.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => {
-                            s.onSelect();
-                            setSuggestOpen(false);
-                          }}
-                          className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--background)]"
-                        >
-                          <span className="font-medium text-[var(--text)] truncate">
-                            {s.label}
-                          </span>
-                          {s.subLabel && (
-                            <span className="text-[11px] text-[var(--muted)] shrink-0">
-                              {s.subLabel}
+                {suggestOpen && search && groupedSuggestions.length > 0 && (
+                  <div className="absolute left-0 top-full mt-1 z-50 w-80 page-filter-suggestions rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl max-h-72 overflow-y-auto">
+                    {groupedSuggestions.map(([group, list]) => (
+                      <div key={group} className="mb-1 last:mb-0">
+                        <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                          {group}
+                        </div>
+                        {list.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              s.onSelect();
+                              setSuggestOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--background)]"
+                          >
+                            <span className="font-medium text-[var(--text)] truncate">
+                              {s.label}
                             </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                            {s.subLabel && (
+                              <span className="text-[11px] text-[var(--muted)] shrink-0">
+                                {s.subLabel}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </PageFilterField>
           )}
 
           {filters}
-        </div>
+          {sortMenu && <PageFilterField label="Sắp xếp">{sortMenu}</PageFilterField>}
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {sortMenu}
+          {(columns?.length || onToggleDensity || rightActions) ? <div className="page-filter-actions">
 
           {columns && columns.length > 0 && (
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setColsOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
+                className="btn btn-secondary"
               >
                 <svg
                   width="13"
@@ -788,7 +620,7 @@ export function FilterBar({
                 <span>Cột</span>
               </button>
               {colsOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl space-y-1">
+                <div className="absolute left-0 top-full mt-1.5 z-50 w-52 max-w-[100cqw] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl space-y-1">
                   <div className="text-[11px] font-semibold text-[var(--muted)] pb-1 border-b border-[var(--border)]">
                     Hiển thị cột
                   </div>
@@ -816,45 +648,15 @@ export function FilterBar({
               type="button"
               onClick={onToggleDensity}
               title="Đổi mật độ hàng bảng (Thường / Gọn)"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 h-8 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)]"
+              className="btn btn-secondary"
             >
               {density === "compact" ? "Mật độ: Gọn" : "Mật độ: Thường"}
             </button>
           )}
 
           {rightActions}
-        </div>
-      </div>
-
-      {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-1">
-          {chips.map((chip) => (
-            <span
-              key={chip.id}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200"
-            >
-              <span>{chip.label}</span>
-              <button
-                type="button"
-                onClick={chip.onRemove}
-                aria-label={`Bỏ ${chip.label}`}
-                className="font-bold hover:text-rose-600"
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {onClearAll && (
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="text-[11px] font-semibold text-[var(--muted)] hover:text-rose-600 px-1.5"
-            >
-              Xóa tất cả
-            </button>
-          )}
-        </div>
-      )}
+          </div> : null}
+      </PageFilter>
     </div>
   );
 }
@@ -1085,7 +887,6 @@ export interface KpiStripItem {
   delta?: string;
   deltaTone?: "up" | "down" | "neutral";
   valueTone?: "default" | "success" | "warning" | "danger";
-  active?: boolean;
   onClick?: () => void;
   info?: {
     summary: string;
@@ -1163,14 +964,6 @@ export function KpiStrip({ items }: { items: readonly KpiStripItem[] }) {
                       e.preventDefault();
                       item.onClick?.();
                     }
-                  }
-                : undefined
-            }
-            style={
-              item.active
-                ? {
-                    borderColor: "var(--primary)",
-                    boxShadow: "0 0 0 1px var(--primary)",
                   }
                 : undefined
             }

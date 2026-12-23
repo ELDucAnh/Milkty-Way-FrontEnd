@@ -206,8 +206,21 @@ export const getInventoryItem = async (id: string) =>
   (await staffRequest<InventoryItem>(`${inventoryItemsPath}/${encodeURIComponent(id)}`)).data;
 export const createInventoryItem = (fields: InventoryItemFields & { group: InventoryGroup }) =>
   send<InventoryItem>(inventoryItemsPath, "POST", fields);
-export const updateInventoryItem = (item: InventoryItem, minimum: string) =>
-  send<InventoryItem>(`${inventoryItemsPath}/${encodeURIComponent(item.id)}`, "PATCH", { lockVersion: item.lockVersion, minimum });
+export type InventoryItemEdit = Pick<InventoryItemFields, "name" | "minimum" | "storage" | "shelfLifeDays">;
+
+export function inventoryItemChanges(item: InventoryItem, fields: InventoryItemEdit) {
+  const changes: Partial<InventoryItemEdit> = {};
+  const name = fields.name.trim().normalize("NFC");
+  const storage = fields.storage.trim();
+  if (name !== item.name) changes.name = name;
+  if (storage !== item.storage) changes.storage = storage;
+  if (fields.shelfLifeDays !== item.shelfLifeDays) changes.shelfLifeDays = fields.shelfLifeDays;
+  if (Number(fields.minimum) !== Number(item.minimum)) changes.minimum = fields.minimum;
+  return changes;
+}
+
+export const updateInventoryItem = (item: InventoryItem, changes: Partial<InventoryItemEdit>) =>
+  send<InventoryItem>(`${inventoryItemsPath}/${encodeURIComponent(item.id)}`, "PATCH", { lockVersion: item.lockVersion, ...changes });
 
 export async function listBranches(includeInactive = false): Promise<Branch[]> {
   const first = await staffRequest<Branch[]>(`${branchPath}?includeInactive=${includeInactive}&pageSize=100`);

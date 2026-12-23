@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from "react";
+import { useEffect,useCallback, useRef, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { getBackendStaff } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
+import PaymentDialog from "./PaymentDialog";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate } from "../shared/operations-api";
 import { acceptOnlineOrder, cancelOrder, getOrder, orderCancelReasons, orderChannels, orderPaymentMethods, orderPaymentStatuses,
@@ -45,7 +46,7 @@ function orderActions(order: OrderDetail | null) {
 
 export function canProcessOrder(order: OrderDetail) {
     const { canReview, canComplete, reasons, canReviewRequest } = orderActions(order);
-    return canReview || canComplete || reasons.length > 0 || canReviewRequest;
+    return canReview || canComplete || reasons.length > 0 || canReviewRequest || canOperate("payments.read");
 }
 
 export default function SalesOrderDetails({ identifier, onClose, onOrderChange }: {
@@ -65,9 +66,18 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
     const [note, setNote] = useState("");
     const [reason, setReason] = useState<StaffCancelReason>("STORE_CANCELLED");
     const [actionError, setActionError] = useState("");
+    const [showPayment, setShowPayment] = useState(false);
     const [saving, setSaving] = useState(false);
     const activeRequest = useRef(false);
     const order = detail.data;
+const deadline=order?.status==="PENDING_CONFIRMATION"&&order.confirmDueAt?Date.parse(order.confirmDueAt):0;
+const [,tick]=useState(0);
+const expired=!!deadline&&deadline<=Date.now();
+useEffect(()=>{
+if(!deadline||deadline<=Date.now())return;
+const timer=setTimeout(()=>{tick(t=>t+1);detail.reload()},deadline-Date.now()+50);
+return ()=>clearTimeout(timer);
+},[deadline,detail.reload]);
     const customer = order?.customer ? [order.customer.name, order.customer.phone].filter(Boolean).join(" · ") : "";
     const recipient = order?.recipient ? [order.recipient.name, order.recipient.phone, order.recipient.address].filter(Boolean).join(" · ") : "";
     const { canReview, canComplete, reasons, canReviewRequest } = orderActions(order);
@@ -98,6 +108,10 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
             setNote("");
         } catch (error) {
             setActionError(orderReadError(error));
+            if (error instanceof ApiError && error.code === "OR_REFUND_REQUIRED" && canOperate("payments.refund")) {
+                setEditor(undefined);
+                setShowPayment(true);
+            }
         } finally {
             detail.reload();
             onOrderChange?.();
@@ -108,6 +122,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
 
     const trimmedNote = note.trim();
     const dialogLabel = actionsOnly ? "Xử lý đơn" : "Chi tiết đơn";
+    const showPaymentHistory = canOperate("payments.read") && !mode;
     const noteAction = !order ? null : mode === "reject" && canReview ? {
         label: "Lý do từ chối", button: "Xác nhận từ chối", required: true,
         run: () => rejectOnlineOrder(order.id, order.status, trimmedNote),
@@ -132,6 +147,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                 <div className="grid gap-2 text-sm sm:grid-cols-2">
                     <p><strong>Chi nhánh</strong> {order.branch.code} · {order.branch.name}</p>
                     <p><strong>Thời gian</strong> {formatDateTime(order.createdAt)}</p>
+{order.status==="PENDING_CONFIRMATION"&&order.confirmDueAt&&<p><strong>Hạn tiếp nhận</strong> {formatDateTime(order.confirmDueAt)} {expired&&"· Đã hết hạn"}</p>}
                     <p><strong>Kênh bán</strong> {orderChannels[order.channel]}</p>
                     <p><strong>Số thứ tự</strong> {order.queueNumber}</p>
                     <p><strong>Trạng thái</strong> {orderStatuses[order.status]}</p>
@@ -145,6 +161,13 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                 </div>
 
                 {actionError && <p role="alert" className="text-sm text-[var(--danger)]">{actionError}</p>}
+                {showPayment && <PaymentDialog key={order.id} order={order} onClose={() => setShowPayment(false)}
+                    onRefresh={() => {
+                        detail.reload();
+                        setActionError("");
+                        setEditor(undefined);
+                        onOrderChange?.();
+                    }} />}
                 {noteAction ? (
                     <form className="space-y-2" onSubmit={event => {
                         event.preventDefault();
@@ -157,7 +180,7 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                             </select>
                         </label>}
                         {(mode === "cancel" || mode === "approveRequest") && order.paymentStatus === "PAID" &&
-                            <p className="text-sm">Khi hủy đơn, BE hủy khoản thu nếu ca thu còn mở.</p>}
+                            <p className="text-sm">Khi hủy đơn, khoản thu sẽ được hủy nếu ca thu còn mở.</p>}
                         <label className="form-label">{noteAction.label}
                             <textarea className="form-input" required={noteAction.required} minLength={noteAction.required ? 3 : undefined} maxLength={500} disabled={disabled}
                                 value={note} onChange={event => setNote(event.target.value)} />
@@ -177,9 +200,11 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
                             {collectCod ? "Đã giao và thu tiền" : "Hoàn tất giao hàng"}
                         </button>
                     </div>
-                </div> : (canReview || canComplete || reasons.length > 0 || canReviewRequest) && <div className="flex flex-wrap gap-2">
+                </div> : (showPaymentHistory || canReview || canComplete || reasons.length > 0 || canReviewRequest) && <div className="flex flex-wrap gap-2">
+                    {showPaymentHistory && <button type="button" className="btn btn-secondary btn-sm" disabled={disabled}
+                        onClick={() => setShowPayment(true)}>Lịch sử thanh toán</button>}
                     {canReview && <>
-                        <button className="btn btn-primary btn-sm" type="button" disabled={disabled}
+                        <button className="btn btn-primary btn-sm" type="button" disabled={disabled||expired}
                             onClick={() => void changeOrder(() => acceptOnlineOrder(order.id, order.status))}>Tiếp nhận đơn</button>
                         <button className="btn btn-secondary btn-sm" type="button" disabled={disabled} onClick={() => begin("reject")}>Từ chối đơn</button>
                     </>}

@@ -314,7 +314,7 @@ export default function PreparationRecipePanel({ order, group, selection }: {
                 </section>
             )}
             {totals && !warnings.length && !totals.length && !steps.length &&
-                <p className="text-sm text-[var(--muted)]">Món này chưa có định lượng hoặc bước pha từ BE.</p>}
+                <p className="text-sm text-[var(--muted)]">Món này chưa có định lượng hoặc bước pha.</p>}
         </aside>
     );
 }

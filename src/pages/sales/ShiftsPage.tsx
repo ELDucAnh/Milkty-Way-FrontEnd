@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getBackendStaff } from "../../utils/backend-auth";
@@ -7,7 +8,9 @@ import {
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { allOperationRows, canOperate, inBranchScope, listShiftTerminals, operationPage, readOperation, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listShiftTerminals, loadStaffNames, readOperation, type Terminal } from "../shared/operations-api";
+import { canReconcileTerminal, listShifts, type ShiftRecord } from "./payment-api";
+import { useReconciliation } from "./ShiftPayments";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
@@ -21,36 +24,32 @@ import { loadCashShifts } from "../shared/cash-shifts-store";
 import type { CashShift } from "../shared/cash-shifts-store";
 import {
     CashShiftHandover,
+    shiftLabel,
     OpenCashShiftForm,
 } from "./CashShiftActions";
 
 export {
     loadCashShifts,
-    initialShifts,
     STORAGE_SHIFTS,
 } from "../shared/cash-shifts-store";
 export type { CashShift } from "../shared/cash-shifts-store";
-
-type ShiftRecord = {
-  id: string; terminalId: string; terminalCode: string; branchId: string; openedById: string;
-  openedAt: string; closedAt: string | null; openingCashVnd: number; closingCashVnd: number | null; note: string | null;
-};
 
 async function loadShiftSnapshot() {
   const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listScopedBranches())).filter(({ id }) => inBranchScope(id));
   const data = await Promise.all(branches.map(async ({ id, code }) => {
     const [terminals, shifts] = await Promise.all([
       listShiftTerminals(id),
-      allOperationRows<ShiftRecord>((page, size) => operationPage("/cash-shifts", page, { branchId: id }, size)),
+      listShifts(id),
     ]);
-    const primary = branchTerminal(id, terminals) ?? terminals[0];
-    return { code, terminals: primary ? [primary] : [], shifts };
+    const primary = branchTerminal(id, terminals, getBackendStaff()?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
+    return { code, terminals: primary ? [primary] : [], shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)) };
   }));
+  const names = await loadStaffNames(data.flatMap(({ shifts }) => shifts.map(row => row.openedById)));
   return {
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),
     shifts: data.flatMap(({ code, shifts }) => shifts.map((row): CashShift => ({
       id: row.id, branchId: code, counterId: row.terminalCode, counterName: row.terminalCode,
-      openedByStaffId: row.openedById, staffName: currentStaff()?.staffId === row.openedById ? currentStaff()?.name ?? "—" : "—",
+      openedByStaffId: row.openedById, staffName: names.get(row.openedById) ?? "Chưa rõ tên",
       openedAt: row.openedAt, closedAt: row.closedAt, openingCash: row.openingCashVnd, expectedCash: null,
       countedCash: row.closingCashVnd, recipientId: null, handoverNote: row.note ?? "", pendingOrders: [],
       status: row.closedAt ? "closed" : "open",
@@ -93,6 +92,7 @@ export default function ShiftsPage() {
     const loadSummary = useCallback(() => selectedShift && canOperate("shifts.summary")
         ? readOperation<ShiftRecord>("/cash-shifts/" + selectedShift.id + "/summary") : Promise.resolve(null), [selectedShift?.id]);
     const summary = useInventoryQuery(loadSummary);
+    const reconciliation = useReconciliation(live ? selectedShift?.id : undefined);
 
     function refresh() {
         shiftSnapshot.reload();
@@ -111,8 +111,9 @@ export default function ShiftsPage() {
 
     const targetCounterBranch = scopedBranch() || selectedShift?.branchId || "CN01";
     const terminals: Terminal[] = shiftSnapshot.data?.terminals.get(targetCounterBranch) ?? [];
-    const cashFromSales: number | null = null;
-    const effectiveExpectedCash: number | null = null;
+    const totals = reconciliation.data;
+    const effectiveExpectedCash = totals?.expectedCashVnd ?? null;
+    const cashFromSales = totals ? totals.expectedCashVnd - totals.openingCashVnd : null;
     const columns: readonly DataTableColumn<CashShift>[] = [
         {
             id: "id",
@@ -121,11 +122,12 @@ export default function ShiftsPage() {
                 <button
                     type="button"
                     className="text-[var(--primary)] font-semibold"
-                    aria-label={`Chọn ca ${shift.id}`}
+                    title={shift.id}
+                    aria-label={`Chọn ca ${shiftLabel(shift)}`}
                     aria-pressed={selectedShift?.id === shift.id}
                     onClick={() => selectShift(shift.id)}
                 >
-                    {shift.id}
+                    {shiftLabel(shift)}
                 </button>
             ),
         },
@@ -216,18 +218,18 @@ export default function ShiftsPage() {
                             <div className="text-[11px] text-[var(--muted)] mt-0.5">{shifts.filter(s => s.status === "open").length} ca đang mở</div>
                         </div>
                         <div className="card p-4">
-                            <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Doanh thu tiền mặt ca chọn</div>
+                            <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Thu ròng tiền mặt ca chọn</div>
                             <div className="text-[22px] font-extrabold text-[var(--primary)] mt-1">
                                 {cashFromSales === null ? "Chưa có số liệu" : formatCurrency(cashFromSales)}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Ca {selectedShift?.id || "—"}</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Ca {selectedShift ? shiftLabel(selectedShift) : "—"}</div>
                         </div>
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Tiền chốt ca dự kiến</div>
                             <div className="text-[22px] font-extrabold text-[var(--info)] mt-1">
                                 {effectiveExpectedCash === null ? "Chưa có số liệu" : formatCurrency(effectiveExpectedCash)}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Đầu ca + thu tiền mặt</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Đầu ca + thu tiền mặt − hoàn tiền mặt</div>
                         </div>
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Quầy POS hoạt động</div>
@@ -255,7 +257,7 @@ export default function ShiftsPage() {
                                             <div className="font-bold text-sm flex items-center gap-2">
                                                 {counter.name}
                                                 <Badge variant={isDisabled ? "gray" : activeShift ? "success" : "info"}>
-                                                    {isDisabled ? "Tạm ngưng" : activeShift ? `Đang mở (${activeShift.id})` : "Sẵn sàng"}
+                                                    {isDisabled ? "Tạm ngưng" : activeShift ? `Đang mở (${shiftLabel(activeShift)})` : "Sẵn sàng"}
                                                 </Badge>
                                             </div>
                                             <div className="text-xs text-[var(--muted)] mt-0.5">{counter.desc}</div>
@@ -263,7 +265,7 @@ export default function ShiftsPage() {
                                         <button
                                             type="button"
                                             className={"btn btn-sm " + (isDisabled ? "btn-primary" : "btn-secondary")}
-                                            onClick={() => toast.warning("Backend chưa có API thay đổi trạng thái quầy.")}
+                                            onClick={() => toast.warning("Chưa hỗ trợ thay đổi trạng thái quầy.")}
                                         >
                                             {isDisabled ? "Kích hoạt" : "Tạm ngưng"}
                                         </button>
@@ -299,7 +301,8 @@ export default function ShiftsPage() {
             </section>
 
             {!shiftSnapshot.error && (
-                <section className="card mb-4">
+                <PageFilter label="Chọn ca để xem và bàn giao">
+                    <div>
                     <label
                         className="form-label"
                         htmlFor="selected-shift"
@@ -307,9 +310,8 @@ export default function ShiftsPage() {
                         Chọn ca để xem và bàn giao
                     </label>
 
-                    <select
+                    <PageFilterSelect
                         id="selected-shift"
-                        className="form-input form-select"
                         value={selectedShift?.id ?? ""}
                         disabled={shifts.length === 0}
                         onChange={event => selectShift(event.target.value)}
@@ -320,7 +322,7 @@ export default function ShiftsPage() {
 
                         {shifts.map(shift => (
                             <option key={shift.id} value={shift.id}>
-                                {shift.id}
+                                {shiftLabel(shift)}
                                 {" · "}{shift.branchId}
                                 {" · "}
                                 {shift.status === "open"
@@ -330,11 +332,13 @@ export default function ShiftsPage() {
                                         : "Đã đóng"}
                             </option>
                         ))}
-                    </select>
+                    </PageFilterSelect>
+                    </div>
+                    <div className="page-filter-actions">
 
                     <button
                         type="button"
-                        className="btn btn-secondary mt-3"
+                        className="btn btn-secondary"
                         onClick={refresh}
                     >
                         Tải lại dữ liệu
@@ -343,7 +347,8 @@ export default function ShiftsPage() {
                     <p className="text-xs text-[var(--muted)] mt-2">
                         Tải lại sẽ xóa phần kiểm kê chưa gửi.
                     </p>
-                </section>
+                    </div>
+                </PageFilter>
             )}
 
             {!shiftSnapshot.error && selectedId && !selectedShift && (
@@ -352,7 +357,14 @@ export default function ShiftsPage() {
             {!shiftSnapshot.error && selectedShift && (
                 <CashShiftHandover
                     key={`${staff?.staffId ?? "guest"}:${selectedShift.id}:${revision}`}
-                    shift={summary.data?.id === selectedShift.id ? { ...selectedShift, openingCash: summary.data.openingCashVnd, countedCash: summary.data.closingCashVnd, handoverNote: summary.data.note ?? "" } : selectedShift}
+                    shift={{
+                        ...selectedShift, expectedCash: effectiveExpectedCash,
+                        ...(summary.data?.id === selectedShift.id && {
+                            openingCash: summary.data.openingCashVnd, countedCash: summary.data.closingCashVnd,
+                            handoverNote: summary.data.note ?? "",
+                        }),
+                    }}
+                    reconciliation={live && canOperate("payments.read") ? reconciliation : undefined}
                     onSaved={onSaved}
                 />
             )}

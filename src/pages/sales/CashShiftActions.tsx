@@ -1,5 +1,7 @@
+import {getSales,openingAmount} from "../settings/chain-settings";
+import {useInventoryQuery} from "../inventory/inventory-ui";
 import { counterLabel, sameCounter } from "../../utils/counters";
-import { getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
+import { getBackendBranchId, getBackendStaff, getBackendTerminalId } from "../../utils/backend-auth";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { writeOperation, type Terminal } from "../shared/operations-api";
 import { useState } from "react";
@@ -11,6 +13,7 @@ import {
   staffDirectory,
 } from "../../utils/auth";
 import type { CashShift } from "../shared/cash-shifts-store";
+import { ShiftPayments, type useReconciliation } from "./ShiftPayments";
 import {
   assessShiftInventory,
 } from "../shared/cash-shift-rules";
@@ -30,6 +33,10 @@ import {
   formatCurrency,
   formatDateTime,
 } from "./sales-support";
+
+export function shiftLabel(shift: CashShift) {
+  return getBackendStaff() ? `CA-${shift.id.slice(0, 8).toUpperCase()}` : shift.id;
+}
 
 interface ActionProps {
   onSaved: (message: string) => void;
@@ -129,6 +136,7 @@ function CredentialsFields({
 }
 
 export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { terminals: Terminal[] }) {
+const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==false;
   const [branchId] = useState(() => currentStaff()?.branchId ?? "");
   const terminal = branchTerminal(getBackendBranchId(), terminals, getBackendTerminalId());
   const [saving, setSaving] = useState(false);
@@ -142,7 +150,7 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
     if (saving || !terminal) return;
     setSaving(true);
     try {
-      await writeOperation("/cash-shifts/open", "POST", { terminalId: terminal.id, openingCashVnd: money(openingCash, "tiền đầu ca") });
+await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openingAmount(openingCash,required)});
       setOpeningCash(""); setError(""); onSaved("Đã mở ca tại quầy.");
     } catch (error) { setError(message(error)); }
     finally { setSaving(false); }
@@ -181,7 +189,7 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
               type="number"
               min="0"
               step="1"
-              required
+required={required} placeholder={required?"":"Không bắt buộc"}
               value={openingCash}
               onChange={event => setOpeningCash(event.target.value)}
             />
@@ -202,8 +210,9 @@ export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & { termin
 
 export function CashShiftHandover({
   shift,
+  reconciliation,
   onSaved,
-}: ActionProps & { shift: CashShift }) {
+}: ActionProps & { shift: CashShift; reconciliation?: ReturnType<typeof useReconciliation> }) {
   const [actorStaffId] = useState(() => currentStaff()?.staffId ?? "");
   const [confirmCash, setConfirmCash] = useState(false);
   const [confirmInventory, setConfirmInventory] = useState(false);
@@ -247,7 +256,6 @@ export function CashShiftHandover({
   );
 
   const expectedCash = shift.expectedCash;
-  const cashError = "";
   const [closing, setClosing] = useState(false);
   const canRequest = mayOperate && shift.status === "open" && !closing;
   const handover = shift.audit?.handover;
@@ -286,7 +294,7 @@ export function CashShiftHandover({
   return (
     <section className="card">
       <h2 className="card-title mb-3">
-        Đóng ca {shift.id} và bàn giao
+        Đóng ca {shiftLabel(shift)} và bàn giao
       </h2>
 
       <div className="text-sm space-y-1 mb-4">
@@ -295,14 +303,13 @@ export function CashShiftHandover({
         </p>
         <p>
           Người mở: {shift.staffName}
-          {shift.openedByStaffId && ` · ${shift.openedByStaffId}`}
         </p>
         <p>
           Tiền đầu ca: {formatCurrency(shift.openingCash)}
         </p>
         <p>
           Tiền mặt dự kiến: {expectedCash === null
-            ? "Không đọc được"
+            ? reconciliation?.loading ? "Đang tải…" : "Không đọc được"
             : formatCurrency(expectedCash)}
         </p>
         <p>
@@ -310,9 +317,7 @@ export function CashShiftHandover({
         </p>
       </div>
 
-      {cashError && (
-        <p role="alert" className="text-red-600 mb-3">{cashError}</p>
-      )}
+      {reconciliation && <ShiftPayments query={reconciliation} />}
 
       {shift.status === "open" && !shift.openedByStaffId && mayOperate && (
         <div className="border border-[var(--border)] rounded-lg p-4 mb-4">
@@ -332,7 +337,7 @@ export function CashShiftHandover({
               <option value="">Chọn nhân sự</option>
               {branchStaff.map(staff => (
                 <option key={staff.staffId} value={staff.staffId}>
-                  {displayName(staff)} · {staff.staffId}
+                  {displayName(staff)}
                 </option>
               ))}
             </select>
@@ -365,7 +370,7 @@ export function CashShiftHandover({
         <form onSubmit={submit}>
           {shift.openedByStaffId && shift.openedByStaffId !== actorStaffId && (
             <p role="status" className="text-amber-700 mb-3">
-              Backend ghi nhận người đóng ca từ phiên đăng nhập.
+              Tài khoản đang đăng nhập sẽ được ghi nhận là người đóng ca.
             </p>
           )}
 
@@ -395,7 +400,7 @@ export function CashShiftHandover({
                   <option value="">Chọn người xác thực</option>
                   {managers.map(manager => (
                     <option key={manager.staffId} value={manager.staffId}>
-                      {displayName(manager)} · {manager.staffId}
+                      {displayName(manager)}
                     </option>
                   ))}
                 </select>
@@ -581,7 +586,7 @@ export function CashShiftHandover({
 
           {!inventoryState.error && lines.length === 0 && (
             <p role="alert" className="text-amber-700 mt-3">
-              Backend ghi nhận số tiền đếm cuối ca và ghi chú. Quy trình kiểm kê và ký bàn giao đang chờ API.
+              Chỉ ghi nhận số tiền đếm cuối ca và ghi chú. Chưa hỗ trợ kiểm kê và ký bàn giao.
             </p>
           )}
         </form>
@@ -594,7 +599,6 @@ export function CashShiftHandover({
 
           <p>
             Người đóng / bên giao: {handover.first.name}
-            {" · "}{handover.first.staffId}
             {" · "}{formatDateTime(handover.first.signedAt)}
           </p>
 
@@ -652,7 +656,6 @@ export function CashShiftHandover({
           {handover.second && (
             <p>
               Bên 2 xác thực: {handover.second.name}
-              {" · "}{handover.second.staffId}
               {" · "}{formatDateTime(handover.second.signedAt)}
             </p>
           )}

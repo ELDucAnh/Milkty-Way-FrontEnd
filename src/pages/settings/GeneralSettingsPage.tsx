@@ -1,94 +1,16 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useToast } from "../../components/common/useToast";
-
-const STORAGE_GENERAL_SETTINGS = "milktyway.settings.general.v1";
-
-interface GeneralSettingsState {
-  companyName: string;
-  taxVat: string;
-  supportEmail: string;
-  businessPhone: string;
-  hqAddress: string;
-  baseCurrency: string;
-  dateFormat: string;
-  timezone: string;
-  roundingRule: string;
-  paperSize: string;
-  printMode: string;
-  billFooter: string;
-}
-
-const DEFAULT_SETTINGS: GeneralSettingsState = {
-  companyName: "Công Ty Cổ Phần Trà Sữa MilktyWay Việt Nam",
-  taxVat: "0317892345",
-  supportEmail: "cskh@MilktyWay.vn",
-  businessPhone: "1900 8866 · (028) 3822 9999",
-  hqAddress: "Tầng 18, Tòa nhà Bitexco Financial Tower, Số 2 Hải Triều, P. Bến Nghé, Quận 1, TP. Hồ Chí Minh",
-  baseCurrency: "vnd",
-  dateFormat: "dmy",
-  timezone: "gmt7",
-  roundingRule: "1000",
-  paperSize: "k80",
-  printMode: "auto",
-  billFooter: "Cảm ơn Quý khách! Pass Wifi: MilktyWay2026 · Quét mã QR để tích điểm & nhận voucher 20%",
-};
-
-function loadSettings(): GeneralSettingsState {
-  try {
-    const raw = localStorage.getItem(STORAGE_GENERAL_SETTINGS);
-    if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return DEFAULT_SETTINGS;
-}
-
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { useSettings } from "./chain-settings";
 export default function GeneralSettingsPage() {
-  const toast = useToast();
-  const [form, setForm] = useState<GeneralSettingsState>(loadSettings);
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    try {
-      localStorage.setItem(STORAGE_GENERAL_SETTINGS, JSON.stringify(form));
-    } catch {
-      toast.error("Không lưu được cấu hình vào trình duyệt.");
-      return;
-    }
-    toast.success("Đã lưu cấu hình doanh nghiệp MilktyWay thành công!", {
-      title: "Đã Cập Nhật",
-    });
-  }
-
-  function handleReset() {
-    setForm(DEFAULT_SETTINGS);
-    try {
-      localStorage.removeItem(STORAGE_GENERAL_SETTINGS);
-    } catch {
-      // ignore
-    }
-    toast.info("Đã khôi phục về giá trị mặc định", { title: "Hủy Bỏ" });
-  }
-
+  const { form, setDraft, busy, handleSubmit, reset, fallback } = useSettings("general");
+  if (!form) return fallback;
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/settings/general">Cài đặt</Link>
-            <span className="sep">/</span>
-            <span className="current">Cài đặt chung</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/settings/general" />
           <h1 className="page-title">Thông Tin Doanh Nghiệp &amp; Cài Đặt Chung</h1>
-          <p className="page-subtitle">
-            Cấu hình nhận diện thương hiệu, thông tin pháp lý và quy chuẩn in hóa đơn.
-          </p>
+          <p className="page-subtitle">Cấu hình doanh nghiệp và hóa đơn áp dụng cho toàn chuỗi.</p>
         </div>
       </div>
 
@@ -104,29 +26,13 @@ export default function GeneralSettingsPage() {
               MW
             </div>
             <div>
-              <div className="text-sm font-semibold text-[var(--text)]">
-                Logo Thương Hiệu MilktyWay
-              </div>
-              <div className="text-xs text-[var(--muted)] mt-0.5">
-                Khổ PNG trong suốt, SVG hoặc JPG (Hiển thị trên đầu bill K80 &amp; Màn hình POS)
-              </div>
+              <div className="text-sm font-semibold text-[var(--text)]">Logo Thương Hiệu MilktyWay</div>
+              <div className="text-xs text-[var(--muted)] mt-0.5">Chưa hỗ trợ cập nhật logo.</div>
               <div className="flex gap-2.5 mt-2">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() =>
-                    toast.info("Chọn tệp logo thương hiệu mới...", { title: "Tải Tệp" })
-                  }
-                >
+                <button type="button" className="btn btn-secondary btn-sm" disabled>
                   Đổi Logo
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm text-[var(--danger)]"
-                  onClick={() =>
-                    toast.info("Đã khôi phục logo mặc định", { title: "Khôi Phục" })
-                  }
-                >
+                <button type="button" className="btn btn-ghost btn-sm text-[var(--danger)]" disabled>
                   Mặc Định
                 </button>
               </div>
@@ -143,7 +49,8 @@ export default function GeneralSettingsPage() {
                 type="text"
                 className="form-input"
                 value={form.companyName}
-                onChange={(e) => setForm((p) => ({ ...p, companyName: e.target.value }))}
+                maxLength={200}
+                onChange={(e) => setDraft({ ...form, companyName: e.target.value })}
                 required
               />
             </div>
@@ -156,33 +63,33 @@ export default function GeneralSettingsPage() {
                 type="text"
                 className="form-input"
                 value={form.taxVat}
-                onChange={(e) => setForm((p) => ({ ...p, taxVat: e.target.value }))}
+                maxLength={30}
+                onChange={(e) => setDraft({ ...form, taxVat: e.target.value })}
               />
             </div>
             <div>
               <label className="form-label" htmlFor="support-email">
-                Email Chăm Sóc Khách Hàng <span className="text-red-500">*</span>
+                Email Chăm Sóc Khách Hàng
               </label>
               <input
                 id="support-email"
                 type="email"
                 className="form-input"
                 value={form.supportEmail}
-                onChange={(e) => setForm((p) => ({ ...p, supportEmail: e.target.value }))}
-                required
+                onChange={(e) => setDraft({ ...form, supportEmail: e.target.value })}
               />
             </div>
             <div>
               <label className="form-label" htmlFor="business-phone">
-                Hotline Tổng Đài Toàn Chuỗi <span className="text-red-500">*</span>
+                Hotline Tổng Đài Toàn Chuỗi
               </label>
               <input
                 id="business-phone"
                 type="text"
                 className="form-input"
                 value={form.businessPhone}
-                onChange={(e) => setForm((p) => ({ ...p, businessPhone: e.target.value }))}
-                required
+                maxLength={100}
+                onChange={(e) => setDraft({ ...form, businessPhone: e.target.value })}
               />
             </div>
             <div className="col-span-full">
@@ -194,7 +101,8 @@ export default function GeneralSettingsPage() {
                 type="text"
                 className="form-input"
                 value={form.hqAddress}
-                onChange={(e) => setForm((p) => ({ ...p, hqAddress: e.target.value }))}
+                maxLength={500}
+                onChange={(e) => setDraft({ ...form, hqAddress: e.target.value })}
               />
             </div>
             <div className="col-span-full">
@@ -223,7 +131,7 @@ export default function GeneralSettingsPage() {
                 id="base-currency"
                 className="form-input form-select"
                 value={form.baseCurrency}
-                onChange={(e) => setForm((p) => ({ ...p, baseCurrency: e.target.value }))}
+                onChange={(e) => setDraft({ ...form, baseCurrency: e.target.value })}
               >
                 <option value="vnd">VNĐ (₫) — Việt Nam Đồng</option>
               </select>
@@ -236,7 +144,7 @@ export default function GeneralSettingsPage() {
                 id="date-format"
                 className="form-input form-select"
                 value={form.dateFormat}
-                onChange={(e) => setForm((p) => ({ ...p, dateFormat: e.target.value }))}
+                onChange={(e) => setDraft({ ...form, dateFormat: e.target.value })}
               >
                 <option value="dmy">DD/MM/YYYY (Chuẩn Việt Nam: 28/10/2026)</option>
                 <option value="ymd">YYYY-MM-DD (ISO)</option>
@@ -250,7 +158,7 @@ export default function GeneralSettingsPage() {
                 id="timezone"
                 className="form-input form-select"
                 value={form.timezone}
-                onChange={(e) => setForm((p) => ({ ...p, timezone: e.target.value }))}
+                onChange={(e) => setDraft({ ...form, timezone: e.target.value })}
               >
                 <option value="gmt7">GMT+7 (Asia/Ho_Chi_Minh — Giờ chuẩn Việt Nam)</option>
               </select>
@@ -260,7 +168,7 @@ export default function GeneralSettingsPage() {
               <select
                 className="form-input form-select"
                 value={form.roundingRule}
-                onChange={(e) => setForm((p) => ({ ...p, roundingRule: e.target.value }))}
+                onChange={(e) => setDraft({ ...form, roundingRule: e.target.value })}
               >
                 <option value="1000">Làm tròn đến 1.000 ₫ (Không dùng tiền lẻ xu)</option>
                 <option value="500">Làm tròn đến 500 ₫</option>
@@ -282,7 +190,7 @@ export default function GeneralSettingsPage() {
               <select
                 className="form-input form-select"
                 value={form.paperSize}
-                onChange={(e) => setForm((p) => ({ ...p, paperSize: e.target.value }))}
+                onChange={(e) => setDraft({ ...form, paperSize: e.target.value })}
               >
                 <option value="k80">Khổ K80 (Khổ rộng 80mm — Tiêu chuẩn quán trà sữa)</option>
                 <option value="k57">Khổ K57 (Khổ nhỏ 57mm — Máy POS cầm tay)</option>
@@ -293,9 +201,9 @@ export default function GeneralSettingsPage() {
               <select
                 className="form-input form-select"
                 value={form.printMode}
-                onChange={(e) => setForm((p) => ({ ...p, printMode: e.target.value }))}
+                onChange={(e) => setDraft({ ...form, printMode: e.target.value })}
               >
-                <option value="auto">Tự động in bill K80 ngay khi hoàn tất đơn</option>
+                <option value="auto">Tự động in bill ngay khi hoàn tất đơn</option>
                 <option value="ask">Hỏi thu ngân trước khi in</option>
                 <option value="ereceipt">Chỉ xuất hóa đơn điện tử / E-Receipt</option>
               </select>
@@ -306,21 +214,17 @@ export default function GeneralSettingsPage() {
                 type="text"
                 className="form-input"
                 value={form.billFooter}
-                onChange={(e) => setForm((p) => ({ ...p, billFooter: e.target.value }))}
+                maxLength={500}
+                onChange={(e) => setDraft({ ...form, billFooter: e.target.value })}
               />
             </div>
           </div>
         </div>
-
         <div className="flex justify-end gap-3">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={handleReset}
-          >
+          <button type="button" className="btn btn-secondary" onClick={reset} disabled={busy}>
             Hủy Bỏ
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button disabled={busy} type="submit" className="btn btn-primary">
             Lưu Cấu Hình
           </button>
         </div>

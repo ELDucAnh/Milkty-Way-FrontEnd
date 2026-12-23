@@ -1,4 +1,5 @@
-import { useState, Fragment } from "react";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 import { can, canVisit, isManager } from "../../utils/auth";
@@ -110,21 +111,15 @@ export default function RolesPage() {
   const toast = useToast();
   const permissions = defaultPermissions;
 
-  function togglePermission() { toast.warning("Backend chưa có API sửa ma trận quyền."); }
+  function togglePermission() { toast.warning("Chưa hỗ trợ chỉnh sửa ma trận quyền."); }
   function handleResetDefault() { toast.info("Ma trận đang hiển thị để tham khảo."); }
-  function handleSave() { toast.warning("Backend chưa có API lưu ma trận quyền."); }
+  function handleSave() { toast.warning("Chưa hỗ trợ lưu ma trận quyền."); }
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="page-header">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to="/dashboard">Trang chủ</Link>
-            <span className="sep">/</span>
-            <Link to="/users">Người dùng</Link>
-            <span className="sep">/</span>
-            <span className="current">Vai trò &amp; Quyền hạn</span>
-          </nav>
+          <ManagementBreadcrumb groupTo="/users" />
           <h1 className="page-title">Ma Trận Phân Quyền 4 Vai Trò Nghiệp Vụ</h1>
           <p className="page-subtitle">
             Thiết lập ma trận phân quyền và phạm vi truy cập dữ liệu theo vai trò nghiệp vụ.

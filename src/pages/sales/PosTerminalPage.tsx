@@ -1,3 +1,6 @@
+import {getSales} from "../settings/chain-settings";
+import { useShortage } from "../inventory/useShortage";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import PosCart from "../../components/sales/PosCart";
@@ -11,8 +14,9 @@ import { allOperationRows, operationPage } from "../shared/operations-api";
 import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
-  type CartQuote, type PendingCheckout, type PosPayment } from "./pos-order-api";
-import type { OrderDetail } from "./order-api";
+  type CartQuote, type PosPayment } from "./pos-order-api";
+import { getOrder, type OrderDetail } from "./order-api";
+import PaymentDialog from "./PaymentDialog";
 import { formatCurrency } from "./sales-support";
 import "./pos-template.css";
 
@@ -55,6 +59,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
   terminalId: string;
   checkoutKey: string;
 }) {
+const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.data?.value;
   const loadMenu = useCallback(() => loadPosMenu(branchId), [branchId]);
   const { data: menu, error: menuError } = useInventoryQuery(loadMenu, posApiError);
   const toast = useToast();
@@ -62,6 +67,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [customizer, setCustomizer] = useState<MenuProduct>();
+  const shortage = useShortage();
   const [helpOpen, setHelpOpen] = useState(false);
   const [recovery] = useState(() => {
     try { return { pending: readPosAttempt(checkoutKey), error: "" }; }
@@ -77,6 +83,8 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
     recovery.pending?.quote.promotions?.map(item => item.code) ?? []);
   const [priceReview, setPriceReview] = useState(false);
   const [lastOrder, setLastOrder] = useState<OrderDetail>();
+  const [awaiting, setAwaiting] = useState<OrderDetail>();
+  const [showPayment, setShowPayment] = useState(false);
   const checkoutInFlight = useRef(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [quoteError, setQuoteError] = useState("");
@@ -172,6 +180,53 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
     setCheckoutError("");
   }
 
+  function clearAttempt() {
+    try {
+      sessionStorage.removeItem(checkoutKey);
+      setPending(null);
+      return true;
+    } catch {
+      setCheckoutError("Không xóa được yêu cầu đã lưu. Giữ nguyên giỏ và thử lại cùng yêu cầu.");
+      return false;
+    }
+  }
+
+  function finish(order: OrderDetail) {
+    if (!clearAttempt()) return;
+    setLastOrder(order);
+    setAwaiting(undefined);
+    setShowPayment(false);
+    setCart({ items: [], quote: null });
+    setPriceReview(false);
+    setCustomerPhone("");
+    setPromotionCodes([]);
+    setCheckoutError("");
+    const message = `Đơn ${order.code} · ${posOrderResultLabel(order)}`;
+    if (order.status === "CANCELLED" || order.paymentStatus !== "PAID") toast.info(message);
+    else toast.success(message);
+  }
+
+  function resume(order: OrderDetail) {
+    if (order.status !== "AWAITING_PAYMENT" || order.paymentStatus !== "UNPAID") {
+      finish(order);
+      return;
+    }
+    setAwaiting(order);
+    setShowPayment(true);
+    setCheckoutError("");
+  }
+
+  useEffect(() => {
+    const id = recovery.pending?.orderId;
+    if (!id) return;
+    let active = true;
+    setCheckingOut(true);
+    void getOrder(id).then(order => { if (active) resume(order); }, error => {
+      if (active) setCheckoutError(posOrderError(error));
+    }).finally(() => { if (active) setCheckingOut(false); });
+    return () => { active = false; };
+  }, [recovery]);
+
   async function checkout(payment?: PosPayment, note = "") {
     if (checkoutInFlight.current || quoteInFlight.current || recovery.error) return;
     const { items, quote } = cart;
@@ -192,31 +247,21 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
       setPending(attempt);
     }
 
-    function clearAttempt() {
-      try {
-        sessionStorage.removeItem(checkoutKey);
-        setPending(null);
-        return true;
-      } catch {
-        setCheckoutError("Không xóa được yêu cầu đã lưu. Giữ nguyên giỏ và thử lại cùng yêu cầu.");
-        return false;
-      }
-    }
-
     checkoutInFlight.current = true;
     setCheckingOut(true);
     setCheckoutError("");
     try {
+      if (attempt.orderId) {
+        resume(await getOrder(attempt.orderId));
+        return;
+      }
       const order = await submitPosCheckout(attempt);
-      setLastOrder(order);
-      if (!clearAttempt()) return;
-      setCart({ items: [], quote: null });
-      setPriceReview(false);
-      setCustomerPhone("");
-      setPromotionCodes([]);
-      const message = `Đơn ${order.code} · ${posOrderResultLabel(order)}`;
-      if (order.status === "CANCELLED" || order.paymentStatus !== "PAID") toast.info(message);
-      else toast.success(message);
+      if (order.status === "AWAITING_PAYMENT" && order.paymentStatus === "UNPAID") {
+        const saved = { ...attempt, orderId: order.id, paymentKey: crypto.randomUUID() };
+        sessionStorage.setItem(checkoutKey, JSON.stringify(saved));
+        setPending(saved);
+      }
+      resume(order);
     } catch (error) {
       const known = error instanceof ApiError && error.code && (checkoutRejections.has(error.code) ||
         (!pending && (error.status === 401 || error.status === 403 ||
@@ -270,13 +315,7 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
   return <div className="pos-page">
     <div className="page-header pos-page-header">
       <div>
-        <nav className="breadcrumb" aria-label="Đường dẫn trang">
-          <Link to={checkLogin() === "cashier" ? "/sales/pos" : "/dashboard"}>Trang chủ</Link>
-          <span className="sep">/</span>
-          <Link to="/sales">Bán hàng</Link>
-          <span className="sep">/</span>
-          <span className="current">Điểm bán hàng (POS)</span>
-        </nav>
+        <ManagementBreadcrumb groupTo="/sales" />
         <div className="flex items-center gap-3 mt-1">
           <h1 className="page-title mb-0">Bán hàng tại quầy (POS)</h1>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
@@ -327,16 +366,21 @@ function AssignedPosTerminal({ branchId, branchCode, counterId, terminalId, chec
       </div>
       <PosCart items={cart.items} quote={cart.quote} quoteError={quoteError || promotionError} busy={busy}
         branchId={branchCode} counterId={counterId} onChange={changeCart}
-        pendingTakeaway={pending?.channel === "TAKEAWAY"}
+        pendingTakeaway={pending?.channel === "TAKEAWAY"} awaitingPayment={awaiting?.paymentMethod}
         customerPhone={customerPhone} onMemberLookup={phone => updateCart(cart.items, { customerPhone: phone })}
         promotionCodes={promotionCodes} onApplyCodes={codes => updateCart(cart.items, { promotionCodes: codes })}
         checkoutError={checkoutError} checkingOut={checkingOut} pending={Boolean(pending)}
         checkoutBlocked={Boolean(recovery.error)} activeShift={Boolean(activeShift)} shiftLoading={shifts.loading}
         onReloadShift={shifts.reload} needsPriceReview={needsPriceReview} onAcceptPrices={acceptPrices}
         onCheckout={checkout} lastOrder={lastOrder} />
-      {customizer && menu && <PosProductOptions key={customizer.id} product={customizer} groups={menu.optionGroups}
-        busy={busy} onClose={() => setCustomizer(undefined)} onAdd={addToCart}
-        onReportShortage={canAtBranch("order.reportShortage", branchCode) ? () => toast.warning("Chưa có API báo hết nguyên liệu.") : undefined} />}
+      {showPayment && awaiting && <PaymentDialog key={awaiting.id} order={awaiting}
+        initialKey={pending?.paymentKey} onRefresh={async () => resume(await getOrder(awaiting.id))} onClose={() => setShowPayment(false)}
+        onPark={() => finish(awaiting)} />}
+      {customizer && !salesPolicy.loading && menu && <PosProductOptions defaultPercent={salesSettings?.defaultSugarIcePercent} key={customizer.id} product={customizer} groups={menu.optionGroups}
+        busy={busy || shortage.busy} onClose={() => setCustomizer(undefined)} onAdd={addToCart}
+      onReportShortage={canAtBranch("order.reportShortage", branchCode) ? () => {
+        void shortage.send(branchId, { productId: customizer.id }, `POS báo hết nguyên liệu cho món ${customizer.name}`);
+      } : undefined} />}
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Phím tắt bán hàng">
         <div className="space-y-4">{[["Tìm món", "/ hoặc Ctrl+K"], ["Hiện khung / Tập trung", "~ hoặc Ctrl+B"], ["Đưa đủ tiền mặt", "Alt+D"], ["Giữ đơn", "Alt+H"], ["Hoàn tất bán hàng", "Ctrl+Enter"]].map(([label, key]) => <div key={key} className="flex justify-between gap-4"><span>{label}</span><kbd>{key}</kbd></div>)}</div>
       </Modal>

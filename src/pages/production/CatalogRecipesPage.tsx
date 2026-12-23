@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -44,28 +45,35 @@ export default function CatalogRecipesPage() {
       </div>
     </InventoryHeader>
     <InventoryError message={query.error} retry={query.reload} />
-    <section className="card overflow-hidden">
-      <div className="grid gap-3 p-4 sm:grid-cols-3">
-        <label className="form-label">Đối tượng công thức<select aria-label="Đối tượng công thức" className="form-input form-select" value={target} onChange={(event) => {
+    <PageFilter label="Bộ lọc công thức"
+      footer={products.error && <div className="mt-3"><InventoryError message={products.error} retry={products.reload} /></div>}
+    >
+      <PageFilterField label="Đối tượng công thức" htmlFor="recipe-target">
+        <PageFilterSelect id="recipe-target" value={target} onChange={(event) => {
           setTarget(event.target.value); setPage(1);
           if (event.target.value !== "VARIANT") setProductId("");
         }}>
           <option value="">Tất cả</option>
           {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="form-label">Trạng thái<select aria-label="Trạng thái" className="form-input form-select" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Trạng thái" htmlFor="recipe-workflow-status">
+        <PageFilterSelect id="recipe-workflow-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
           <option value="">Tất cả</option>
           {Object.entries(workflowStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="form-label">Món có công thức size<select aria-label="Món có công thức size" className="form-input form-select" value={productId} onChange={(event) => {
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Món có công thức size" htmlFor="recipe-product">
+        <PageFilterSelect id="recipe-product" value={productId} onChange={(event) => {
           setProductId(event.target.value); setPage(1);
           if (event.target.value) setTarget("VARIANT");
         }}>
           <option value="">Tất cả</option>
           {products.data?.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
-        </select></label>
-      </div>
-      <InventoryError message={products.error} retry={products.reload} />
+        </PageFilterSelect>
+      </PageFilterField>
+    </PageFilter>
+    <section className="card overflow-hidden">
       {!query.error && <DataTable<Recipe> caption="Danh sách công thức" data={query.data?.data} rowKey={(row) => row.id} pagination={false} loading={query.loading} columns={[
         { id: "code", header: "Công thức", render: (row) => <button className="font-semibold text-[var(--primary)] hover:underline" onClick={() => setId(row.id)}>{row.code}</button> },
         { id: "target", header: "Đối tượng", render: (row) => recipeTargetLabels[row.targetType] },
@@ -161,7 +169,7 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
           <label className="form-label">Loại đối tượng<select aria-label="Loại đối tượng" className="form-input form-select" value={type} onChange={(event) => setType(event.target.value as RecipeTarget)}>
             {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          {type === "INVENTORY_ITEM" ? <label className="form-label">UUID bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
+          {type === "INVENTORY_ITEM" ? <label className="form-label">Mã định danh bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
             <datalist id="recipe-prepared-items">{ingredients.data?.filter((item) => item.kind === "PREPARED").map((item) => (
               <option key={item.id} value={item.id} label={item.name} />
             ))}</datalist></label> :
@@ -176,11 +184,11 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
         <label className="form-label">Lý do thay đổi<input className="form-input" name="reason" maxLength={500} defaultValue={edit ? recipe?.changeReason : ""} required /></label>
         {!clone && <>
           <label className="form-label max-w-xs">Sản lượng<input className="form-input" name="yield" inputMode="decimal" pattern={decimalPattern} required defaultValue={edit ? recipe?.yieldQuantity : "1"} /></label>
-          <p className="text-sm text-[var(--muted)]">Chọn nguyên liệu từ gợi ý hoặc nhập UUID nguyên liệu từ backend.</p>
+          <p className="text-sm text-[var(--muted)]">Chọn nguyên liệu từ danh sách gợi ý hoặc nhập mã định danh.</p>
           <InventoryError message={ingredients.error} retry={ingredients.reload} />
           <datalist id="recipe-known-ingredients">{[...references].map(([id, name]) => <option key={id} value={id} label={name} />)}</datalist>
           {items.map((item, index) => <div className="grid gap-2 rounded border border-[var(--border)] p-3 sm:grid-cols-2" key={item.key}>
-            <label className="form-label">UUID nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
+            <label className="form-label">Mã định danh nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
               onChange={(event) => setItem(item.key, { inventoryItemId: event.target.value })} required />
               {references.has(item.inventoryItemId) && <small className="block text-[var(--muted)]">{references.get(item.inventoryItemId)}</small>}
             </label>

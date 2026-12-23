@@ -7,15 +7,42 @@ import { formatCurrency } from "../../utils/format";
 import { MAX_LINE_QUANTITY, type CartLine } from "../../pages/sales/pos-catalog-api";
 import { MAX_POS_MONEY, posOrderResultLabel, promotionNotice, type CartQuote, type PosPayment } from "../../pages/sales/pos-order-api";
 import { orderDiscountVnd, orderPaymentMethods, type OrderDetail } from "../../pages/sales/order-api";
+import { canOperate } from "../../pages/shared/operations-api";
+import { hasMockCheckout } from "../../pages/sales/payment-api";
+import { getBackendBranchId } from "../../utils/backend-auth";
+import { useInventoryQuery } from "../../pages/inventory/inventory-ui";
+import { availableCounterPromotions, promotionError } from "../../pages/sales/promotions-api";
 
 const paymentMethods = ["CASH", "BANK_TRANSFER", "CARD"] as const;
 
-export default function PosCart({ items, quote, quoteError, busy, branchId, counterId, onChange, pendingTakeaway,
+function VoucherSuggestions({ branchId, codes, disabled, onPick }: {
+    branchId: string; codes: string[]; disabled: boolean; onPick: (code: string) => void;
+}) {
+    const load = useCallback(() => availableCounterPromotions(branchId), [branchId]);
+    const suggestions = useInventoryQuery(load, promotionError);
+    if (suggestions.loading) return <p className="text-xs mt-2" role="status">Đang tải mã gợi ý…</p>;
+    if (suggestions.error) return <p className="text-xs mt-2" role="alert">
+        Chưa tải được gợi ý. Bạn vẫn có thể nhập mã.{" "}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={suggestions.reload}>Thử lại</button>
+    </p>;
+    if (!suggestions.data?.length) return <p className="text-xs text-[var(--muted)] mt-2">Chưa có mã gợi ý tại quầy.</p>;
+    return <div className="flex flex-wrap gap-2 mt-2 max-h-32 overflow-y-auto" role="group" aria-label="Mã gợi ý tại quầy">
+        {suggestions.data.map(({ code, name }) => (
+            <button type="button" key={code} className="btn btn-secondary btn-sm max-w-full"
+                title={name} disabled={disabled || codes.includes(code)} onClick={() => onPick(code)}>
+                <span className="truncate">{code} · {name}</span>
+            </button>
+        ))}
+    </div>;
+}
+
+export default function PosCart({ items, quote, quoteError, busy, branchId, counterId, onChange, pendingTakeaway, awaitingPayment,
     customerPhone, onMemberLookup, promotionCodes, onApplyCodes, checkoutError, checkingOut, pending, checkoutBlocked, activeShift, shiftLoading,
     onReloadShift, needsPriceReview, onAcceptPrices, onCheckout, lastOrder }: {
   items: CartLine[]; quote: CartQuote | null; quoteError: string; busy: boolean;
   branchId: string; counterId: string; onChange: (items: CartLine[]) => void;
   pendingTakeaway: boolean;
+  awaitingPayment?: OrderDetail["paymentMethod"];
   customerPhone: string; onMemberLookup: (phone: string) => Promise<string | undefined>;
   promotionCodes: string[]; onApplyCodes: (codes: string[]) => Promise<string | undefined>;
   checkoutError: string; checkingOut: boolean; pending: boolean; checkoutBlocked: boolean;
@@ -29,18 +56,35 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const [clearOpen, setClearOpen] = useState(false);
     const [confirmPayment, setConfirmPayment] = useState<Exclude<PosPayment["method"], "CASH">>();
     const [selectedMethod, setPaymentMethod] = useState<PosPayment["method"]>("CASH");
+    const [qrAvailable, setQrAvailable] = useState(false);
     const [paidInput, setPaidInput] = useState("");
     const [note, setNote] = useState("");
     const [memberPhone, setMemberPhone] = useState("");
     const [memberError, setMemberError] = useState("");
     const [codeInput, setCodeInput] = useState("");
+    const branchUuid = getBackendBranchId();
     const codes = [...new Set(codeInput.toUpperCase().split(/[,;\s]+/).filter(Boolean))];
     const codeError = codes.length > 5 ? "Chỉ được dùng tối đa 5 mã." :
         codes.some(code => code.length > 30) ? "Mỗi mã tối đa 30 ký tự." : "";
     const codesChanged = codes.join(",") !== promotionCodes.join(",");
+    function applyCodes(next: string[]) {
+        if (busy || !items.length || codeError || next.length > 5) return;
+        setCodeInput(next.join(", "));
+        void onApplyCodes(next);
+    }
     const total = quote?.isValid && !quoteError ? quote.totalVnd : null;
     const freeOrder = total === 0;
-    const paymentMethod = freeOrder ? "CASH" : selectedMethod;
+    const paymentMethod = freeOrder ? "CASH" : awaitingPayment ?? selectedMethod;
+    const electronic = paymentMethod !== "CASH" && !pending;
+    useEffect(() => {
+        if (!electronic || !canOperate("payments.collect")) {
+            setQrAvailable(false);
+            return;
+        }
+        let active = true;
+        void hasMockCheckout().then(enabled => { if (active) setQrAvailable(enabled); });
+        return () => { active = false; };
+    }, [electronic]);
     const tendered = freeOrder ? 0 : Number(paidInput);
     const validTender = freeOrder || (!!paidInput && Number.isSafeInteger(tendered) && tendered >= 0 && tendered <= MAX_POS_MONEY);
     const canPay = !busy && items.length > 0 && activeShift && !needsPriceReview &&
@@ -50,12 +94,12 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const cashPayment = receipt?.status !== "CANCELLED" && receipt?.paymentStatus === "PAID"
         ? receipt.payments.find(payment => payment.method === "CASH" && payment.status === "SUCCEEDED") : undefined;
     const change = cashPayment?.changeVnd ?? (total !== null && !freeOrder && validTender ? Math.max(0, tendered - total) : null);
-    const unavailable = (action: string) => toast.warning("Chưa có API " + action + ".");
+    const unavailable = (action: string) => toast.warning("Chưa hỗ trợ " + action + ".");
     const startCheckout = useCallback(() => {
         if (checkoutDisabled) return;
         if (pending) { void onCheckout(); return; }
         if (paymentMethod === "CASH") void onCheckout({ method: "CASH", tenderedVnd: tendered }, note.trim());
-        else setConfirmPayment(paymentMethod);
+        else if (paymentMethod === "BANK_TRANSFER" || paymentMethod === "CARD") setConfirmPayment(paymentMethod);
     }, [checkoutDisabled, pending, onCheckout, paymentMethod, tendered, note]);
 
     useEffect(() => {
@@ -72,7 +116,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "d" && paymentMethod === "CASH") {
                 event.preventDefault(); if (!busy && total !== null && !freeOrder) setPaidInput(String(total));
             } else if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "h") {
-                event.preventDefault(); if (items.length) toast.warning("Chưa có API giữ đơn.");
+                event.preventDefault(); if (items.length) toast.warning("Chưa hỗ trợ giữ đơn.");
             } else if (event.ctrlKey && !event.altKey && event.key === "Enter") {
                 event.preventDefault(); startCheckout();
             }
@@ -128,7 +172,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
           {items.length > 0 && !activeShift && !pending && <p className="text-sm text-[var(--muted)]">
               {shiftLoading ? "Đang kiểm tra ca…" : <>Quầy cần có ca mở để thanh toán. Nếu chi nhánh đã mở ca, hãy nhờ quản lý kiểm tra phân công quầy. <button type="button" className="btn btn-ghost btn-sm" onClick={onReloadShift}>Kiểm tra lại ca</button></>}
           </p>}
-          {total !== null && total > MAX_POS_MONEY && <p role="alert" className="text-sm text-[var(--danger)]">Tổng tiền vượt giới hạn của BE.</p>}
+          {total !== null && total > MAX_POS_MONEY && <p role="alert" className="text-sm text-[var(--danger)]">Tổng tiền vượt mức cho phép.</p>}
           {receipt && <div role="status" className="text-sm">
               {posOrderResultLabel(receipt)} <Link className="font-semibold underline" to={`/sales?orderId=${encodeURIComponent(receipt.code)}`}>{receipt.code}</Link> · {formatCurrency(receipt.totalVnd)}
           </div>}
@@ -140,7 +184,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             {paidInput && total !== null && !pending && (!validTender || tendered < total) && <p className="text-sm text-[var(--danger)]">{validTender ? "Tiền khách đưa chưa đủ." : "Nhập số tiền VND hợp lệ."}</p>}
             <div className="pos-quick-cash"><button type="button" className="btn btn-secondary" disabled={busy || freeOrder || total === null || total > MAX_POS_MONEY} onClick={() => setPaidInput(String(total))}>Đưa đủ</button>{[50000,100000,200000,500000].map(amount => <button type="button" key={amount} className="btn btn-secondary" disabled={busy || freeOrder} onClick={() => setPaidInput(String(amount))}>{amount.toLocaleString("vi-VN")}</button>)}</div>
           </>}
-          <div className="pos-checkout-actions"><button type="button" className="btn btn-secondary" disabled={!items.length || busy} onClick={() => unavailable("giữ đơn")}><strong>Giữ đơn</strong></button><button id="pos-complete-btn" type="button" className="btn btn-primary" onClick={startCheckout} disabled={checkoutDisabled}><strong>{checkingOut ? "Đang xác nhận…" : pending ? "Gửi lại yêu cầu" : "Thanh toán"}</strong><span aria-hidden="true">→</span></button></div>
+          <div className="pos-checkout-actions"><button type="button" className="btn btn-secondary" disabled={!items.length || busy} onClick={() => unavailable("giữ đơn")}><strong>Giữ đơn</strong></button><button id="pos-complete-btn" type="button" className="btn btn-primary" onClick={startCheckout} disabled={checkoutDisabled}><strong>{checkingOut ? "Đang xác nhận…" : awaitingPayment ? "Tiếp tục thanh toán" : pending ? "Gửi lại yêu cầu" : "Thanh toán"}</strong><span aria-hidden="true">→</span></button></div>
         </div>
         <Modal open={panel === "member"} onClose={() => setPanel(null)} title="Hội viên">
                 <form className="px-5 py-4 border-b border-[var(--border)]" onSubmit={event => {
@@ -183,8 +227,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                 <form className="mb-4" onSubmit={event => {
                     event.preventDefault();
                     if (busy || !items.length || codeError || (!codesChanged && !quoteError)) return;
-                    setCodeInput(codes.join(", "));
-                    void onApplyCodes(codes);
+                    applyCodes(codes);
                 }}>
                     <label className="form-label" htmlFor="pos-voucher-code">
                         Mã ưu đãi
@@ -213,6 +256,10 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                                 ? [`Giảm theo mã ${formatCurrency(quote.promotionDiscountVnd ?? 0)}.`, promotionNotice(quote)].join(" ")
                                 : "Tối đa 5 mã. Để trống rồi bấm Áp dụng để bỏ mã.")}
                     </p>
+                    {panel === "voucher" && branchUuid && canOperate("promotions.read") &&
+                        <VoucherSuggestions branchId={branchUuid} codes={codes}
+                            disabled={busy || !items.length || !!codeError || codes.length >= 5}
+                            onPick={code => applyCodes([...codes, code])} />}
                 </form>
 
                 <div className="grid grid-cols-2 gap-3 mb-4">
@@ -247,7 +294,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
 <label className="form-label">Ghi chú đơn<textarea className="form-input" maxLength={300} disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label></Modal>
         <Modal open={panel === "drafts"} onClose={() => setPanel(null)} title="Đơn đang giữ">
           <div className="space-y-3"><label className="form-label" htmlFor="pos-draft-search">Tìm đơn giữ</label><input id="pos-draft-search" type="search" className="form-input" placeholder="Tìm mã đơn, tên khách, SĐT hoặc tên món…" readOnly />
-          <div className="pos-draft-results"><p className="text-sm text-[var(--muted)]">Chưa có API lưu và khôi phục đơn giữ.</p></div>
+          <div className="pos-draft-results"><p className="text-sm text-[var(--muted)]">Chưa hỗ trợ lưu và khôi phục đơn giữ.</p></div>
           <button type="button" className="btn btn-primary" disabled>Khôi phục</button><p className="text-sm text-[var(--muted)]">Giữ hoặc xóa giỏ hiện tại trước khi khôi phục đơn.</p></div>
         </Modal>
         <ConfirmDialog
@@ -262,7 +309,15 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             />
         <ConfirmDialog open={!!confirmPayment} title="Xác nhận đã nhận thanh toán"
             message={confirmPayment && total !== null
-                ? `Xác nhận đã nhận ${formatCurrency(total)} bằng ${orderPaymentMethods[confirmPayment].toLocaleLowerCase("vi-VN")}.` : ""}
+                ? <>Xác nhận đã nhận {formatCurrency(total)} bằng {orderPaymentMethods[confirmPayment].toLocaleLowerCase("vi-VN")}.
+                    {qrAvailable &&
+                      <div className="mt-3">
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={!canPay} onClick={() => {
+                          void onCheckout({ method: confirmPayment, defer: true }, note.trim());
+                          setConfirmPayment(undefined);
+                        }}>Tạo QR mô phỏng</button>
+                      </div>}
+                  </> : ""}
             variant="primary" confirmText="Đã nhận tiền"
             onCancel={() => setConfirmPayment(undefined)}
             onConfirm={() => {

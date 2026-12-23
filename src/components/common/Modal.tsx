@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useLayoutEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -31,6 +31,14 @@ const focusableSelector = [
     "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
+// All modals share one scroll lock, including nested confirmations.
+const dialogs: HTMLElement[] = [];
+let savedOverflow = "";
+
+function topDialog() {
+    return dialogs[dialogs.length - 1];
+}
+
 export default function Modal({
                                   open,
                                   isOpen,
@@ -46,21 +54,29 @@ export default function Modal({
     const titleId = useId();
     const dialogRef = useRef<HTMLDivElement>(null);
     const closeRef = useRef(onClose);
+    const returnFocus = useRef<HTMLElement | null>(null);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         closeRef.current = onClose;
     }, [onClose]);
 
-    useEffect(() => {
-        if (!modalOpen) return;
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        if (!modalOpen || !dialog) return;
+        const isTop = () => topDialog() === dialog;
 
-        const previousFocus =
-            document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
+        // Keep the opener across StrictMode effect replays.
+        if (!dialog.contains(document.activeElement)) {
+            returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }
+        const previousFocus = returnFocus.current;
 
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
+        if (dialogs.length === 0) {
+            savedOverflow = document.body.style.overflow;
+            document.body.style.overflow = "hidden";
+        }
+
+        dialogs.push(dialog);
 
         function getFocusableElements(): HTMLElement[] {
             return Array.from(
@@ -75,9 +91,10 @@ export default function Modal({
             (first ?? dialogRef.current)?.focus();
         }
 
-        focusFirst();
+        if (isTop()) focusFirst();
 
         function handleKeyDown(event: KeyboardEvent) {
+            if (!isTop() || event.defaultPrevented) return;
             if (event.key === "Escape") {
                 event.preventDefault();
                 closeRef.current();
@@ -108,12 +125,11 @@ export default function Modal({
         }
 
         function handleFocusIn(event: FocusEvent) {
-            if (
-                event.target instanceof Node &&
-                !dialogRef.current?.contains(event.target)
-            ) {
-                focusFirst();
-            }
+            const target = event.target;
+            if (!isTop() || !(target instanceof Element) || dialog?.contains(target)) return;
+            // Rich tooltips are rendered in a portal outside the scrollable dialog body.
+            if (target.closest("[data-tooltip-owner]")?.getAttribute("data-tooltip-owner") === titleId) return;
+            focusFirst();
         }
 
         document.addEventListener("keydown", handleKeyDown);
@@ -122,13 +138,23 @@ export default function Modal({
         return () => {
             document.removeEventListener("keydown", handleKeyDown);
             document.removeEventListener("focusin", handleFocusIn);
-            document.body.style.overflow = previousOverflow;
-
-            if (previousFocus?.isConnected) {
-                previousFocus.focus();
+            const wasTop = isTop();
+            dialogs.splice(dialogs.indexOf(dialog), 1);
+            if (dialogs.length === 0) document.body.style.overflow = savedOverflow;
+            if (wasTop) {
+                // Wait for React to remove the closing portal before returning focus.
+                queueMicrotask(() => {
+                    if (dialogs.includes(dialog)) return;
+                    const top = topDialog();
+                    if (previousFocus?.isConnected && (!top || top.contains(previousFocus))) {
+                        previousFocus.focus({ preventScroll: true });
+                    } else if (top && !top.contains(document.activeElement)) {
+                        top.focus({ preventScroll: true });
+                    }
+                });
             }
         };
-    }, [modalOpen]);
+    }, [modalOpen, titleId]);
 
     if (!modalOpen) return null;
 
@@ -136,13 +162,14 @@ export default function Modal({
         <div
             className="modal-backdrop"
             onClick={(event) => {
-                if (closeOnBackdrop && event.target === event.currentTarget) {
+                if (closeOnBackdrop && event.target === event.currentTarget && topDialog() === dialogRef.current) {
                     onClose();
                 }
             }}
         >
             <div
                 ref={dialogRef}
+                data-mw-dialog=""
                 className={`modal-box ${sizeClasses[size]} ${className}`}
                 role="dialog"
                 aria-modal="true"

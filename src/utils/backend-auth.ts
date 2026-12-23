@@ -1,9 +1,9 @@
-import { setBackendSession, type Role } from "./auth";
+import { currentStaff, setBackendSession, type Role } from "./auth";
 import { branchTerminal } from "./branch-terminal";
 import type { Branch } from "../pages/inventory/inventory-api";
 import type { Terminal } from "../pages/shared/operations-api";
 
-const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "http://localhost:3000/api/v1").replace(/\/+$/, "");
+export const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "http://localhost:3000/api/v1").replace(/\/+$/, "");
 const roles = {
   ADMIN: "owner",
   BRANCH_MANAGER: "manager",
@@ -40,14 +40,14 @@ type Credentials = { accessToken: string; expiresIn: number };
 type SessionStatus = "loading" | "ready" | "error";
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, message?: string, readonly details?: Record<string, unknown>) {
+  constructor(readonly status: number, readonly code?: string, message?: string, readonly details?: Record<string, unknown>, readonly retryAfter?: number) {
     super(message || `MilktyWay API returned ${status}`);
   }
 }
 
-type ApiResult<T> = { data: T; meta?: { page: number; pageSize: number; total: number } };
+type ApiResult<T, M = { page: number; pageSize: number; total: number }> = { data: T; meta?: M };
 
-async function requestResult<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
+async function requestResponse(path: string, options: RequestInit, timeout = 10_000) {
   const headers = new Headers(options.headers);
   headers.set("X-Requested-With", "MilktyWay");
   if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -55,13 +55,21 @@ async function requestResult<T>(path: string, options: RequestInit = {}): Promis
     ...options,
     headers,
     credentials: "include",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, body?.error?.code, body?.error?.message, body?.error?.details);
+    throw new ApiError(response.status, body?.error?.code, body?.error?.message, body?.error?.details, Number(response.headers.get("Retry-After")));
   }
+  return response;
+}
+
+async function jsonResult<T, M = { page: number; pageSize: number; total: number }>(response: Response): Promise<ApiResult<T, M>> {
   return response.status === 204 ? { data: undefined as T } : await response.json();
+}
+
+async function requestResult<T>(path: string, options: RequestInit = {}) {
+  return jsonResult<T>(await requestResponse(path, options));
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -99,23 +107,27 @@ export const getScopeTerminals = (branchId: string) =>
 export const getBackendTerminalId = () => activeTerminalId;
 export const getSessionStatus = () => status;
 
-export async function staffRequest<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
+export async function staffResponse(path: string, options: RequestInit = {}, timeout?: number) {
   const userId = staff?.id;
   const token = credentials?.accessToken;
   if (!userId || !token) throw new ApiError(401);
   const send = (accessToken: string) => {
     const headers = new Headers(options.headers);
     headers.set("Authorization", `Bearer ${accessToken}`);
-    return requestResult<T>(path, { ...options, headers });
+    return requestResponse(path, { ...options, headers }, timeout);
   };
   try {
     return await send(token);
   } catch (error) {
-    if (!isUnauthorized(error)) throw error;
+if (!isUnauthorized(error)||(error instanceof ApiError&&error.code==="SO_PASSWORD_INCORRECT")) throw error;
     if (userId === staff?.id && token === credentials?.accessToken) await restoreSession(true);
     if (userId !== staff?.id || !credentials) throw error;
     return send(credentials.accessToken);
   }
+}
+
+export async function staffRequest<T, M = { page: number; pageSize: number; total: number }>(path: string, options: RequestInit = {}) {
+  return jsonResult<T, M>(await staffResponse(path, options));
 }
 
 function notifyOtherTabs() {
@@ -139,7 +151,18 @@ function clearSession(nextStatus: SessionStatus) {
   status = nextStatus;
   setBackendSession(null);
 }
-
+export function endRevokedSession(userId:string){
+if(staff?.id!==userId)return;
+clearSession("ready");
+notifyOtherTabs();
+}
+export function updateSignedInProfile(profile:Pick<BackendStaff,"id"|"fullName"|"phone">){
+ const existing=currentStaff();
+ if(!staff||profile.id!==staff.id||existing?.staffId!==profile.id)return;
+ staff={...staff,fullName:profile.fullName,phone:profile.phone};
+ setBackendSession({staff:{...existing,name:profile.fullName},permissions:staff.permissions});
+ window.dispatchEvent(new Event("milktyway:profile-updated"));
+}
 async function readAssignment(profile: BackendStaff, accessToken: string) {
   const unassigned = { branchId: null, branchCode: null, counterCode: null, terminalId: null, scoped: [] as Branch[], terminals: undefined };
   const assignedBranches = new Set(profile.scopes.flatMap(
@@ -230,12 +253,41 @@ async function refreshCredentials(): Promise<Credentials> {
   });
 }
 
+const retryKey = "milktyway.auth.retryAt";
+let retryAt = 0;
+
+function setRetryAt(time: number) {
+  retryAt = time;
+  try {
+    if (time) sessionStorage.setItem(retryKey, String(time));
+    else sessionStorage.removeItem(retryKey);
+  } catch { /* Storage can be disabled. Keep the cooldown for this page. */ }
+}
+
+function waitForRetry(time: number) {
+  clearSession("error");
+  refreshTimer = setTimeout(() => void restoreSession(), Math.max(0, time - Date.now()));
+}
+
 export function restoreSession(inBackground = false): Promise<void> {
   if (restoring) return restoring;
   if (!inBackground) clearSession("loading");
   restoring = withSessionLock(async () => {
+    if (!retryAt) {
+      try { retryAt = Number(sessionStorage.getItem(retryKey)); }
+      catch { /* No persisted cooldown. */ }
+    }
+    if (retryAt > Date.now() && retryAt <= Date.now() + 3600000) return waitForRetry(retryAt);
+    if (retryAt) setRetryAt(0);
     try { await loadSession(await refreshCredentials()); }
-    catch (error) { clearSession(isUnauthorized(error) ? "ready" : "error"); }
+    catch (error) {
+      if (error instanceof ApiError && error.status === 429) {
+        const seconds = Math.min(3600, Math.max(1, error.retryAfter || 60));
+        setRetryAt(Date.now() + seconds * 1000);
+        return waitForRetry(retryAt);
+      }
+      clearSession(isUnauthorized(error) ? "ready" : "error");
+    }
   }).finally(() => { restoring = undefined; });
   return restoring;
 }
@@ -248,6 +300,7 @@ export function loginStaff(email: string, password: string, remember: boolean): 
     });
     try {
       await loadSession(next);
+      setRetryAt(0);
       notifyOtherTabs();
     } catch (error) {
       clearSession("ready");

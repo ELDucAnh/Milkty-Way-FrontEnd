@@ -1,8 +1,7 @@
-import { findPosMember } from "../../data/sales/members";
+import { isPosMember } from "../../data/sales/members";
 import { can, checkLogin, scopedBranch } from "../../utils/auth";
 import {
   getSalesBranches,
-  salesBranches,
 } from "../../data/sales/branches";
 import { products } from "../../data/sales/products";
 import {
@@ -330,55 +329,9 @@ function normalizePromotion(value: unknown): Promotion {
   return promotion;
 }
 
-const seedRows = [
-  {
-    id: "KM-001", name: "Mua 2 ly tặng trân châu",
-    branchIds: ["CN01", "CN02", "CN05"],
-    channel: "online", shift: "afternoon",
-    startDate: "2026-10-28", endDate: "2026-10-31",
-    hourFrom: "14:00", hourTo: "17:00",
-    budget: 2000000, usageLimit: 200, status: "active",
-  },
-  {
-    id: "KM-002", name: "Ưu đãi đầu tháng",
-    branchIds: getSeedBranchIds(),
-    channel: "all", shift: "all",
-    startDate: "2026-11-01", endDate: "2026-11-07",
-    hourFrom: "08:00", hourTo: "22:00",
-    budget: 5000000, usageLimit: 500, status: "scheduled",
-  },
-  {
-    id: "KM-003", name: "Quà tặng cuối tuần",
-    branchIds: ["CN03", "CN04"],
-    channel: "counter", shift: "evening",
-    startDate: "2026-10-31", endDate: "2026-11-01",
-    hourFrom: "18:00", hourTo: "21:00",
-    budget: 1000000, usageLimit: 100, status: "draft",
-  },
-];
-
-function getSeedBranchIds(): string[] {
-  return salesBranches.map(branch => branch.id);
-}
-
-export const initialPromotions: readonly Promotion[] = seedRows.map(row =>
-  normalizePromotion({
-    ...row,
-    code: row.id,
-    version: 1,
-    branchMode: "include",
-    description: "",
-    productId: null,
-    minQuantity: null,
-    benefit: null,
-    giftProductId: null,
-    stackable: null,
-  }),
-);
-
 export function loadPromotions(): Promotion[] {
   const raw = localStorage.getItem(STORAGE_PROMOTIONS);
-  const parsed: unknown = raw === null ? initialPromotions : JSON.parse(raw);
+  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
   if (!Array.isArray(parsed)) {
     throw new Error("Danh sách khuyến mãi không hợp lệ. Không ghi đè dữ liệu.");
   }
@@ -486,7 +439,7 @@ function assertQuota(promotion: Promotion, branchId: string, date: string, phone
   const history = promotion.oncePerMember || promotion.usageScope === "daily"
     ? loadPromotionRedemptions().filter(row => row.campaignId === promotion.id)
     : [];
-  if (promotion.oncePerMember && (!findPosMember(phone) || history.some(row => row.memberPhone === phone))) {
+  if (promotion.oncePerMember && (!isPosMember(phone) || history.some(row => row.memberPhone === phone))) {
     throw new Error("Mã yêu cầu SĐT hội viên hợp lệ và mỗi hội viên chỉ được dùng một lần.");
   }
   const used = promotion.usageScope === "daily"

@@ -1,6 +1,5 @@
-import { canVisit, homePath } from "../../utils/auth";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import type { BadgeVariant } from "../../components/common/Badge";
 
 export {
@@ -10,7 +9,6 @@ export {
     parseVietnameseDate,
 } from "../../utils/format";
 
-export { salesBranches as branches } from "../../data/sales/branches";
 
 export type SalesChannel = "counter" | "takeaway" | "online";
 export type SalesShift = "morning" | "afternoon" | "evening";
@@ -80,55 +78,6 @@ export const deliveryStatuses: Record<DeliveryStatus, StatusDisplay> = {
     delivered: { label: "Đã giao", variant: "success" },
 };
 
-export const recentOrders: readonly SalesOrder[] = [
-    {
-        id: "DH-00125",
-        branchId: "CN01",
-        shift: "morning",
-        customer: "Nguyễn An",
-        phone: "0900 000 001",
-        channel: "online",
-        createdAt: "2026-10-28T09:15:00+07:00",
-        total: 450000,
-        payment: "paid",
-        preparation: "preparing",
-        delivery: "waiting",
-        largeOrder: true,
-    },
-    {
-        id: "DH-00124",
-        branchId: "CN01",
-        shift: "morning",
-        customer: "Trần Bình",
-        phone: "0900 000 002",
-        channel: "takeaway",
-        createdAt: "2026-10-28T09:12:00+07:00",
-        total: 35000,
-        payment: "paid",
-        preparation: null,
-        delivery: null,
-        largeOrder: false,
-    },
-    {
-        id: "DH-00123",
-        branchId: "CN02",
-        shift: "morning",
-        customer: "Lê Minh",
-        phone: "0900 000 003",
-        channel: "counter",
-        createdAt: "2026-10-28T09:05:00+07:00",
-        total: 78000,
-        payment: "paid",
-        preparation: null,
-        delivery: null,
-        largeOrder: false,
-    },
-];
-
-/** Bảng sales.html gốc chỉ có một dòng chi tiết. */
-export const initialSalesOrders: readonly SalesOrder[] =
-    recentOrders.filter((order) => order.id === "DH-00125");
-
 export interface SalesPageHeaderProps {
     title: string;
     breadcrumb: string;
@@ -150,21 +99,7 @@ export function SalesPageHeader({
     return (
         <div className="page-header">
             <div>
-                <nav className="breadcrumb" aria-label="Đường dẫn trang">
-                    <Link to={homePath()}>Trang chủ</Link>
-                    <span className="sep" aria-hidden="true">/</span>
-
-                    {parent && parent.label && (
-                        <>
-                            {!canVisit(parent.to) ? <span>{parent.label}</span> : <Link to={parent.to}>{parent.label}</Link>}
-                            <span className="sep" aria-hidden="true">/</span>
-                        </>
-                    )}
-
-                    <span className="current" aria-current="page">
-                        {breadcrumb}
-                    </span>
-                </nav>
+                <ManagementBreadcrumb fallback={breadcrumb} parent={parent} />
 
                 <h1 className="page-title">{title}</h1>
                 <p className="page-subtitle">{description}</p>

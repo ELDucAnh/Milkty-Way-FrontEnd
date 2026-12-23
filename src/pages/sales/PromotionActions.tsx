@@ -1,3 +1,4 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
@@ -5,12 +6,11 @@ import { ApiError } from "../../utils/backend-auth";
 import { promotionError, type Promotion } from "./promotions-api";
 import { InventoryError, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { formatCurrency } from "../shared/formatters";
-import { operationPage, writeOperation } from "../shared/operations-api";
-import { operationDate, OperationsPager, submitForm } from "../shared/operations-ui";
+import { allOperationRows, operationPage, operationPageSize, writeOperation } from "../shared/operations-api";
+import { fieldText, operationDate, OperationsPager, submitForm } from "../shared/operations-ui";
 
 const actions = {
   history: { label: "Lịch sử lượt dùng", filter: "" },
-  delete: { label: "Xóa nháp", filter: "DRAFT" },
   end: { label: "Kết thúc vĩnh viễn", filter: "ACTIVE,SCHEDULED" },
 };
 type Action = keyof typeof actions;
@@ -24,23 +24,21 @@ type Redemption = {
   releasedAt: string | null;
 };
 
-type ActionsProps = { programs: Promotion[]; reload: () => void; disabled: boolean };
+type Branch = { id: string; code: string; name: string };
+type ActionsProps = { programs: Promotion[]; branches: Branch[]; reload: () => void; disabled: boolean };
 
-export default function PromotionActions({ programs, reload, disabled }: ActionsProps) {
-  const [action, setAction] = useState<Action>();
+export default function PromotionActions({ programs, branches, reload, disabled }: ActionsProps) {
+  const [open, setOpen] = useState(false);
   return <>
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Khuyến mãi">
-      {(Object.keys(actions) as Action[]).map(key =>
-        <button key={key} type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={() => setAction(key)}>
-          {actions[key].label}
-        </button>)}
-    </div>
-    {action && <ActionDialog action={action} close={() => setAction(undefined)} programs={programs} reload={reload} />}
+    <button type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={() => setOpen(true)}>
+      {actions.history.label}
+    </button>
+    {open && <ActionDialog action="history" close={() => setOpen(false)} programs={programs} branches={branches} reload={reload} />}
   </>;
 }
 
-export function ActionDialog({ action, close, programs, reload, initialId = "" }: {
-  action: Action; close: () => void; programs: Promotion[]; reload: () => void; initialId?: string;
+export function ActionDialog({ action, close, programs, branches = [], reload, initialId = "" }: {
+  action: Action; close: () => void; programs: Promotion[]; branches?: Branch[]; reload: () => void; initialId?: string;
 }) {
   const { label, filter } = actions[action];
   const options = programs.filter(row => !filter || filter.split(",").includes(row.effectiveStatus));
@@ -49,8 +47,7 @@ export function ActionDialog({ action, close, programs, reload, initialId = "" }
   const { saving, run } = useInventorySave();
   const toast = useToast();
   const selected = options.find(item => item.id === id);
-  const ending = action === "end";
-  const valid = selected && (!ending || reason.trim().length >= 3);
+  const valid = selected && reason.trim().length >= 3;
 
   function select(value: string) {
     setId(value);
@@ -61,12 +58,8 @@ export function ActionDialog({ action, close, programs, reload, initialId = "" }
     if (!selected || !valid || action === "history") return;
     const { id, lockVersion, code } = selected;
     void run(async () => {
-      if (ending) {
-        await writeOperation(`/promotions/${id}/end`, "POST", { lockVersion, reason: reason.trim() });
-      } else {
-        await writeOperation(`/promotions/${id}?lockVersion=${lockVersion}`, "DELETE");
-      }
-      toast.success(ending ? `Đã kết thúc ${code}.` : `Đã xóa bản nháp ${code}.`);
+      await writeOperation(`/promotions/${id}/end`, "POST", { lockVersion, reason: reason.trim() });
+      toast.success(`Đã kết thúc ${code}.`);
       reload();
       close();
     }, failure => {
@@ -90,38 +83,89 @@ export function ActionDialog({ action, close, programs, reload, initialId = "" }
           {options.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
         </select>
       </label>
-      {action === "history" ? selected && <History key={id} id={id} /> :
+      {action === "history" ? selected && <History key={id} id={id} branches={branches} /> :
         <form className="space-y-4" onSubmit={submitForm(confirm)}>
           {selected && <>
-            <p className="text-sm">{ending
-              ? `Chương trình ${selected.code} sẽ kết thúc ngay và không thể kích hoạt lại.`
-              : `Bản nháp ${selected.code} sẽ bị xóa và không thể khôi phục.`}</p>
-            {ending && <label className="form-label">Lý do kết thúc
+            <p className="text-sm">Chương trình {selected.code} sẽ kết thúc ngay và không thể kích hoạt lại.</p>
+            <label className="form-label">Lý do kết thúc
               <textarea className="form-input" required minLength={3} maxLength={500} disabled={saving}
                 value={reason} onChange={event => setReason(event.target.value)} />
-            </label>}
+            </label>
           </>}
-          <SaveButtons busy={saving} disabled={!valid} label={ending ? "Xác nhận kết thúc" : "Xác nhận xóa"} onCancel={close} />
+          <SaveButtons busy={saving} disabled={!valid} label="Xác nhận kết thúc" onCancel={close} />
         </form>}
     </div>
   </Modal>;
 }
 
-function History({ id }: { id: string }) {
+const emptyFilters = { code: "", status: "", branchId: "", from: "", to: "" };
+
+function History({ id, branches }: { id: string; branches: Branch[] }) {
   const [page, setPage] = useState(1);
-  const load = useCallback(() => operationPage<Redemption>(`/promotions/${id}/redemptions`, page), [id, page]);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [fromDate, setFromDate] = useState("");
+  const remotePage = filters.code ? 1 : page;
+  const load = useCallback(async () => {
+    const path = `/promotions/${id}/redemptions`;
+    const { code, ...params } = filters;
+    if (!code) {
+      const { data, meta } = await operationPage<Redemption>(path, remotePage, params);
+      return { rows: data, total: meta?.total ?? data.length };
+    }
+    // The API only filters by branch, status and business date. Search the entire filtered set.
+    const rows = await allOperationRows<Redemption>((index, size) => operationPage(path, index, params, size));
+    const matches = rows.filter(item => item.order.code.toUpperCase().includes(code));
+    return { rows: matches, total: matches.length };
+  }, [id, filters, remotePage]);
   const query = useInventoryQuery(load);
-  if (query.loading) return <p role="status">Đang tải lịch sử…</p>;
-  if (!query.data) return <InventoryError message={query.error} retry={query.reload} />;
+  const offset = (page - 1) * operationPageSize;
+  const rows = filters.code ? query.data?.rows.slice(offset, offset + operationPageSize) : query.data?.rows;
+
+  function apply(next: typeof emptyFilters) {
+    setPage(1);
+    setFilters(next);
+  }
+
   return <>
-    {!query.data.data.length && <p>Chưa có lượt dùng.</p>}
-    <ul className="space-y-3 text-sm">
-      {query.data.data.map(item => <li key={item.id}>
-        <strong>{item.order.code}</strong> · {item.branch.code} · {formatCurrency(item.discountVnd)}
-        <p>Đã áp dụng · {operationDate(item.createdAt)}</p>
-        {item.status === "RELEASED" && <p>Đã hoàn lượt{item.releasedAt && ` · ${operationDate(item.releasedAt)}`}</p>}
-      </li>)}
-    </ul>
-    {query.data.meta && <OperationsPager page={page} total={query.data.meta.total} onChange={setPage} />}
+    <PageFilter label="Bộ lọc lịch sử sử dụng" onReset={() => { setFromDate(""); apply(emptyFilters); }}
+      onSubmit={submitForm(form => apply({
+        code: fieldText(form, "code").toUpperCase(), status: fieldText(form, "status"),
+        branchId: fieldText(form, "branchId"), from: fieldText(form, "from"), to: fieldText(form, "to"),
+      }))}>
+      <PageFilterField label="Mã đơn" htmlFor="redemption-code">
+        <input className="form-input" id="redemption-code" name="code" type="search" placeholder="Tìm theo mã đơn" />
+      </PageFilterField>
+      <PageFilterField label="Chi nhánh" htmlFor="redemption-branchId">
+        <PageFilterSelect id="redemption-branchId" name="branchId">
+          <option value="">Tất cả chi nhánh</option>
+          {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Trạng thái" htmlFor="redemption-status">
+        <PageFilterSelect id="redemption-status" name="status">
+          <option value="">Tất cả trạng thái</option>
+          <option value="APPLIED">Đã áp dụng</option>
+          <option value="RELEASED">Đã hoàn lượt</option>
+        </PageFilterSelect>
+      </PageFilterField>
+      <PageFilterField label="Từ ngày" htmlFor="redemption-from">
+        <input className="form-input" id="redemption-from" name="from" type="date" onChange={event => setFromDate(event.target.value)} />
+      </PageFilterField>
+      <PageFilterField label="Đến ngày" htmlFor="redemption-to">
+        <input className="form-input" id="redemption-to" name="to" type="date" min={fromDate} />
+      </PageFilterField>
+    </PageFilter>
+    {query.loading ? <p role="status">Đang tải lịch sử…</p> :
+      !query.data ? <InventoryError message={query.error} retry={query.reload} /> : <>
+        {!rows?.length && <p>{Object.values(filters).some(Boolean) ? "Không có lượt dùng phù hợp." : "Chưa có lượt dùng."}</p>}
+        <ul className="space-y-3 text-sm">
+          {rows?.map(item => <li key={item.id}>
+            <strong>Mã đơn: {item.order.code}</strong> · {item.branch.code} · {formatCurrency(item.discountVnd)}
+            <p>Đã áp dụng · {operationDate(item.createdAt)}</p>
+            {item.status === "RELEASED" && <p>Đã hoàn lượt{item.releasedAt && ` · ${operationDate(item.releasedAt)}`}</p>}
+          </li>)}
+        </ul>
+        <OperationsPager page={page} total={query.data.total} onChange={setPage} />
+      </>}
   </>;
 }

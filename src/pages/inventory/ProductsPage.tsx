@@ -1,3 +1,9 @@
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import RowActions from "../../components/common/RowActions";
+import Modal from "../../components/common/Modal";
+import { canOperate } from "../shared/operations-api";
+import { InventoryError, useInventorySave } from "./inventory-ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import DataTable from "../../components/common/DataTable";
@@ -11,7 +17,7 @@ import {
   KpiStrip,
   MiniProgress,
   ScopeBadge,
-  SideDrawer,
+  DetailModal,
   SortableTh,
   SortMenu,
   StatusPill,
@@ -24,7 +30,6 @@ import {
 import {
   can,
   canAtBranch,
-  homePath,
   isCashier,
   isManager,
   isWarehouse,
@@ -38,8 +43,8 @@ import {
   getBranchProducibleSummary,
   matchIngredientInProduct,
 } from "../shared/recipe-helpers";
-import { applyOriginalProductLock, approveAndActivateOriginalProduct, useOriginalCatalog } from "./useOriginalCatalog";
-import { inventoryError } from "./inventory-api";
+import { applyOriginalProductLock, approveAndActivateOriginalProduct, approvePendingRecipes, useOriginalCatalog } from "./useOriginalCatalog";
+import { deleteProduct, inventoryError } from "./inventory-api";
 
 type ProductSortKey =
   | "name-asc"
@@ -66,6 +71,8 @@ const STATUS_LABEL: Record<ProductStatus, string> = {
   inactive: "Ngừng bán",
   "pending-recipe": "Chờ duyệt CT",
 };
+
+type ProductAction = "delete" | "approve" | "activate";
 
 const STATUS_TONE: Record<ProductStatus, PillTone> = {
   active: "success",
@@ -111,11 +118,17 @@ export default function ProductsPage() {
     useOriginalCatalog("products", undefined, recipeScope);
   const selected = data.products.find((product) => product.id === picked?.id) ?? picked;
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    product: Product;
+    action: ProductAction;
+  }>();
   // shortcut: the list API omits createdAt, so use date filters only when it returns dates for the whole list.
   const hasCreationDates = records?.data.products.every((product) => !!product.createdAt) ?? false;
   const status = ui.status === "recent30" && !hasCreationDates ? "all" : ui.status;
-  const sortBy = !hasCreationDates && (ui.sortBy === "newest" || ui.sortBy === "oldest") ? "name-asc" : ui.sortBy;
+  const sortBy = SORT_OPTIONS.some(option => option.key === ui.sortBy) &&
+    (hasCreationDates || (ui.sortBy !== "newest" && ui.sortBy !== "oldest"))
+    ? ui.sortBy
+    : "name-asc";
   const locksKnownAtScope = locksComplete || (activeBranch !== "ALL" && !!records?.locks.has(activeBranch));
 
   const canManageProducts = !isCashier() && !isWarehouse() && can("product.manage");
@@ -287,15 +300,6 @@ export default function ProductsPage() {
     setCheckedIds([]);
   }
 
-  async function approveProductRecipes(product: Product) {
-    if (!canManageProducts) return;
-    try {
-      await approveAndActivateOriginalProduct(product.id);
-      toast.success("Đã duyệt công thức và mở bán.");
-    } catch (error) { toast.error(inventoryError(error)); }
-    finally { reload(); }
-  }
-
   const chips = [
     ...(ui.ingredientId !== "ALL" && selectedIng
       ? [
@@ -336,11 +340,11 @@ export default function ProductsPage() {
         },
       ]
       : []),
-    ...(ui.sortBy !== "name-asc"
+    ...(sortBy !== "name-asc"
       ? [
         {
           id: "sort",
-          label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === ui.sortBy)?.label ?? ui.sortBy}`,
+          label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === sortBy)?.label ?? sortBy}`,
           onRemove: () => setUi((p) => ({ ...p, sortBy: "name-asc" })),
         },
       ]
@@ -353,16 +357,10 @@ export default function ProductsPage() {
     allVisibleIds.length > 0 && allVisibleIds.every((id) => checkedIds.includes(id));
 
   return (
-    <div onClick={() => setOpenMenuId(null)}>
+    <div>
       <div className="page-header !mb-4">
         <div>
-          <nav className="breadcrumb" aria-label="Đường dẫn trang">
-            <Link to={homePath()}>Trang chủ</Link>
-            <span className="sep">/</span>
-            <span>Kho hàng</span>
-            <span className="sep">/</span>
-            <span className="current">Sản phẩm</span>
-          </nav>
+          <ManagementBreadcrumb />
           <h1 className="page-title">Danh mục sản phẩm theo chi nhánh</h1>
           <p className="page-subtitle">
             Kiểm soát danh mục mở bán, định mức nguyên liệu F0/F1 và số ly có thể pha tại quầy từng chi nhánh.
@@ -386,7 +384,7 @@ export default function ProductsPage() {
       </div>
 
       {/* Scope Bar */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-4">
+      <PageFilter label="Phạm vi dữ liệu">
         <ScopeBadge
           branchScope={branchScope}
           value={activeBranch}
@@ -396,12 +394,12 @@ export default function ProductsPage() {
           }}
           stores={data.stores}
           allLabel="Toàn chuỗi (12 CN)"
+          info={<InfoTip
+              title="Quy tắc thực đơn theo chi nhánh"
+            summary="Mặc định mỗi chi nhánh chỉ thấy các món đang mở bán tại quầy của mình. Món đang tạm khóa được ẩn đi để tránh nhầm lẫn, bật 'Hiện món tạm khóa' để kiểm tra."
+          />}
         />
-        <InfoTip
-          title="Quy tắc thực đơn theo chi nhánh"
-          summary="Mặc định mỗi chi nhánh chỉ thấy các món đang mở bán tại quầy của mình. Món đang tạm khóa được ẩn đi để tránh nhầm lẫn, bật 'Hiện món tạm khóa' để kiểm tra."
-        />
-      </div>
+      </PageFilter>
 
       {/* Stat Cards (app.css .stat-card) */}
       <KpiStrip
@@ -414,25 +412,15 @@ export default function ProductsPage() {
             icon: "cup",
             tone: "success",
             valueTone: "success",
-            active: ui.status === "active",
-            onClick: () =>
-              setUi((p) => ({ ...p, status: p.status === "active" ? "all" : "active" })),
           },
           {
             key: "locked",
             label: activeBranch === "ALL" ? "Có CN tạm khóa" : `Tạm khóa (${activeBranch})`,
             value: locksKnownAtScope ? String(kpiCounts.locked) : "—",
-            subLabel: ui.showLocked ? "Đang hiện món khóa" : "Nhấn để hiện món khóa",
+            subLabel: "Tạm khóa theo chi nhánh",
             icon: "warning",
             tone: "warning",
             valueTone: kpiCounts.locked > 0 ? "warning" : "default",
-            active: ui.showLocked,
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                showLocked: !p.showLocked,
-                status: "all",
-              })),
           },
           {
             key: "pending",
@@ -442,32 +430,21 @@ export default function ProductsPage() {
             icon: "clock",
             tone: "info",
             valueTone: kpiCounts.pending > 0 ? "warning" : "default",
-            active: ui.status === "pending-recipe",
-            onClick: () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "pending-recipe" ? "all" : "pending-recipe",
-              })),
           },
           {
             key: "recent",
             label: "Mới 30 ngày qua",
             value: hasCreationDates ? String(kpiCounts.recent30) : "—",
-            subLabel: hasCreationDates ? `${data.ingredients.length} nguyên liệu F0/F1` : "BE chưa cung cấp ngày tạo",
+            subLabel: hasCreationDates ? `${data.ingredients.length} nguyên liệu F0/F1` : "Chưa có ngày tạo",
             icon: "box",
             tone: "primary",
-            active: status === "recent30",
-            onClick: hasCreationDates ? () =>
-              setUi((p) => ({
-                ...p,
-                status: p.status === "recent30" ? "all" : "recent30",
-              })) : undefined,
           },
         ]}
       />
 
-      {/* Sticky FilterBar */}
+      {/* Bộ lọc danh sách */}
       <FilterBar
+        className="product-filters"
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên món, mã SP hoặc nguyên liệu (vd: trà xanh)..."
@@ -493,57 +470,60 @@ export default function ProductsPage() {
         }
         filters={
           <>
-            <select
-              aria-label="Lọc nhóm món"
-              value={ui.category}
-              onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="all">Tất cả nhóm</option>
-              {data.categories
-                .filter((c) => c.active)
-                .map((c) => (
-                  <option key={c.id} value={c.key}>
-                    {c.name}
+            <PageFilterField label="Nhóm món">
+              <PageFilterSelect
+                aria-label="Lọc nhóm món"
+                value={ui.category}
+                onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
+              >
+                <option value="all">Tất cả nhóm</option>
+                {data.categories
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.id} value={c.key}>
+                      {c.name}
+                    </option>
+                  ))}
+              </PageFilterSelect>
+            </PageFilterField>
+
+            <PageFilterField label="Nguyên liệu">
+              <PageFilterSelect
+                aria-label="Kiểm tra món chứa nguyên liệu"
+                value={ui.ingredientId}
+                onFocus={() => {
+                  setIngredientLookup(true);
+                  if (productRecipesError) reloadProductRecipes();
+                }}
+                onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
+              >
+                <option value="ALL">Tất cả nguyên liệu</option>
+                {data.ingredients.map((ing) => (
+                  <option key={ing.id} value={ing.id}>
+                    {ing.code} · {ing.name} ({ing.tier ?? "F0"})
                   </option>
                 ))}
-            </select>
+              </PageFilterSelect>
+            </PageFilterField>
 
-            <select
-              aria-label="Kiểm tra món chứa nguyên liệu"
-              value={ui.ingredientId}
-              onFocus={() => {
-                setIngredientLookup(true);
-                if (productRecipesError) reloadProductRecipes();
-              }}
-              onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)] max-w-[185px]"
-            >
-              <option value="ALL">Lọc theo nguyên liệu: Tất cả</option>
-              {data.ingredients.map((ing) => (
-                <option key={ing.id} value={ing.id}>
-                  {ing.code} · {ing.name} ({ing.tier ?? "F0"})
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Lọc trạng thái"
-              value={status}
-              onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs text-[var(--text)]"
-            >
-              <option value="all">Mọi trạng thái</option>
-              {hasCreationDates && <option value="recent30">Mới 30 ngày qua</option>}
-              {Object.entries(STATUS_LABEL).map(([k, lbl]) => (
-                <option key={k} value={k}>
-                  {lbl}
-                </option>
-              ))}
-            </select>
+            <PageFilterField label="Trạng thái">
+              <PageFilterSelect
+                aria-label="Lọc trạng thái"
+                value={status}
+                onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
+              >
+                <option value="all">Mọi trạng thái</option>
+                {hasCreationDates && <option value="recent30">Mới 30 ngày qua</option>}
+                {Object.entries(STATUS_LABEL).map(([k, lbl]) => (
+                  <option key={k} value={k}>
+                    {lbl}
+                  </option>
+                ))}
+              </PageFilterSelect>
+            </PageFilterField>
 
             {activeBranch !== "ALL" && (
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 h-8 text-xs text-[var(--text)] cursor-pointer whitespace-nowrap">
+              <label className="page-filter-checkbox">
                 <input
                   type="checkbox"
                   checked={ui.showLocked}
@@ -629,7 +609,7 @@ export default function ProductsPage() {
                 ? `Không có món phù hợp tại ${activeBranch} (hoặc món đang tạm khóa).`
                 : "Không tìm thấy sản phẩm phù hợp với bộ lọc."
             }
-            actionLabel="Xóa bộ lọc"
+            actionLabel="Xóa lọc"
             onAction={() =>
               setUi((p) => ({
                 ...p,
@@ -664,7 +644,7 @@ export default function ProductsPage() {
                     fieldHint="product.name / product.code"
                     ascKey="name-asc"
                     descKey="name-desc"
-                    currentSort={ui.sortBy}
+                    currentSort={sortBy}
                     onSort={(k) => setUi((p) => ({ ...p, sortBy: k as ProductSortKey }))}
                   />
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Nhóm</th>
@@ -694,7 +674,7 @@ export default function ProductsPage() {
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
                     Trạng thái
                   </th>
-                  <th className="w-12 px-3 py-2.5 text-right font-semibold">⋯</th>
+                  <th scope="col" className="w-24 px-3 py-2.5 text-center font-semibold whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -834,76 +814,71 @@ export default function ProductsPage() {
                         <StatusPill label={displayStatus.label} tone={displayStatus.tone} />
                       </td>
                       <td
-                        className={`px-3 ${rowPadding} text-right relative`}
+                        className={`px-3 ${rowPadding} text-center relative`}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          aria-label={`Thao tác ${product.name}`}
-                          onClick={() =>
-                            setOpenMenuId((cur) =>
-                              cur === product.id ? null : product.id,
-                            )
-                          }
+                        <RowActions
+                          label={`Thao tác ${product.name}`}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
                         >
-                          ⋯
-                        </button>
-                        {openMenuId === product.id && (
-                          <div className="absolute right-3 top-full mt-1 z-40 w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl text-left text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setSelected(product)}
+                            className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                          >
+                            Xem chi tiết
+                          </button>
+                          {canManageProducts && (
                             <button
                               type="button"
                               onClick={() => {
-                                setOpenMenuId(null);
-                                setSelected(product);
+                                navigate(`/inventory/products/new?edit=${encodeURIComponent(product.id)}`);
                               }}
                               className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
                             >
-                              Xem chi tiết
+                              Chỉnh sửa món
                             </button>
-                            {canManageProducts && (
+                          )}
+                          {(canLockAtBranch || canAdminLock) &&
+                            activeBranch !== "ALL" &&
+                            (product.status === "active" || product.status === "branch-locked") && (
                               <button
                                 type="button"
+                                disabled={!records?.locks.has(activeBranch)}
                                 onClick={() => {
-                                  setOpenMenuId(null);
-                                  navigate(`/inventory/products/new?edit=${encodeURIComponent(product.id)}`);
+                                  toggleBranchLockFor(product, activeBranch);
                                 }}
-                                className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                                className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)] text-amber-700 dark:text-amber-300"
                               >
-                                Chỉnh sửa món
+                                {isLockedAtActive
+                                  ? `Mở bán tại ${activeBranch}`
+                                  : `Khóa bán tại ${activeBranch}`}
                               </button>
                             )}
-                            {(canLockAtBranch || canAdminLock) &&
-                              activeBranch !== "ALL" &&
-                              (product.status === "active" || product.status === "branch-locked") && (
-                                <button
-                                  type="button"
-                                  disabled={!records?.locks.has(activeBranch)}
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    toggleBranchLockFor(product, activeBranch);
-                                  }}
-                                  className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)] text-amber-700 dark:text-amber-300"
-                                >
-                                  {isLockedAtActive
-                                    ? `Mở bán tại ${activeBranch}`
-                                    : `Khóa bán tại ${activeBranch}`}
-                                </button>
-                              )}
-                            {can("product.manage") && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  navigate("/production/recipes");
-                                }}
-                                className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
-                              >
-                                Xem công thức BOM
-                              </button>
-                            )}
-                          </div>
-                        )}
+                          {can("product.manage") && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigate("/production/recipes");
+                              }}
+                              className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                            >
+                              Xem công thức BOM
+                            </button>
+                          )}
+                          {canOperate("catalog.approve") && (
+                            <button type="button" className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
+                              onClick={() => setConfirmation({ product, action: "approve" })}>
+                              Duyệt công thức
+                            </button>
+                          )}
+                          {canManageProducts && product.status === "pending-recipe" && (
+                            <button type="button" className="w-full rounded-lg px-2.5 py-1.5 text-left text-[var(--danger)] hover:bg-[var(--background)]"
+                              onClick={() => setConfirmation({ product, action: "delete" })}>
+                              Xóa nhanh
+                            </button>
+                          )}
+                        </RowActions>
                       </td>
                     </tr>
                   );
@@ -942,9 +917,21 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {/* Detail Slide-over Drawer */}
-      <SideDrawer
-        isOpen={selected !== null}
+      {confirmation && (
+        <ProductConfirmation {...confirmation}
+          onClose={() => setConfirmation(undefined)}
+          onSaved={() => {
+            setConfirmation(undefined);
+            setSelected(null);
+            setCheckedIds(ids => ids.filter(id => id !== confirmation.product.id));
+            reload();
+          }}
+        />
+      )}
+
+      {/* Chi tiết sản phẩm */}
+      <DetailModal
+        isOpen={selected !== null && !confirmation}
         onClose={() => setSelected(null)}
         title={selected?.name ?? ""}
         subtitle={
@@ -1001,7 +988,7 @@ export default function ProductsPage() {
                       : `Khóa bán tại ${activeBranch}`}
                   </button>
                 )}
-              {canManageProducts &&
+              {canManageProducts && canOperate("catalog.approve") &&
                 (selected.status === "pending-recipe" ||
                   data.recipes.some(
                     (r) => r.productId === selected.id && r.status !== "approved",
@@ -1009,7 +996,7 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => approveProductRecipes(selected)}
+                    onClick={() => setConfirmation({ product: selected, action: "activate" })}
                   >
                     Duyệt công thức &amp; Mở bán
                   </button>
@@ -1145,7 +1132,56 @@ export default function ProductsPage() {
             )}
           </div>
         )}
-      </SideDrawer>
+      </DetailModal>
     </div>
+  );
+}
+
+function ProductConfirmation({ product, action, onClose, onSaved }: {
+  product: Product;
+  action: ProductAction;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { saving, error, run } = useInventorySave();
+  const toast = useToast();
+  const deleting = action === "delete";
+  const title = deleting ? "Xóa nhanh" : action === "activate" ? "Duyệt công thức và mở bán" : "Duyệt công thức";
+  function confirm() {
+    void run(async () => {
+      if (deleting) {
+        await deleteProduct(product.id);
+        toast.success("Đã xóa bản nháp.");
+      } else if (action === "activate") {
+        await approveAndActivateOriginalProduct(product.id);
+        toast.success("Đã duyệt công thức và mở bán.");
+      } else {
+        const count = await approvePendingRecipes(product.id);
+        if (!count) {
+          toast.warning("Món này không có công thức đang chờ duyệt.");
+          onClose();
+          return;
+        }
+        toast.success(`Đã duyệt ${count} công thức.`);
+      }
+      onSaved();
+    });
+  }
+  return (
+    <Modal isOpen title={title} size="sm" closeOnBackdrop={false} onClose={() => { if (!saving) onClose(); }}>
+      <div className="space-y-4">
+        <p className="text-sm">
+          {deleting ? "Xóa bản nháp" : action === "activate" ? "Duyệt công thức và mở bán" : "Duyệt tất cả công thức đang chờ của món"}{" "}
+          <strong>{product.name}</strong> ({product.code})?{deleting && " Thao tác này không thể hoàn tác."}
+        </p>
+        <InventoryError message={error} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Hủy</button>
+          <button type="button" className={deleting ? "btn btn-danger" : "btn btn-primary"} disabled={saving} onClick={confirm}>
+            {saving ? "Đang xử lý…" : deleting ? "Xác nhận xóa" : "Xác nhận duyệt"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

@@ -136,6 +136,20 @@ const SECTIONS: readonly SidebarSection[] = [
   },
 ];
 
+// Breadcrumbs use the same labels as the navigation menu.
+export function sidebarPage(path: string) {
+  for (const section of SECTIONS) {
+    for (const entry of section.entries) {
+      if (isGroup(entry)) {
+        const child = entry.children.find(item => item.to === path);
+        if (child) return { label: child.label, group: entry.label };
+      } else if (entry.to === path) {
+        return { label: entry.label };
+      }
+    }
+  }
+}
+
 function NavIcon({ children, className = "flex-shrink-0" }: { children: ReactNode; className?: string }) {
   return <svg className={className} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 }

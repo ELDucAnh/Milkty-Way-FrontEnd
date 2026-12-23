@@ -1,12 +1,21 @@
+import { seedStaff } from "./fixtures/staff.mjs";
+import { sampleOrder } from "./sales-fixture.mjs";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-const result = await build({stdin:{contents:`export * as auth from './src/utils/auth'; export * as shifts from './src/pages/shared/cash-shifts-store'; export * as workflow from './src/pages/shared/cash-shift-workflow'; export * as rules from './src/pages/shared/cash-shift-rules'; export * as sales from './src/pages/shared/sales-orders-store'; export * as demo from './src/pages/shared/business-demo';`,resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm'});
+const result = await build({stdin:{contents:`import "./scripts/fixtures/catalogue"; export * as auth from './src/utils/auth'; export * as shifts from './src/pages/shared/cash-shifts-store'; export * as workflow from './src/pages/shared/cash-shift-workflow'; export * as rules from './src/pages/shared/cash-shift-rules'; export * as sales from './src/pages/shared/sales-orders-store'; export * as demo from './src/pages/shared/business-demo';`,resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm'});
 const {auth,shifts,workflow:w,rules,sales,demo}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 class Storage { map=new Map(); fail=false; getItem(k){return this.map.get(k)??null} setItem(k,v){if(this.fail)throw Error('write failed');this.map.set(k,String(v))} removeItem(k){this.map.delete(k)} clear(){this.map.clear();this.fail=false} }
 globalThis.localStorage=new Storage();globalThis.sessionStorage=new Storage();
 const manager={email:'ql.cn01@milktyway.vn',password:'123456'};
 const login=(email='anh.lqt@milktyway.vn')=>{assert(auth.loginByEmail(email,'123456',false));return auth.currentStaff().staffId};
-function reset(){localStorage.clear();sessionStorage.clear();localStorage.setItem(shifts.STORAGE_SHIFTS,'[]');localStorage.setItem(sales.STORAGE_ORDERS,'[]');return login()}
+const stock = {
+  ingredients: [{ id: "tea", name: "Trà", baseUnit: "g" }],
+  lots: [{ id: "lot", location: "counter", locationId: "CN01", ingredientId: "tea", lotCode: "L1", quantity: 100 }],
+};
+function reset(){localStorage.clear();
+  seedStaff(auth);
+  localStorage.setItem(demo.DEMO_STORAGE_KEY, JSON.stringify(stock));
+  sessionStorage.clear();localStorage.setItem(shifts.STORAGE_SHIFTS,'[]');localStorage.setItem(sales.STORAGE_ORDERS,'[]');return login()}
 const sample={lotId:'lot',ingredientId:'i',ingredientName:'Trà',lotCode:'L1',unit:'g',theoretical:100,counted:98,recounted:null,reason:''};
 assert.equal(rules.validateShiftInventory(sample).finalBand,'pass');
 assert.equal(rules.validateShiftInventory({...sample,counted:95,reason:'Hao hụt'}).finalBand,'explain');
@@ -45,7 +54,8 @@ const React = requireUi('react');
 const { renderToStaticMarkup } = requireUi('react-dom/server');
 const { MemoryRouter } = requireUi('react-router-dom');
 const ui = await build({
-  stdin: {contents: `
+  stdin: {contents: `import "./scripts/fixtures/catalogue";
+    export * as uiAuth from './src/utils/auth';
     export {default as Inbox} from './src/pages/sales/CashShiftReconciliationInbox';
     export {default as Shifts} from './src/pages/sales/ShiftsPage';
     export {ToastContext as Toast} from './src/components/common/toast-context';
@@ -54,7 +64,8 @@ const ui = await build({
 });
 const uiModule = {exports:{}};
 new Function('module','exports','require',ui.outputFiles[0].text)(uiModule,uiModule.exports,requireUi);
-const {Inbox, Shifts, Toast} = uiModule.exports;
+const {Inbox, Shifts, Toast, uiAuth} = uiModule.exports;
+seedStaff(uiAuth);
 const render = (component,url) => renderToStaticMarkup(React.createElement(MemoryRouter,
   {initialEntries:[url]}, React.createElement(Toast.Provider,{value:{}},React.createElement(component))));
 login(manager.email);
@@ -78,9 +89,9 @@ actor=login();shift=open(actor);const mgr=login(manager.email);const q2=open(mgr
 actor=login();assert.throws(()=>w.requestCashShiftClose(closeInput(actor,q2)));
 // Cash is linked to exact shift/branch/counter. Unlinked history and card payments are excluded.
 localStorage.setItem(sales.STORAGE_ORDERS,JSON.stringify([
- {...sales.INITIAL_ORDERS[1],id:'match',shiftId:shift.id,branchId:'CN01',counterId:'POS01',payment:'paid',paymentMethod:'cash',total:39000},
- {...sales.INITIAL_ORDERS[1],id:'legacy',branchId:'CN01',payment:'paid',paymentMethod:'cash',total:999999},
- {...sales.INITIAL_ORDERS[1],id:'card',shiftId:shift.id,branchId:'CN01',counterId:'Q1',payment:'paid',paymentMethod:'card',total:100000},
+ {...sampleOrder,id:'match',shiftId:shift.id,branchId:'CN01',counterId:'POS01',payment:'paid',paymentMethod:'cash',total:39000},
+ {...sampleOrder,id:'legacy',branchId:'CN01',payment:'paid',paymentMethod:'cash',total:999999},
+ {...sampleOrder,id:'card',shiftId:shift.id,branchId:'CN01',counterId:'Q1',payment:'paid',paymentMethod:'card',total:100000},
 ]));assert.deepEqual(w.getShiftCashSummary(shift),{cashSales:39000,expectedCash:539000});
 // Cash >20k requires explicit second-party recount, even if all inventory counts match.
 w.requestCashShiftClose(closeInput(actor,shift,{countedCash:560000,note:'Lệch két cần đồng kiểm'}));pending=latest(shift.id);
@@ -97,8 +108,10 @@ assert.equal(latest(shift.id).audit.handover.second.staffId,leadId);
 actor=reset();shift=open(actor);let input=closeInput(actor,shift);
 localStorage.setItem(sales.CHECKOUT_PENDING_KEY,'pending');assert.throws(()=>w.requestCashShiftClose(input));localStorage.removeItem(sales.CHECKOUT_PENDING_KEY);
 localStorage.fail=true;assert.throws(()=>w.requestCashShiftClose(input));localStorage.fail=false;assert.equal(latest(shift.id).status,'open');
-const inventory=structuredClone(demo.INITIAL_DEMO_STATE);inventory.lots.find(l=>l.id===input.inventory[0].lotId).quantity+=1;localStorage.setItem(demo.DEMO_STORAGE_KEY,JSON.stringify(inventory));assert.throws(()=>w.requestCashShiftClose(input));
+const inventory=structuredClone(stock);inventory.lots.find(l=>l.id===input.inventory[0].lotId).quantity+=1;localStorage.setItem(demo.DEMO_STORAGE_KEY,JSON.stringify(inventory));assert.throws(()=>w.requestCashShiftClose(input));
 localStorage.removeItem(demo.DEMO_STORAGE_KEY);
+assert.throws(() => w.loadShiftInventoryManifest("CN01"));
+localStorage.setItem(demo.DEMO_STORAGE_KEY, JSON.stringify(stock));
 const legacy={...shift,openedByStaffId:undefined,staffName:'Tên lịch sử'};localStorage.setItem(shifts.STORAGE_SHIFTS,JSON.stringify([legacy]));assert.throws(()=>w.requestCashShiftClose(closeInput(actor,legacy)));
 w.confirmLegacyShiftOpener({actorStaffId:actor,snapshot:legacy,openerStaffId:actor,manager});assert.equal(latest(shift.id).staffName,'Tên lịch sử');assert(latest(shift.id).audit.legacyOpenerConfirmation);
 localStorage.setItem(shifts.STORAGE_SHIFTS,'[]');assert.deepEqual(shifts.loadCashShifts(),[]);

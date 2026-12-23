@@ -1,7 +1,7 @@
-import { Link, useLocation } from "react-router-dom";
+import ManagementBreadcrumb from "../components/common/ManagementBreadcrumb";
+import { useLocation } from "react-router-dom";
 import Badge from "../components/common/Badge";
 import { navigationItems } from "../routes/navigation";
-import { homePath } from "../utils/auth";
 
 export default function ModulePendingPage() {
     const { pathname } = useLocation();
@@ -14,19 +14,7 @@ export default function ModulePendingPage() {
         <>
             <div className="page-header">
                 <div>
-                    <nav className="breadcrumb" aria-label="Đường dẫn trang">
-                        {pathname !== "/dashboard" && (
-                            <>
-                                <Link to={homePath()}>Trang chủ</Link>
-                                <span className="sep" aria-hidden="true">
-                                    /
-                                </span>
-                            </>
-                        )}
-                        <span className="current" aria-current="page">
-                            {title}
-                        </span>
-                    </nav>
+                    <ManagementBreadcrumb fallback={title} />
 
                     <h1 className="page-title">{title}</h1>
                     <p className="page-subtitle">

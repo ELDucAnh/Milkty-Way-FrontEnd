@@ -6,7 +6,7 @@ export async function readOperation<T>(path: string) {
   return (await staffRequest<T>(path)).data;
 }
 
-export async function writeOperation<T = unknown>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown) {
+export async function writeOperation<T = unknown>(path: string, method: "PUT" | "POST" | "PATCH" | "DELETE", body?: unknown) {
   return (await staffRequest<T>(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })).data;
 }
 
@@ -47,3 +47,18 @@ export const staffRoleLabels = {
 } satisfies Record<BackendStaff["role"], string>;
 
 export type StaffRow = Omit<BackendStaff, "kind" | "permissions">;
+
+export const listStaff = () => allOperationRows<StaffRow>((page, size) => operationPage("/users", page, {}, size));
+
+// Names are optional display data. Keep the underlying record available if /users fails.
+export async function loadStaffNames(ids: (string | null | undefined)[]) {
+  const actor = getBackendStaff();
+  const names = new Map<string, string>();
+  if (actor) names.set(actor.id, actor.fullName);
+  if (canOperate("users.read") && ids.some(id => id && !names.has(id))) {
+    for (const person of await listStaff().catch(() => [])) {
+      if (person.fullName?.trim()) names.set(person.id, person.fullName);
+    }
+  }
+  return names;
+}

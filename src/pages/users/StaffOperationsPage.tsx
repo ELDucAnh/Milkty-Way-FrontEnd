@@ -1,4 +1,5 @@
 import { branchTerminal } from "../../utils/branch-terminal";
+import RosterButton from "./RosterButton";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -17,7 +18,7 @@ const subordinate = (role: StaffRow["role"]) => role === "POS_STAFF" || role ===
 export function StaffPermissionsPage() {
   const staff = getBackendStaff();
   return <div className="space-y-5">
-    <InventoryHeader title="Quyền của tài khoản" subtitle="Quyền hiện hành do backend cấp cho phiên đăng nhập.">
+    <InventoryHeader title="Quyền của tài khoản" subtitle="Các quyền của bạn trong phiên đăng nhập này.">
       <Link className="btn btn-secondary" to="/users">Danh sách nhân viên</Link>
     </InventoryHeader>
     {staff && <section className="card space-y-3 p-4">
@@ -47,7 +48,9 @@ export default function StaffOperationsPage() {
   const canManage = (record: StaffRow) => actor?.id !== record.id && (admin || subordinate(record.role));
 
   return <div className="space-y-5">
-    <InventoryHeader title="Nhân viên" subtitle="Xem tài khoản, cập nhật quyền truy cập và phân công theo phạm vi quản lý." />
+    <InventoryHeader title="Nhân viên" subtitle="Xem tài khoản, cập nhật quyền truy cập và phân công theo phạm vi quản lý.">
+      <RosterButton management />
+    </InventoryHeader>
     <InventoryError message={query.error} retry={query.reload} />
     <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
     <section className="card overflow-hidden">

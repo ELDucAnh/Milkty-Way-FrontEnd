@@ -8,16 +8,11 @@ export default function LoginPage() {
   const toast = useToast();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("long.nh@milktyway.vn");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [pending, setPending] = useState(false);
-
-  function handleQuickSelect(targetEmail: string) {
-    setEmail(targetEmail);
-    setPassword("");
-  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -140,40 +135,6 @@ export default function LoginPage() {
             Đăng Nhập Vào Hệ Thống
           </button>
         </form>
-
-        <div className="auth-divider text-center mt-4 pt-3 border-t border-[var(--border)]">
-          <span className="text-[13px] text-[var(--muted)]">Chưa có tài khoản nội bộ? </span>
-          <Link to="/register" className="text-[13px] text-[#22B573] font-semibold no-underline hover:underline">
-            Đăng ký tài khoản
-          </Link>
-        </div>
-      </div>
-
-      {/* Demo credentials cho các vai trò */}
-      <div className="auth-demo-box mt-4 p-3 bg-white/80 dark:bg-zinc-800/80 rounded-xl border border-[var(--border)] text-xs shadow-sm">
-        <div className="font-bold text-[var(--text)] mb-1.5">
-          Chọn nhanh tài khoản mẫu (Tự động nhận diện vai trò &amp; chi nhánh):
-        </div>
-        <div className="text-[var(--muted)] space-y-1">
-          {[
-            { role: "Chủ Doanh Nghiệp", email: "long.nh@milktyway.vn", note: "Toàn chuỗi" },
-            { role: "Quản Lý CN", email: "ha.tt@milktyway.vn", note: "CN05 Hàng Xanh" },
-            { role: "Thu Ngân POS", email: "anh.lqt@milktyway.vn", note: "CN01 POS Quầy 1" },
-            { role: "Thủ Kho FEFO", email: "khoa.vm@milktyway.vn", note: "Kho Tổng & Điều Phối CN" },
-          ].map((acc) => (
-            <button
-              key={acc.email}
-              type="button"
-              onClick={() => handleQuickSelect(acc.email)}
-              className="block w-full text-left rounded-md px-1.5 py-0.5 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer"
-            >
-              • <strong>{acc.role}:</strong> <span className="text-[var(--primary)] underline">{acc.email}</span> ({acc.note})
-            </button>
-          ))}
-          <div className="text-emerald-600 font-semibold mt-1">
-            Mật khẩu thử nghiệm: <strong>Dùng mật khẩu backend local</strong>
-          </div>
-        </div>
       </div>
     </div>
   );

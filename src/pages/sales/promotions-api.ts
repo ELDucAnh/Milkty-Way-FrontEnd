@@ -46,6 +46,14 @@ export type Promotion = Omit<PromotionFields, "productId" | "categoryId" | "bran
 export const listPromotions = () => allOperationRows<Promotion>((page, size) =>
     operationPage("/promotions", page, {}, size));
 export const promotionDetail = (id: string) => readOperation<Promotion>(`/promotions/${id}`);
+export const availableCounterPromotions = (branchId: string) =>
+    readOperation<Pick<Promotion, "code" | "name">[]>(
+        "/promotions/available?" + new URLSearchParams({ branchId, channel: "COUNTER" }),
+    );
+export function deletePromotionDraft(row: Promotion) {
+    if (row.status !== "DRAFT") throw new Error("Chỉ được xóa khuyến mãi nháp.");
+    return writeOperation<void>(`/promotions/${row.id}?lockVersion=${row.lockVersion}`, "DELETE");
+}
 export const activatePromotion = (row: Promotion) =>
     writeOperation<Promotion>(`/promotions/${row.id}/activate`, "POST", { lockVersion: row.lockVersion });
 
