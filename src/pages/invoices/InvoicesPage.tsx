@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { RETURNS_CHANGED } from "../shared/sales-returns-store";
 import { can, isBranchScoped, isCashier, scopedBranch } from "../../utils/auth";
@@ -317,8 +317,7 @@ export default function InvoicesPage() {
           />
         </PageFilterField>
         <PageFilterField label="Chi nhánh" htmlFor="invoice-branch">
-          <select
-          className="form-input form-select"
+          <PageFilterSelect
           id="invoice-branch"
           disabled={isBranchScoped()} value={scopedBranch() ?? selectedBranch}
           onChange={(e) => setSelectedBranch(e.target.value)}
@@ -329,11 +328,10 @@ export default function InvoicesPage() {
               {b.code} - {b.name}
             </option>
           ))}
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Loại hóa đơn" htmlFor="invoice-type">
-          <select
-          className="form-input form-select"
+          <PageFilterSelect
           id="invoice-type"
           value={selectedType}
           onChange={(e) => setSelectedType(e.target.value)}
@@ -343,11 +341,10 @@ export default function InvoicesPage() {
           <option value="Giao Hàng">Giao Hàng Online</option>
           <option value="Đơn Sỉ B2B">Đơn Bán Sỉ (B2B)</option>
           <option value="Hoàn Tiền">Biên Lai Hoàn Tiền</option>
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Trạng thái" htmlFor="invoice-status">
-          <select
-          className="form-input form-select"
+          <PageFilterSelect
           id="invoice-status"
           value={selectedStatus}
           onChange={(e) => setSelectedStatus(e.target.value)}
@@ -358,7 +355,7 @@ export default function InvoicesPage() {
           <option value="Chờ Thanh Toán">Chờ Thanh Toán</option>
           <option value="Hoàn Một Phần / Đã Điều Chỉnh">Hoàn Một Phần / Đã Điều Chỉnh</option>
           <option value="Đã Hoàn Tiền">Đã Hoàn Tiền</option>
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         </PageFilter>
       {/* Bảng hóa đơn */}

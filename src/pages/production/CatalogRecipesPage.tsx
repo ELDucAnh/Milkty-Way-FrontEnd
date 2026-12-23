@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -49,28 +49,28 @@ export default function CatalogRecipesPage() {
       footer={products.error && <div className="mt-3"><InventoryError message={products.error} retry={products.reload} /></div>}
     >
       <PageFilterField label="Đối tượng công thức" htmlFor="recipe-target">
-        <select id="recipe-target" className="form-input form-select" value={target} onChange={(event) => {
+        <PageFilterSelect id="recipe-target" value={target} onChange={(event) => {
           setTarget(event.target.value); setPage(1);
           if (event.target.value !== "VARIANT") setProductId("");
         }}>
           <option value="">Tất cả</option>
           {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
       <PageFilterField label="Trạng thái" htmlFor="recipe-workflow-status">
-        <select id="recipe-workflow-status" className="form-input form-select" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+        <PageFilterSelect id="recipe-workflow-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
           <option value="">Tất cả</option>
           {Object.entries(workflowStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
       <PageFilterField label="Món có công thức size" htmlFor="recipe-product">
-        <select id="recipe-product" className="form-input form-select" value={productId} onChange={(event) => {
+        <PageFilterSelect id="recipe-product" value={productId} onChange={(event) => {
           setProductId(event.target.value); setPage(1);
           if (event.target.value) setTarget("VARIANT");
         }}>
           <option value="">Tất cả</option>
           {products.data?.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
     </PageFilter>
     <section className="card overflow-hidden">

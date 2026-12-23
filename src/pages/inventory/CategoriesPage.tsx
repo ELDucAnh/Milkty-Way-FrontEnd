@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
@@ -50,11 +50,11 @@ export default function CategoriesPage() {
                     <input id="category-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nhóm..." />
                 </PageFilterField>
                 <PageFilterField label="Trạng thái" htmlFor="category-status">
-                    <select id="category-status" className="form-input form-select" value={status} onChange={(event) => setStatus(event.target.value)}>
+                    <PageFilterSelect id="category-status" value={status} onChange={(event) => setStatus(event.target.value)}>
                         <option value="all">Tất cả trạng thái</option>
                         <option value="active">Đang dùng</option>
                         <option value="inactive">Ngừng dùng</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
             </PageFilter>
 

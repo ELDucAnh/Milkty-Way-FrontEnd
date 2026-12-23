@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
@@ -99,11 +99,11 @@ export default function ReceiptsPage() {
                     <input id="receipt-history-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã phiếu, chứng từ, nguyên liệu, lô..." />
                 </PageFilterField>
                 <PageFilterField label="Chất lượng" htmlFor="receipt-history-quality">
-                    <select id="receipt-history-quality" className="form-input form-select" value={qualityFilter} onChange={(event) => setQualityFilter(event.target.value)}>
+                    <PageFilterSelect id="receipt-history-quality" value={qualityFilter} onChange={(event) => setQualityFilter(event.target.value)}>
                         <option value="all">Tất cả</option>
                         <option value="pass">Đạt</option>
                         <option value="fail">Cách ly / từ chối</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
 </PageFilter>
             <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap items-end justify-between gap-4"><h2 className="font-bold">Lịch sử kiểm nhận</h2></div><DataTable><table className="w-full min-w-[1050px] text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã phiếu", "Mã PO", "Chứng từ", "Ngày nhận", "Người nhận", "Nguyên liệu", "Lô", "Thực nhận", "Chất lượng", "Vị trí"].map((label) => <th key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>{historyRows.map(({ receipt, line }) => <tr key={`${receipt.id}-${line.id}`} className="border-t border-[var(--border)]"><td className="px-3 py-3 font-semibold">{receipt.code}</td><td className="px-3 py-3">{data.purchaseOrders.find((order) => order.id === receipt.purchaseOrderId)?.code ?? "—"}</td><td className="px-3 py-3">{receipt.document || "—"}</td><td className="px-3 py-3">{formatDate(receipt.receivedAt)}</td><td className="px-3 py-3">{receipt.receiver}</td><td className="px-3 py-3">{getIngredient(data, line.ingredientId)?.name}</td><td className="px-3 py-3">{line.lotCode || "—"}</td><td className="px-3 py-3">{line.receivedQuantity} {line.unit}</td><td className="px-3 py-3"><Badge variant={line.quality === "pass" ? "success" : "danger"}>{line.quality === "pass" ? "Đạt" : "Cách ly / từ chối"}</Badge></td><td className="px-3 py-3">{line.quality === "pass" ? "Kho tổng · khả dụng" : "Kho tổng · cách ly"}</td></tr>)}</tbody></table></DataTable></section>

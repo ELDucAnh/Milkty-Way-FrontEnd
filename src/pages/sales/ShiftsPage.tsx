@@ -1,4 +1,4 @@
-import PageFilter from "../../components/common/PageFilter";
+import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getBackendStaff } from "../../utils/backend-auth";
@@ -309,9 +309,8 @@ export default function ShiftsPage() {
                         Chọn ca để xem và bàn giao
                     </label>
 
-                    <select
+                    <PageFilterSelect
                         id="selected-shift"
-                        className="form-input form-select"
                         value={selectedShift?.id ?? ""}
                         disabled={shifts.length === 0}
                         onChange={event => selectShift(event.target.value)}
@@ -332,7 +331,7 @@ export default function ShiftsPage() {
                                         : "Đã đóng"}
                             </option>
                         ))}
-                    </select>
+                    </PageFilterSelect>
                     </div>
                     <div className="page-filter-actions">
 

@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
 import Modal from "../../components/common/Modal";
@@ -470,11 +470,10 @@ export default function ProductsPage() {
         filters={
           <>
             <PageFilterField label="Nhóm món">
-              <select
+              <PageFilterSelect
                 aria-label="Lọc nhóm món"
                 value={ui.category}
                 onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
-                className="form-input form-select"
               >
                 <option value="all">Tất cả nhóm</option>
                 {data.categories
@@ -484,11 +483,11 @@ export default function ProductsPage() {
                       {c.name}
                     </option>
                   ))}
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
 
             <PageFilterField label="Nguyên liệu">
-              <select
+              <PageFilterSelect
                 aria-label="Kiểm tra món chứa nguyên liệu"
                 value={ui.ingredientId}
                 onFocus={() => {
@@ -496,23 +495,21 @@ export default function ProductsPage() {
                   if (productRecipesError) reloadProductRecipes();
                 }}
                 onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
-                className="form-input form-select"
               >
-                <option value="ALL">Lọc theo nguyên liệu: Tất cả</option>
+                <option value="ALL">Tất cả nguyên liệu</option>
                 {data.ingredients.map((ing) => (
                   <option key={ing.id} value={ing.id}>
                     {ing.code} · {ing.name} ({ing.tier ?? "F0"})
                   </option>
                 ))}
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
 
             <PageFilterField label="Trạng thái">
-              <select
+              <PageFilterSelect
                 aria-label="Lọc trạng thái"
                 value={status}
                 onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
-                className="form-input form-select"
               >
                 <option value="all">Mọi trạng thái</option>
                 {hasCreationDates && <option value="recent30">Mới 30 ngày qua</option>}
@@ -521,7 +518,7 @@ export default function ProductsPage() {
                     {lbl}
                   </option>
                 ))}
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
 
             {activeBranch !== "ALL" && (

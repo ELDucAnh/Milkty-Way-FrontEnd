@@ -1,4 +1,4 @@
-import PageFilter from "../../components/common/PageFilter";
+import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
@@ -38,11 +38,11 @@ function FilterSelect({ name, label, value, options, onChange, disabled, placeho
     return (
         <div className="min-w-0">
             <label className="form-label" htmlFor={`sale-${name}`}>{label}</label>
-            <select id={`sale-${name}`} className="form-input form-select" value={value}
+            <PageFilterSelect id={`sale-${name}`} value={value}
                 onChange={event => onChange(event.target.value)} disabled={disabled}>
                 <option value="">{placeholder}</option>
                 {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-            </select>
+            </PageFilterSelect>
         </div>
     );
 }

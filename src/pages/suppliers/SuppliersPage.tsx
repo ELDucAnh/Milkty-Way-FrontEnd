@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -583,11 +583,10 @@ export default function SuppliersPage() {
         filters={
           <>
             <PageFilterField label="Nhóm hàng">
-              <select
+              <PageFilterSelect
                 aria-label="Lọc nhóm hàng"
                 value={ui.category}
                 onChange={(e) => setUi((p) => ({ ...p, category: e.target.value }))}
-                className="form-input form-select"
               >
                 <option value="">Tất cả nhóm hàng</option>
                 <option value="Trà lá & Cà phê">Trà lá &amp; Cà phê</option>
@@ -596,19 +595,18 @@ export default function SuppliersPage() {
                 <option value="Bao bì ly nắp & Vật tư">Bao bì ly nắp &amp; Vật tư</option>
                 <option value="Trái cây tươi & Nông sản">Trái cây tươi &amp; Nông sản</option>
                 <option value="Thiết bị Barista quầy bar">Thiết bị Barista quầy bar</option>
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
             <PageFilterField label="Trạng thái">
-              <select
+              <PageFilterSelect
                 aria-label="Lọc trạng thái"
                 value={ui.status}
                 onChange={(e) => setUi((p) => ({ ...p, status: e.target.value }))}
-                className="form-input form-select"
               >
                 <option value="">Tất cả trạng thái</option>
                 <option value="Đang giao dịch">Đang giao dịch</option>
                 <option value="Tạm ngưng nhập">Tạm ngưng nhập</option>
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
           </>
         }

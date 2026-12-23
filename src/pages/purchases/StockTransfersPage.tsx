@@ -1,4 +1,4 @@
-import PageFilter from "../../components/common/PageFilter";
+import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
@@ -453,9 +453,8 @@ export default function StockTransfersPage() {
             <label className="form-label" htmlFor="allocation-store-filter">
               Cửa hàng
             </label>
-            <select
+            <PageFilterSelect
               id="allocation-store-filter"
-              className="form-input form-select"
               value={storeFilter}
               onChange={(event) => setStoreFilter(event.target.value)}
             >
@@ -465,15 +464,14 @@ export default function StockTransfersPage() {
                   {store.code} · {store.name}
                 </option>
               ))}
-            </select>
+            </PageFilterSelect>
           </div>
           <div>
             <label className="form-label" htmlFor="allocation-shift-filter">
               Ca
             </label>
-            <select
+            <PageFilterSelect
               id="allocation-shift-filter"
-              className="form-input form-select"
               value={shiftFilter}
               onChange={(event) => setShiftFilter(event.target.value)}
             >
@@ -481,15 +479,14 @@ export default function StockTransfersPage() {
               <option>Ca sáng</option>
               <option>Ca chiều</option>
               <option>Ca tối</option>
-            </select>
+            </PageFilterSelect>
           </div>
           <div>
             <label className="form-label" htmlFor="allocation-status-filter">
               Trạng thái
             </label>
-            <select
+            <PageFilterSelect
               id="allocation-status-filter"
-              className="form-input form-select"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
             >
@@ -499,7 +496,7 @@ export default function StockTransfersPage() {
                   {label}
                 </option>
               ))}
-            </select>
+            </PageFilterSelect>
           </div>
       </PageFilter>
 

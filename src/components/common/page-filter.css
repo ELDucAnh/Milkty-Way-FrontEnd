@@ -1,5 +1,11 @@
 .page-filter {
     container-type: inline-size;
+    --page-filter-option-background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+    --page-filter-option-color: #047857;
+}
+
+.dark .page-filter {
+    --page-filter-option-color: #6ee7b7;
 }
 
 .page-filter:focus-within {
@@ -49,6 +55,100 @@
 .page-filter .form-select {
     background-repeat: no-repeat;
     background-position: right 12px center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Use the native select picker with the same styling as the filter field. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+    .page-filter select.page-filter-select,
+    .page-filter select.page-filter-select::picker(select) {
+        appearance: base-select;
+    }
+
+    .page-filter select.page-filter-select {
+        display: block;
+    }
+
+    .page-filter select.page-filter-select > button,
+    .page-filter select.page-filter-select selectedcontent {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .page-filter select.page-filter-select > button {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+    }
+
+    .page-filter select.page-filter-select::picker-icon {
+        display: none;
+    }
+
+    .page-filter select.page-filter-select::picker(select) {
+        width: anchor-size(width);
+        min-width: 0;
+        max-width: calc(100vw - 24px);
+        max-height: min(320px, 50vh);
+        margin: 6px 0;
+        padding: 4px;
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .page-filter select.page-filter-select option {
+        min-height: 40px;
+        padding: 9px 10px;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+    }
+
+    .page-filter select.page-filter-select option:checked,
+    .page-filter select.page-filter-select option:hover:not(:disabled),
+    .page-filter select.page-filter-select option:focus-visible {
+        background: var(--page-filter-option-background);
+        color: var(--page-filter-option-color);
+    }
+
+    .page-filter select.page-filter-select option:checked {
+        font-weight: 600;
+    }
+
+    .page-filter select.page-filter-select:has(option:hover:not(:disabled)) option:checked:not(:hover),
+    .page-filter select.page-filter-select:has(option:hover:not(:disabled)) option:focus-visible:not(:hover) {
+        background: transparent;
+        outline-color: transparent;
+    }
+
+    .page-filter select.page-filter-select option::checkmark {
+        order: 1;
+        margin-inline-start: auto;
+        color: var(--page-filter-option-color);
+    }
+
+    .page-filter select.page-filter-select option:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
 }
 
 .page-filter-actions {
@@ -106,6 +206,26 @@
 
 .page-filter .page-filter-popover {
     max-width: min(100%, 320px);
+}
+
+.page-filter .page-filter-sort-option {
+    color: var(--text);
+}
+
+.page-filter .page-filter-sort-option[aria-pressed="true"],
+.page-filter .page-filter-sort-option:hover,
+.page-filter .page-filter-sort-option:focus-visible {
+    background: var(--page-filter-option-background);
+    color: var(--page-filter-option-color);
+}
+
+.page-filter .page-filter-sort-option[aria-pressed="true"] {
+    font-weight: 600;
+}
+
+.page-filter .page-filter-popover:has(.page-filter-sort-option:hover) .page-filter-sort-option[aria-pressed="true"]:not(:hover) {
+    background: transparent;
+    outline-color: transparent;
 }
 
 .page-filter .page-filter-suggestions {

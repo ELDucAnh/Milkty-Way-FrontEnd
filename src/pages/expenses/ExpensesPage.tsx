@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import StatCard from "../../components/common/StatCard";
@@ -299,8 +299,7 @@ export default function ExpensesPage() {
           />
         </PageFilterField>
         <PageFilterField label="Chi nhánh" htmlFor="expense-branch">
-          <select
-          className="form-input form-select"
+          <PageFilterSelect
           id="expense-branch"
           value={selectedBranch}
           onChange={(e) => setSelectedBranch(e.target.value)}
@@ -311,11 +310,10 @@ export default function ExpensesPage() {
               {b.code} — {b.name}
             </option>
           ))}
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Danh mục chi" htmlFor="expense-category">
-          <select
-          className="form-input form-select"
+          <PageFilterSelect
           id="expense-category"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
@@ -327,7 +325,7 @@ export default function ExpensesPage() {
           <option value="Bảo trì máy">Bảo trì máy dập nắp &amp; tủ lạnh</option>
           <option value="Hủy cận date">Hủy nguyên liệu cận date</option>
           <option value="Vật tư quầy">Vật tư quầy &amp; Bao bì</option>
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         </PageFilter>
       {/* Expense Table */}

@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useState, type FormEvent } from "react";
 import { can } from "../../utils/auth";
@@ -65,15 +65,15 @@ export default function IngredientsPage() {
                     <input id="ingredient-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã hoặc tên nguyên liệu..." />
                 </PageFilterField>
                 <PageFilterField label="Nhóm" htmlFor="ingredient-group">
-                    <select id="ingredient-group" className="form-input form-select" value={group} onChange={(event) => setGroup(event.target.value)}>
+                    <PageFilterSelect id="ingredient-group" value={group} onChange={(event) => setGroup(event.target.value)}>
                         <option value="all">Tất cả nhóm</option>
                         {Object.entries(GROUP_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
                 <PageFilterField label="Trạng thái lô/tồn" htmlFor="ingredient-status">
-                    <select id="ingredient-status" className="form-input form-select" disabled>
+                    <PageFilterSelect id="ingredient-status" disabled>
                         <option>Chưa có dữ liệu lô/tồn</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
             </PageFilter>
 

@@ -1,4 +1,4 @@
-import { PageFilterField } from "../../components/common/PageFilter";
+import { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useEffect, useState } from "react";
 import type { TimeUnit } from "../../data/sales/charts";
 import { relativeDateISO } from "../shared/business-demo";
@@ -104,9 +104,8 @@ export default function DashboardRange({ period, date, today, onPeriod, onDate }
   return (
     <>
       <PageFilterField label="Khoảng dữ liệu" htmlFor="dashboard-period">
-        <select
+        <PageFilterSelect
           id="dashboard-period"
-          className="form-input form-select"
           value={period}
           onChange={e => {
             const next = e.target.value as DashboardPeriod;
@@ -116,7 +115,7 @@ export default function DashboardRange({ period, date, today, onPeriod, onDate }
           {Object.entries(periods).map(([key, label]) => (
             <option key={key} value={key}>{key === "today" ? label + " (" + today + ")" : label}</option>
           ))}
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
       {period === "pickDay" && (
         <PageFilterField label="Chọn ngày" htmlFor="dashboard-pickDay">

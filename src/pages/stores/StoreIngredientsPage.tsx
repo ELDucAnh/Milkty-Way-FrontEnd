@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -302,7 +302,7 @@ export default function StoreIngredientsPage() {
         }
         filters={
           <PageFilterField label="Trạng thái">
-            <select
+            <PageFilterSelect
               aria-label="Lọc trạng thái quầy"
               value={ui.statusFilter}
               onChange={(e) =>
@@ -311,13 +311,12 @@ export default function StoreIngredientsPage() {
                   statusFilter: e.target.value as "all" | "low" | "expiring" | "ok",
                 }))
               }
-              className="form-input form-select"
             >
               <option value="all">Tất cả trạng thái</option>
               <option value="low">Dưới ngưỡng quầy</option>
               <option value="expiring">Cận hạn ≤ 3 ngày</option>
               <option value="ok">Đủ định mức</option>
-            </select>
+            </PageFilterSelect>
           </PageFilterField>
         }
         sortMenu={

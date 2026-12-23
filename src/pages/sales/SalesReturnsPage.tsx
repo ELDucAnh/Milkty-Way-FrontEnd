@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import {
     can,
@@ -236,9 +236,8 @@ export default function SalesReturnsPage() {
                     />
                 </PageFilterField>
                 <PageFilterField label="Trạng thái" htmlFor="return-request-status">
-                    <select
+                    <PageFilterSelect
                         id="return-request-status"
-                        className="form-input form-select"
                         value={status}
                         onChange={e => setStatus(e.target.value)}
                     >
@@ -246,7 +245,7 @@ export default function SalesReturnsPage() {
                         <option value="Pending">Chờ duyệt</option>
                         <option value="Approved">Đã duyệt</option>
                         <option value="Rejected">Từ chối</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
             </PageFilter>
 

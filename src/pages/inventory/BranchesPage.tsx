@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -69,11 +69,11 @@ export default function BranchesPage() {
                     <input id="store-search" className="form-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã, tên hoặc khu vực..." />
                 </PageFilterField>
                 <PageFilterField label="Trạng thái" htmlFor="store-status">
-                    <select id="store-status" className="form-input form-select" value={status} onChange={(event) => setStatus(event.target.value)}>
+                    <PageFilterSelect id="store-status" value={status} onChange={(event) => setStatus(event.target.value)}>
                         <option value="all">Tất cả</option>
                         <option value="active">Hoạt động</option>
                         <option value="suspended">Tạm ngừng</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
             </PageFilter>
 

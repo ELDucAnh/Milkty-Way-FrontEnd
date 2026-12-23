@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useState, useMemo } from "react";
@@ -314,8 +314,7 @@ export default function UsersPage() {
             />
         </PageFilterField>
           {!branchScope && (<PageFilterField label="Chi nhánh" htmlFor="staff-list-branch">
-          <select id="staff-list-branch"
-            className="form-input form-select"
+          <PageFilterSelect id="staff-list-branch"
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
           >
@@ -328,11 +327,10 @@ export default function UsersPage() {
                 </option>
               );
             })}
-          </select>
+          </PageFilterSelect>
         </PageFilterField>)}
         <PageFilterField label="Vai trò" htmlFor="staff-list-role">
-          <select id="staff-list-role"
-            className="form-input form-select"
+          <PageFilterSelect id="staff-list-role"
             value={selectedRole}
             onChange={(e) => setSelectedRole(e.target.value)}
           >
@@ -341,18 +339,17 @@ export default function UsersPage() {
             <option value="Quản Lý">Quản Lý Chi Nhánh</option>
             <option value="Thu Ngân">Thu Ngân Quầy POS</option>
             <option value="Nhân Viên Kho">Nhân Viên Kho Chi Nhánh</option>
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Trạng thái" htmlFor="staff-list-status">
-          <select id="staff-list-status"
-            className="form-input form-select"
+          <PageFilterSelect id="staff-list-status"
             value={selectedShift}
             onChange={(e) => setSelectedShift(e.target.value)}
           >
             <option value="">Tất cả trạng thái</option>
             <option value="active">Đang trong ca trực</option>
             <option value="inactive">Nghỉ ca / Ngoài giờ</option>
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
       </PageFilter>
       {/* Users Table */}

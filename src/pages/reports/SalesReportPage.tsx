@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useState, useMemo } from "react";
 import StatCard from "../../components/common/StatCard";
@@ -140,8 +140,8 @@ export default function SalesReportPage() {
       </div>
       <PageFilter label="Bộ lọc báo cáo doanh thu">
         <PageFilterField label="Chi nhánh" htmlFor="sales-report-branch">
-          <select
-            id="sales-report-branch" className="form-input form-select"
+          <PageFilterSelect
+            id="sales-report-branch"
             disabled={!!branchScope}
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
@@ -152,7 +152,7 @@ export default function SalesReportPage() {
                 {b.code} — {b.name}
               </option>
             ))}
-          </select>
+          </PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Khoảng thời gian" wide>
           <div className="page-filter-actions">

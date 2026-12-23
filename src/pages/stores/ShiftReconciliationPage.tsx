@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import CashShiftReconciliationInbox from "../sales/CashShiftReconciliationInbox";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -1267,7 +1267,7 @@ export default function ShiftReconciliationPage() {
             <label className="form-label" htmlFor="staff-br-filter">
               Xem nhân sự chi nhánh:
             </label>
-            <select
+            <PageFilterSelect
               id="staff-br-filter"
               value={staffBranchFilter}
               onChange={(e) => {
@@ -1276,7 +1276,6 @@ export default function ShiftReconciliationPage() {
                   setNewStaffForm((c) => ({ ...c, storeId: e.target.value }));
                 }
               }}
-              className="form-input form-select"
             >
               <option value="ALL">Tất cả chi nhánh</option>
               {data.stores.map((s) => (
@@ -1284,7 +1283,7 @@ export default function ShiftReconciliationPage() {
                   {s.id} · {s.name}
                 </option>
               ))}
-            </select>
+            </PageFilterSelect>
             </div>
           </PageFilter>
 

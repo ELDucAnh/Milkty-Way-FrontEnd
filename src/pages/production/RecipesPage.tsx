@@ -1,4 +1,4 @@
-import { PageFilterField } from "../../components/common/PageFilter";
+import { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import DataTable from "../../components/common/DataTable";
@@ -756,11 +756,10 @@ export default function RecipesPage() {
         filters={
           <>
             <PageFilterField label="Nguyên liệu">
-              <select
+              <PageFilterSelect
                 aria-label="Lọc nguyên liệu trong công thức"
                 value={ui.ingredientId}
                 onChange={(e) => setUi((p) => ({ ...p, ingredientId: e.target.value }))}
-                className="form-input form-select"
               >
                 <option value="ALL">Tất cả nguyên liệu</option>
                 {data.ingredients.map((ing) => (
@@ -768,7 +767,7 @@ export default function RecipesPage() {
                     {ing.code} · {ing.name} ({ing.tier ?? "F0"})
                   </option>
                 ))}
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
 
             <PageFilterField label="Loại công thức" wide>
@@ -785,11 +784,10 @@ export default function RecipesPage() {
             </PageFilterField>
 
             <PageFilterField label="Trạng thái duyệt">
-              <select
+              <PageFilterSelect
                 aria-label="Lọc trạng thái duyệt"
                 value={ui.approval}
                 onChange={(e) => setUi((p) => ({ ...p, approval: e.target.value }))}
-                className="form-input form-select"
               >
                 <option value="all">Mọi trạng thái</option>
                 {Object.entries(STATUS_LABEL).map(([k, l]) => (
@@ -797,7 +795,7 @@ export default function RecipesPage() {
                     {l}
                   </option>
                 ))}
-              </select>
+              </PageFilterSelect>
             </PageFilterField>
           </>
         }

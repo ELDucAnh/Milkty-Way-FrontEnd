@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { can, currentStaff } from "../../utils/auth";
 import { getBackendBranchId } from "../../utils/backend-auth";
@@ -254,19 +254,17 @@ export default function PreparationQueuePage() {
                     />
                 </PageFilterField>
                 <PageFilterField label="Chi nhánh" htmlFor="prep-branch">
-                    <select
+                    <PageFilterSelect
                         id="prep-branch"
                         disabled
-                        className="form-input form-select"
                         value={branchId ?? ""}
                     >
                         <option value={branchId ?? ""}>{branchCode || "Chưa được phân công chi nhánh"}</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
                 <PageFilterField label="Số dòng hiển thị" htmlFor="prep-page-size">
-                    <select
+                    <PageFilterSelect
                         id="prep-page-size"
-                        className="form-input form-select"
                         value={pageSize}
                         onChange={event =>
                             setPageSize(Number(event.target.value))
@@ -275,7 +273,7 @@ export default function PreparationQueuePage() {
                         <option value={5}>5 đơn/trang</option>
                         <option value={10}>10 đơn/trang</option>
                         <option value={20}>20 đơn/trang</option>
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
             </PageFilter>
             {loadError && (<div

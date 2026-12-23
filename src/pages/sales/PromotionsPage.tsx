@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import "./promotions.css";
 import PromotionActions, { ActionDialog } from "./PromotionActions";
@@ -540,9 +540,8 @@ export default function PromotionsPage() {
                     />
                 </PageFilterField>
                 <PageFilterField label="Trạng thái" htmlFor="promotion-status">
-                    <select
+                    <PageFilterSelect
                         id="promotion-status"
-                        className="form-input form-select"
                         value={draftFilters.status}
                         onChange={event => setDraftFilters(current => ({
                             ...current,
@@ -553,12 +552,11 @@ export default function PromotionsPage() {
                         {Object.entries(statusLabels).map(([value, label]) => (
                             <option key={value} value={value}>{label}</option>
                         ))}
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
                 <PageFilterField label="Kênh bán" htmlFor="promotion-channel">
-                    <select
+                    <PageFilterSelect
                         id="promotion-channel"
-                        className="form-input form-select"
                         value={draftFilters.channel}
                         onChange={event => setDraftFilters(current => ({
                             ...current,
@@ -569,7 +567,7 @@ export default function PromotionsPage() {
                         {Object.entries(channelLabels).map(([value, label]) => (
                             <option key={value} value={value}>{label}</option>
                         ))}
-                    </select>
+                    </PageFilterSelect>
                 </PageFilterField>
             </PageFilter>
 

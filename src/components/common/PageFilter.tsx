@@ -1,4 +1,10 @@
-import type { FormEventHandler, ReactNode } from "react";
+import { createElement, type ComponentPropsWithRef, type FormEventHandler, type ReactNode } from "react";
+
+const supportsCustomPicker = typeof window !== "undefined"
+    && "HTMLSelectedContentElement" in window
+    && typeof CSS !== "undefined"
+    && CSS.supports("appearance", "base-select")
+    && CSS.supports("selector(select::picker(select))");
 
 interface PageFilterProps {
     children: ReactNode;
@@ -61,5 +67,17 @@ export function PageFilterField({ label, htmlFor, children, wide = false, labelA
             </div>
             {children}
         </div>
+    );
+}
+
+/** Keep the native select behavior and give its closed value a single-line layout. */
+export function PageFilterSelect({ children, className = "", ...props }: ComponentPropsWithRef<"select">) {
+    const customPicker = supportsCustomPicker && !props.multiple && (props.size ?? 1) <= 1;
+
+    return (
+        <select {...props} className={`form-input form-select${customPicker ? " page-filter-select" : ""} ${className}`.trim()}>
+            {customPicker && <button type="button">{createElement("selectedcontent")}</button>}
+            {children}
+        </select>
     );
 }

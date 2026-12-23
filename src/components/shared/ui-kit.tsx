@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import Modal from "../common/Modal";
-import PageFilter, { PageFilterField } from "../common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../common/PageFilter";
 import InfoTip from "../common/HoverInfo";
 import type { StatTone } from "../common/StatCard";
 import KpiIcon, { type KpiIconKind } from "../../pages/shared/KpiIcon";
@@ -220,11 +220,10 @@ export function ScopeBadge({
 
   return (
     <PageFilterField label="Phạm vi chi nhánh" htmlFor={scopeId} labelAction={info}>
-      <select
+      <PageFilterSelect
         id={scopeId} aria-label="Chọn phạm vi chi nhánh"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="form-input form-select"
       >
         <option value={allValue}>{allLabel}</option>
         {extraOptions.map((opt) => (
@@ -237,7 +236,7 @@ export function ScopeBadge({
             {store.code} — {store.name}
           </option>
         ))}
-      </select>
+      </PageFilterSelect>
     </PageFilterField>
   );
 }
@@ -341,15 +340,12 @@ export function SortMenu<T extends string>({
               <button
                 key={opt.key}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   onChange(opt.key);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
-                  active
-                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold"
-                    : "hover:bg-[var(--background)] text-[var(--text)]"
-                }`}
+                className="page-filter-sort-option w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
               >
                 <span>{opt.label}</span>
               </button>

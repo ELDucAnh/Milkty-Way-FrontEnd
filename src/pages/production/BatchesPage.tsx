@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
 import { useMemo, useState, type FormEvent } from "react";
@@ -1047,7 +1047,7 @@ export default function BatchesPage() {
         }
         filters={
           <PageFilterField label="Trạng thái mẻ">
-            <select
+            <PageFilterSelect
               aria-label="Lọc trạng thái mẻ"
               value={ui.status}
               onChange={(e) =>
@@ -1056,14 +1056,13 @@ export default function BatchesPage() {
                   status: e.target.value as "all" | BatchStatus,
                 }))
               }
-              className="form-input form-select"
             >
               <option value="all">Tất cả trạng thái</option>
               <option value="processing">Đang chế biến</option>
               <option value="planned">Kế hoạch</option>
               <option value="completed">Đã hoàn thành</option>
               <option value="held">Tạm giữ QC</option>
-            </select>
+            </PageFilterSelect>
           </PageFilterField>
         }
         sortMenu={
@@ -1773,12 +1772,11 @@ export default function BatchesPage() {
               />
               </PageFilterField>
               <PageFilterField label="Chi nhánh" htmlFor="trace-store-filter">
-              <select
+              <PageFilterSelect
                 id="trace-store-filter"
                 aria-label="Lọc chi nhánh truy vết"
                 value={traceSelectedStore}
                 onChange={(e) => setTraceSelectedStore(e.target.value)}
-                className="form-input form-select"
               >
                 <option value="ALL">Tất cả chi nhánh</option>
                 {data.stores.map((s) => (
@@ -1786,7 +1784,7 @@ export default function BatchesPage() {
                     {s.id} · {s.name}
                   </option>
                 ))}
-              </select>
+              </PageFilterSelect>
               </PageFilterField>
             </PageFilter>
 

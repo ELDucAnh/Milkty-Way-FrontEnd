@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -62,14 +62,14 @@ export default function CashOperationsPage() {
     {branch && <>
       <PageFilter label="Bộ lọc quầy và ca bán">
         <PageFilterField label="Chi nhánh" htmlFor="cash-list-branch">
-          <select id="cash-list-branch" className="form-input form-select" value={branchId} onChange={(event) => {
+          <PageFilterSelect id="cash-list-branch" value={branchId} onChange={(event) => {
             setSelectedBranch(event.target.value); setPage(1);
-          }}>{branches.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select>
+          }}>{branches.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Trạng thái ca" htmlFor="cash-list-status">
-          <select className="form-input form-select" id="cash-list-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+          <PageFilterSelect id="cash-list-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
               <option value="">Tất cả</option><option value="OPEN">Đang mở</option><option value="CLOSED">Đã đóng</option>
-            </select>
+            </PageFilterSelect>
         </PageFilterField>
       </PageFilter>
       <section className="card space-y-3 p-4">

@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -665,9 +665,8 @@ export default function CustomersPage() {
                         <label className="form-label" htmlFor="customer-tier">
                             Hạng thẻ hội viên
                         </label>
-                        <select
+                        <PageFilterSelect
                             id="customer-tier"
-                            className="form-input form-select"
                             value={tier}
                             onChange={(event) => setTier(event.target.value)}
                         >
@@ -675,7 +674,7 @@ export default function CustomersPage() {
                             {Object.entries(tierLabels).map(([value, label]) => (
                                 <option key={value} value={value}>{label}</option>
                             ))}
-                        </select>
+                        </PageFilterSelect>
                     </div>
             </PageFilter>
 

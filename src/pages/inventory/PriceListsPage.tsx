@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
@@ -45,10 +45,10 @@ export default function PriceListsPage() {
     <InventoryError message={query.error} retry={query.reload} />
     <PageFilter label="Bộ lọc bảng giá">
       <PageFilterField label="Trạng thái" htmlFor="price-list-status">
-        <select className="form-input form-select" id="price-list-status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
+        <PageFilterSelect id="price-list-status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
           <option value="">Tất cả</option>
           {Object.entries(workflowStatuses).filter(([key]) => key !== "SUPERSEDED").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
     </PageFilter>
     <section className="card overflow-hidden">

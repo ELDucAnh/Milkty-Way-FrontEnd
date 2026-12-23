@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
@@ -136,17 +136,17 @@ function History({ id, branches }: { id: string; branches: Branch[] }) {
         <input className="form-input" id="redemption-code" name="code" type="search" placeholder="Tìm theo mã đơn" />
       </PageFilterField>
       <PageFilterField label="Chi nhánh" htmlFor="redemption-branchId">
-        <select className="form-input form-select" id="redemption-branchId" name="branchId">
+        <PageFilterSelect id="redemption-branchId" name="branchId">
           <option value="">Tất cả chi nhánh</option>
           {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
       <PageFilterField label="Trạng thái" htmlFor="redemption-status">
-        <select className="form-input form-select" id="redemption-status" name="status">
+        <PageFilterSelect id="redemption-status" name="status">
           <option value="">Tất cả trạng thái</option>
           <option value="APPLIED">Đã áp dụng</option>
           <option value="RELEASED">Đã hoàn lượt</option>
-        </select>
+        </PageFilterSelect>
       </PageFilterField>
       <PageFilterField label="Từ ngày" htmlFor="redemption-from">
         <input className="form-input" id="redemption-from" name="from" type="date" onChange={event => setFromDate(event.target.value)} />
