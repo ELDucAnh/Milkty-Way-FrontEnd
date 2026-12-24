@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import PosDraftDialog from "./PosDraftDialog";
 import Modal from "../common/Modal";
 import ConfirmDialog from "../common/ConfirmDialog";
-import { useToast } from "../common/useToast";
 import { formatCurrency } from "../../utils/format";
 import { MAX_LINE_QUANTITY, type CartLine } from "../../pages/sales/pos-catalog-api";
-import { MAX_POS_MONEY, posOrderResultLabel, promotionNotice, type CartQuote, type PosPayment } from "../../pages/sales/pos-order-api";
+import { MAX_POS_MONEY, appliedPromotionNotice, posOrderResultLabel, promotionNotice, type CartQuote, type PosChannel, type PosPayment, type ResumedDraft } from "../../pages/sales/pos-order-api";
 import { orderDiscountVnd, orderPaymentMethods, type OrderDetail } from "../../pages/sales/order-api";
 import { canOperate } from "../../pages/shared/operations-api";
 import { hasMockCheckout } from "../../pages/sales/payment-api";
@@ -15,10 +15,10 @@ import { availableCounterPromotions, promotionError } from "../../pages/sales/pr
 
 const paymentMethods = ["CASH", "BANK_TRANSFER", "CARD"] as const;
 
-function VoucherSuggestions({ branchId, codes, disabled, onPick }: {
-    branchId: string; codes: string[]; disabled: boolean; onPick: (code: string) => void;
+function VoucherSuggestions({ branchId, channel, codes, disabled, onPick }: {
+    branchId: string; channel: PosChannel; codes: string[]; disabled: boolean; onPick: (code: string) => void;
 }) {
-    const load = useCallback(() => availableCounterPromotions(branchId), [branchId]);
+    const load = useCallback(() => availableCounterPromotions(branchId, channel), [branchId, channel]);
     const suggestions = useInventoryQuery(load, promotionError);
     if (suggestions.loading) return <p className="text-xs mt-2" role="status">Đang tải mã gợi ý…</p>;
     if (suggestions.error) return <p className="text-xs mt-2" role="alert">
@@ -37,11 +37,15 @@ function VoucherSuggestions({ branchId, codes, disabled, onPick }: {
 }
 
 export default function PosCart({ items, quote, quoteError, busy, branchId, counterId, onChange, pendingTakeaway, awaitingPayment,
+    note, setNote, onHold, retryHold, onRestore, terminalId, draftCount, reloadDrafts, activeDraftId,
     customerPhone, onMemberLookup, promotionCodes, onApplyCodes, checkoutError, checkingOut, pending, checkoutBlocked, activeShift, shiftLoading,
     onReloadShift, needsPriceReview, onAcceptPrices, onCheckout, lastOrder }: {
   items: CartLine[]; quote: CartQuote | null; quoteError: string; busy: boolean;
   branchId: string; counterId: string; onChange: (items: CartLine[]) => void;
   pendingTakeaway: boolean;
+  terminalId: string; draftCount?: number; reloadDrafts: () => void; activeDraftId?: string;
+  note: string; setNote: (note: string) => void; retryHold: boolean;
+  onHold: () => Promise<void>; onRestore: (result: ResumedDraft) => void;
   awaitingPayment?: OrderDetail["paymentMethod"];
   customerPhone: string; onMemberLookup: (phone: string) => Promise<string | undefined>;
   promotionCodes: string[]; onApplyCodes: (codes: string[]) => Promise<string | undefined>;
@@ -51,14 +55,13 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
   onCheckout: (payment?: PosPayment, note?: string) => Promise<void>;
   lastOrder?: OrderDetail;
 }) {
-    const toast = useToast();
     const [panel, setPanel] = useState<"member" | "voucher" | "drafts" | null>(null);
     const [clearOpen, setClearOpen] = useState(false);
     const [confirmPayment, setConfirmPayment] = useState<Exclude<PosPayment["method"], "CASH">>();
     const [selectedMethod, setPaymentMethod] = useState<PosPayment["method"]>("CASH");
     const [qrAvailable, setQrAvailable] = useState(false);
     const [paidInput, setPaidInput] = useState("");
-    const [note, setNote] = useState("");
+
     const [memberPhone, setMemberPhone] = useState("");
     const [memberError, setMemberError] = useState("");
     const [codeInput, setCodeInput] = useState("");
@@ -94,7 +97,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const cashPayment = receipt?.status !== "CANCELLED" && receipt?.paymentStatus === "PAID"
         ? receipt.payments.find(payment => payment.method === "CASH" && payment.status === "SUCCEEDED") : undefined;
     const change = cashPayment?.changeVnd ?? (total !== null && !freeOrder && validTender ? Math.max(0, tendered - total) : null);
-    const unavailable = (action: string) => toast.warning("Chưa hỗ trợ " + action + ".");
+    const canHold = !!items.length && (!busy || retryHold) && !checkoutBlocked && canOperate("orders.pos");
     const startCheckout = useCallback(() => {
         if (checkoutDisabled) return;
         if (pending) { void onCheckout(); return; }
@@ -105,7 +108,6 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     useEffect(() => {
         if (items.length === 0) {
             setPaidInput("");
-            setNote("");
             setPaymentMethod("CASH");
         }
     }, [items.length]);
@@ -116,14 +118,14 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "d" && paymentMethod === "CASH") {
                 event.preventDefault(); if (!busy && total !== null && !freeOrder) setPaidInput(String(total));
             } else if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "h") {
-                event.preventDefault(); if (items.length) toast.warning("Chưa hỗ trợ giữ đơn.");
+                event.preventDefault(); if (canHold) void onHold();
             } else if (event.ctrlKey && !event.altKey && event.key === "Enter") {
                 event.preventDefault(); startCheckout();
             }
         }
         window.addEventListener("keydown", shortcuts);
         return () => window.removeEventListener("keydown", shortcuts);
-    }, [busy, total, freeOrder, paymentMethod, items.length, toast, startCheckout]);
+    }, [busy, total, freeOrder, paymentMethod, canHold, onHold, startCheckout]);
     function changeQuantity(id: string, quantity: number) {
         if (quantity < 1 || quantity > MAX_LINE_QUANTITY || busy) return;
         onChange(items.map((item) => item.id === id ? { ...item, quantity } : item));
@@ -138,7 +140,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
       <div className="pos-cart-shell">
         <div className="pos-cart-header">
           <div><strong>Đơn hiện tại <span className="pos-cup-count">{items.reduce((n, item) => n + item.quantity, 0)} ly</span></strong>
-            <div className="pos-cart-context">{branchId} · {counterId} · {pendingTakeaway ? "Mang đi (yêu cầu đang chờ)" : "Bán trực tiếp tại quầy"}</div>
+            <div className="pos-cart-context">{branchId} · {counterId} · {pendingTakeaway ? "Mang đi" : "Bán trực tiếp tại quầy"}</div>
           </div>
           <button type="button" className="btn btn-ghost btn-sm text-[var(--danger)]" disabled={!items.length || busy} onClick={() => setClearOpen(true)}>Xóa giỏ</button>
         </div>
@@ -160,7 +162,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
         <div className="pos-cart-extras">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setMemberPhone(customerPhone); setMemberError(""); setPanel("member"); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>Hội viên</span></button>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setCodeInput(promotionCodes.join(", ")); setPanel("voucher"); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4Z"/><path d="M13 5v14" strokeDasharray="2 2"/></svg><span>Mã giảm giá</span></button>
-          <button type="button" className="btn btn-secondary" onClick={() => setPanel("drafts")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Đơn giữ (0)</span></button>
+          <button type="button" className="btn btn-secondary" disabled={busy || checkoutBlocked} onClick={() => setPanel("drafts")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Đơn giữ ({draftCount ?? "—"})</span></button>
         </div>
         <div className="pos-cart-footer">
           {quoteError && <p role="alert" className="text-sm text-[var(--danger)]">{quoteError} <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onChange(items)}>Thử lại</button></p>}
@@ -184,7 +186,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             {paidInput && total !== null && !pending && (!validTender || tendered < total) && <p className="text-sm text-[var(--danger)]">{validTender ? "Tiền khách đưa chưa đủ." : "Nhập số tiền VND hợp lệ."}</p>}
             <div className="pos-quick-cash"><button type="button" className="btn btn-secondary" disabled={busy || freeOrder || total === null || total > MAX_POS_MONEY} onClick={() => setPaidInput(String(total))}>Đưa đủ</button>{[50000,100000,200000,500000].map(amount => <button type="button" key={amount} className="btn btn-secondary" disabled={busy || freeOrder} onClick={() => setPaidInput(String(amount))}>{amount.toLocaleString("vi-VN")}</button>)}</div>
           </>}
-          <div className="pos-checkout-actions"><button type="button" className="btn btn-secondary" disabled={!items.length || busy} onClick={() => unavailable("giữ đơn")}><strong>Giữ đơn</strong></button><button id="pos-complete-btn" type="button" className="btn btn-primary" onClick={startCheckout} disabled={checkoutDisabled}><strong>{checkingOut ? "Đang xác nhận…" : awaitingPayment ? "Tiếp tục thanh toán" : pending ? "Gửi lại yêu cầu" : "Thanh toán"}</strong><span aria-hidden="true">→</span></button></div>
+          <div className="pos-checkout-actions"><button type="button" className="btn btn-secondary" disabled={!canHold} onClick={() => void onHold()}><strong>Giữ đơn</strong></button><button id="pos-complete-btn" type="button" className="btn btn-primary" onClick={startCheckout} disabled={checkoutDisabled}><strong>{checkingOut ? "Đang xác nhận…" : awaitingPayment ? "Tiếp tục thanh toán" : pending ? "Gửi lại yêu cầu" : "Thanh toán"}</strong><span aria-hidden="true">→</span></button></div>
         </div>
         <Modal open={panel === "member"} onClose={() => setPanel(null)} title="Hội viên">
                 <form className="px-5 py-4 border-b border-[var(--border)]" onSubmit={event => {
@@ -253,11 +255,11 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                         {!items.length ? "Thêm món để áp dụng mã." : busy ? "Đang báo giá…" : codeError ||
                             (!codesChanged && quoteError) ||
                             (!codesChanged && quote && codes.length > 0
-                                ? [`Giảm theo mã ${formatCurrency(quote.promotionDiscountVnd ?? 0)}.`, promotionNotice(quote)].join(" ")
+                                ? [`Giảm theo mã ${formatCurrency(quote.promotionDiscountVnd ?? 0)}.`, appliedPromotionNotice(quote), promotionNotice(quote)].filter(Boolean).join(" ")
                                 : "Tối đa 5 mã. Để trống rồi bấm Áp dụng để bỏ mã.")}
                     </p>
                     {panel === "voucher" && branchUuid && canOperate("promotions.read") &&
-                        <VoucherSuggestions branchId={branchUuid} codes={codes}
+                        <VoucherSuggestions branchId={branchUuid} channel={pendingTakeaway ? "TAKEAWAY" : "COUNTER"} codes={codes}
                             disabled={busy || !items.length || !!codeError || codes.length >= 5}
                             onPick={code => applyCodes([...codes, code])} />}
                 </form>
@@ -292,11 +294,9 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                 </div>
 
 <label className="form-label">Ghi chú đơn<textarea className="form-input" maxLength={300} disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label></Modal>
-        <Modal open={panel === "drafts"} onClose={() => setPanel(null)} title="Đơn đang giữ">
-          <div className="space-y-3"><label className="form-label" htmlFor="pos-draft-search">Tìm đơn giữ</label><input id="pos-draft-search" type="search" className="form-input" placeholder="Tìm mã đơn, tên khách, SĐT hoặc tên món…" readOnly />
-          <div className="pos-draft-results"><p className="text-sm text-[var(--muted)]">Chưa hỗ trợ lưu và khôi phục đơn giữ.</p></div>
-          <button type="button" className="btn btn-primary" disabled>Khôi phục</button><p className="text-sm text-[var(--muted)]">Giữ hoặc xóa giỏ hiện tại trước khi khôi phục đơn.</p></div>
-        </Modal>
+        {panel === "drafts" && branchUuid && <PosDraftDialog branchId={branchUuid} terminalId={terminalId}
+          cartOccupied={!!items.length || busy} activeDraftId={activeDraftId} reloadCount={reloadDrafts}
+          onRestore={onRestore} onClose={() => setPanel(null)} />}
         <ConfirmDialog
                 open={clearOpen}
                 title="Xóa toàn bộ giỏ hàng?"

@@ -8,7 +8,7 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate } from "../shared/operations-api";
 import { acceptOnlineOrder, cancelOrder, getOrder, orderCancelReasons, orderChannels, orderPaymentMethods, orderPaymentStatuses,
     orderReadError, orderStatuses, progressOrder, rejectOnlineOrder, reviewCancelRequest, staffCancelReasons,
-    orderDiscountVnd, type OrderDetail, type OrderStatus, type StaffCancelReason } from "./order-api";
+    orderDiscountVnd, requiredCodShifts, type CodShift, type OrderDetail, type OrderStatus, type StaffCancelReason } from "./order-api";
 import { formatCurrency, formatDateTime } from "./sales-support";
 
 const paymentResults = {
@@ -63,6 +63,8 @@ export function SalesOrderDialog({ detail, onClose, onOrderChange, actionsOnly =
 }) {
     const toast = useToast();
     const [editor, setEditor] = useState<{ action: OrderAction; status: OrderStatus; requestId?: string }>();
+    const [codShifts, setCodShifts] = useState<CodShift[]>([]);
+    const [codShiftId, setCodShiftId] = useState("");
     const [note, setNote] = useState("");
     const [reason, setReason] = useState<StaffCancelReason>("STORE_CANCELLED");
     const [actionError, setActionError] = useState("");
@@ -91,6 +93,8 @@ return ()=>clearTimeout(timer);
     function begin(action: OrderAction, requestId?: string) {
         if (!order || disabled) return;
         setActionError("");
+        setCodShifts([]);
+        setCodShiftId("");
         setNote("");
         if (action === "cancel" && reasons.length) setReason(reasons[0]);
         setEditor({ action, status: order.status, requestId });
@@ -108,6 +112,16 @@ return ()=>clearTimeout(timer);
             setNote("");
         } catch (error) {
             setActionError(orderReadError(error));
+            if (mode === "complete" && error instanceof ApiError) {
+                const choices = requiredCodShifts(error);
+                if (choices || error.code === "OR_SHIFT_NOT_OPEN") {
+                    setCodShifts(choices ?? []);
+                    setCodShiftId("");
+                    if (error.code === "OR_SHIFT_NOT_OPEN" && codShiftId) {
+                        setActionError("Ca đã chọn không còn mở. Bấm xác nhận lại để dùng ca hiện tại hoặc chọn ca khác.");
+                    }
+                }
+            }
             if (error instanceof ApiError && error.code === "OR_REFUND_REQUIRED" && canOperate("payments.refund")) {
                 setEditor(undefined);
                 setShowPayment(true);
@@ -193,10 +207,17 @@ return ()=>clearTimeout(timer);
                 ) : canComplete && mode === "complete" ? <div className="space-y-2">
                     <p className="text-sm">{collectCod
                         ? `Xác nhận đơn đã giao và đã thu ${formatCurrency(order.totalVnd)} COD.` : "Xác nhận khách đã nhận đơn."}</p>
+                    {codShifts.length > 0 && <label className="form-label">Ca nhận tiền COD
+                        <select className="form-input form-select" value={codShiftId} disabled={disabled}
+                            onChange={event => setCodShiftId(event.target.value)}>
+                            <option value="">Chọn ca đang mở</option>
+                            {codShifts.map(shift => <option key={shift.id} value={shift.id}>{shift.terminalCode}</option>)}
+                        </select>
+                    </label>}
                     <div className="flex flex-wrap gap-2">
-                        <button className="btn btn-secondary btn-sm" type="button" disabled={saving} onClick={() => setEditor(undefined)}>Quay lại</button>
-                        <button className="btn btn-primary btn-sm" type="button" disabled={disabled}
-                            onClick={() => void changeOrder(() => progressOrder(order.id, "COMPLETE", order.status))}>
+                        <button className="btn btn-secondary btn-sm" type="button" disabled={saving} onClick={() => { setEditor(undefined); setActionError(""); }}>Quay lại</button>
+                        <button className="btn btn-primary btn-sm" type="button" disabled={disabled || (codShifts.length > 0 && !codShiftId)}
+                            onClick={() => void changeOrder(() => progressOrder(order.id, "COMPLETE", order.status, codShiftId || undefined))}>
                             {collectCod ? "Đã giao và thu tiền" : "Hoàn tất giao hàng"}
                         </button>
                     </div>

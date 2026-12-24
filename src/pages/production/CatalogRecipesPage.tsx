@@ -6,12 +6,13 @@ import { useToast } from "../../components/common/useToast";
 import { ApiError } from "../../utils/backend-auth";
 import CatalogWorkflow, { WorkflowBadge } from "../inventory/CatalogWorkflow";
 import {
-  getRecipe, listCatalogProducts, listRecipes, recipePath, recipeTargetLabels, scaleLabels, workflowStatuses,
+  getRecipe, listCatalogProducts, listRecipes, recipeActorName, recipePath, recipeTargetLabels, scaleLabels, setRecipePriority, workflowStatuses,
   type Recipe, type RecipeIngredient, type RecipeTarget, type Requirements, type Scale,
 } from "../inventory/catalog-workflow-api";
 import { getProduct, listInventoryItems, listOptionGroups, type ProductSummary } from "../inventory/inventory-api";
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { canOperate, writeOperation } from "../shared/operations-api";
+import type { RecipePriority } from "../shared/business-demo";
 import { fieldText, OperationsPager, submitForm, uuidPattern } from "../shared/operations-ui";
 
 type ProductsQuery = ReturnType<typeof useInventoryQuery<ProductSummary[]>>;
@@ -29,6 +30,7 @@ export default function CatalogRecipesPage() {
   const detail = useInventoryQuery(read);
   const products = useInventoryQuery(listCatalogProducts);
   const toast = useToast();
+  const prioritySave = useInventorySave();
   const recipe = detail.data;
   const manage = canOperate("catalog.manage");
   const requirements = canOperate("orders.kitchen") || canOperate("inventory.read");
@@ -36,6 +38,15 @@ export default function CatalogRecipesPage() {
     query.reload();
     if (deleted) setId("");
     else detail.reload();
+  }
+  function changePriority(recipe: Recipe, priority: RecipePriority) {
+    void prioritySave.run(async () => {
+      await setRecipePriority(recipe, priority);
+      updated(false);
+      toast.success("Đã cập nhật mức ưu tiên công thức.");
+    }, (error) => {
+      if (error instanceof ApiError && error.code === "CA_VERSION_CONFLICT") updated(false);
+    });
   }
   return <div className="space-y-5">
     <InventoryHeader title="Công thức pha chế" subtitle="Xem định lượng, soạn phiên bản và theo dõi phê duyệt.">
@@ -92,6 +103,21 @@ export default function CatalogRecipesPage() {
       </div>
       <p className="text-sm">Sản lượng {recipe.yieldQuantity} · {recipeTargetLabels[recipe.targetType]}</p>
       <p className="text-sm break-words">{recipe.changeReason}</p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
+        <span>Người tạo <b>{recipeActorName(recipe.actors?.createdBy)}</b></span>
+        <span>Người gửi duyệt <b>{recipeActorName(recipe.actors?.submittedBy)}</b></span>
+        <span>Người duyệt <b>{recipeActorName(recipe.actors?.reviewedBy)}</b></span>
+      </div>
+      <InventoryError message={prioritySave.error} />
+      {manage && recipe.status !== "SUPERSEDED" ? <label className="form-label max-w-xs">Mức ưu tiên
+        <select className="form-input form-select" value={recipe.priority ?? 2} disabled={prioritySave.saving || detail.loading}
+          onChange={event => changePriority(recipe, Number(event.target.value) as RecipePriority)}>
+          <option value={1}>P1 · Chủ lực</option>
+          <option value={2}>P2 · Thường</option>
+          <option value={3}>P3 · Thấp</option>
+        </select>
+      </label> : <p className="text-sm">Mức ưu tiên P{recipe.priority ?? 2}</p>}
+
       {recipe.reviewNote && <p className="text-sm break-words">{recipe.reviewNote}</p>}
       <div className="flex flex-wrap gap-2">
         {manage && recipe.status === "DRAFT" && <button className="btn btn-secondary btn-sm" onClick={() => setPanel("edit")}>Sửa công thức</button>}
@@ -145,7 +171,7 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
       void run(async () => {
         const changeReason = fieldText(form, "reason");
         const fields = {
-          changeReason, yieldQuantity: fieldText(form, "yield"),
+          changeReason, priority: Number(fieldText(form, "priority")), yieldQuantity: fieldText(form, "yield"),
           items: items.map(({ inventoryItemId, quantity, scaleBy, note }) => ({ inventoryItemId: inventoryItemId.trim(), quantity, scaleBy, note: note.trim() })),
           steps: fieldText(form, "steps").split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
         };
@@ -183,6 +209,13 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
         </div>}
         <label className="form-label">Lý do thay đổi<input className="form-input" name="reason" maxLength={500} defaultValue={edit ? recipe?.changeReason : ""} required /></label>
         {!clone && <>
+          <label className="form-label max-w-xs">Mức ưu tiên
+            <select className="form-input form-select" name="priority" defaultValue={edit ? recipe?.priority ?? 2 : 2}>
+              <option value={1}>P1 · Chủ lực</option>
+              <option value={2}>P2 · Thường</option>
+              <option value={3}>P3 · Thấp</option>
+            </select>
+          </label>
           <label className="form-label max-w-xs">Sản lượng<input className="form-input" name="yield" inputMode="decimal" pattern={decimalPattern} required defaultValue={edit ? recipe?.yieldQuantity : "1"} /></label>
           <p className="text-sm text-[var(--muted)]">Chọn nguyên liệu từ danh sách gợi ý hoặc nhập mã định danh.</p>
           <InventoryError message={ingredients.error} retry={ingredients.reload} />

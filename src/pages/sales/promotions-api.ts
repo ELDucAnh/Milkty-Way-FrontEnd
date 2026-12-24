@@ -46,9 +46,14 @@ export type Promotion = Omit<PromotionFields, "productId" | "categoryId" | "bran
 export const listPromotions = () => allOperationRows<Promotion>((page, size) =>
     operationPage("/promotions", page, {}, size));
 export const promotionDetail = (id: string) => readOperation<Promotion>(`/promotions/${id}`);
-export const availableCounterPromotions = (branchId: string) =>
+export function promotionEnd({ endsOn, hourTo }: Pick<Promotion, "endsOn" | "hourTo">) {
+    const end = Date.parse(`${endsOn}T${hourTo}:00+07:00`);
+    return hourTo === "23:59" ? end + 60_000 : end;
+}
+
+export const availableCounterPromotions = (branchId: string, channel: "COUNTER" | "TAKEAWAY" = "COUNTER") =>
     readOperation<Pick<Promotion, "code" | "name">[]>(
-        "/promotions/available?" + new URLSearchParams({ branchId, channel: "COUNTER" }),
+        "/promotions/available?" + new URLSearchParams({ branchId, channel }),
     );
 export function deletePromotionDraft(row: Promotion) {
     if (row.status !== "DRAFT") throw new Error("Chỉ được xóa khuyến mãi nháp.");

@@ -32,7 +32,14 @@ export interface Expense extends ExpenseFields {
   lockVersion: number;
 }
 interface ExpenseMeta {
-  summary: { count: number; totalVnd: number; byCategory: Record<Expense["category"], number> };
+  summary: {
+    count: number;
+    totalVnd: number;
+    pendingTotalVnd?: number;
+    byCategory: Record<Expense["category"], number>;
+    byStatus?: Record<Expense["status"], number>;
+    amountByStatus?: Record<Expense["status"], number>;
+  };
 }
 
 export function listExpenses(filters: string, page: number) {

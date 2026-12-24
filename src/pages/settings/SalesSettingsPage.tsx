@@ -23,8 +23,10 @@ export default function SalesSettingsPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              Thời hạn xác nhận đơn trực tuyến
+              <label className="form-label" htmlFor="confirmation-timeout">Thời hạn xác nhận đơn trực tuyến</label>
               <select
+                id="confirmation-timeout"
+                aria-describedby="confirmation-timeout-help"
                 className="form-input form-select"
                 value={String(form.confirmationTimeoutMinutes)}
                 onChange={(e) => setDraft({ ...form, confirmationTimeoutMinutes: Number(e.target.value) })}
@@ -35,7 +37,7 @@ export default function SalesSettingsPage() {
                   </option>
                 ))}
               </select>
-              <div className="text-[11px] text-[var(--muted)] mt-1">
+              <div id="confirmation-timeout-help" className="text-[11px] text-[var(--muted)] mt-1">
                 Áp dụng cho thời hạn xác nhận mới. Đơn đang chờ giữ nguyên thời hạn.
               </div>
             </div>
@@ -73,8 +75,9 @@ export default function SalesSettingsPage() {
               </select>
             </div>
             <div>
-              Khai báo tiền đầu ca (cuối ca luôn phải kiểm đếm)
+              <label className="form-label" htmlFor="cash-declaration">Khai báo tiền đầu ca (cuối ca luôn phải kiểm đếm)</label>
               <select
+                id="cash-declaration"
                 className="form-input form-select"
                 value={String(form.requireCashDeclaration)}
                 onChange={(e) => setDraft({ ...form, requireCashDeclaration: e.target.value === "true" })}
@@ -95,8 +98,9 @@ export default function SalesSettingsPage() {
               </select>
             </div>
             <div>
-              Thời hạn điểm hội viên
+              <label className="form-label" htmlFor="loyalty-retention">Thời hạn điểm hội viên</label>
               <select
+                id="loyalty-retention"
                 className="form-input form-select"
                 value={String(form.loyaltyRetention)}
                 onChange={(e) => setDraft({ ...form, loyaltyRetention: e.target.value })}

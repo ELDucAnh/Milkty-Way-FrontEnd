@@ -14,6 +14,7 @@ import { allOperationRows, operationPage } from "../shared/operations-api";
 import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
+  listDrafts, prepareHold, saveDraft, restoredLines, type CheckoutAttempt, type ResumedDraft, type DraftRef, type PosChannel,
   type CartQuote, type PosPayment } from "./pos-order-api";
 import { getOrder, type OrderDetail } from "./order-api";
 import PaymentDialog from "./PaymentDialog";
@@ -28,6 +29,7 @@ const unavailableLabels = {
 };
 const unresolvedMessage = "Chưa xác nhận được kết quả thanh toán. Hãy gửi lại yêu cầu cũ để kiểm tra, giữ nguyên khoản đã nhận.";
 const checkoutRejections = new Set([
+  "OR_DRAFT_CLOSED", "OR_DRAFT_CLAIMED", "OR_VERSION_CONFLICT",
   "OR_TOTAL_CHANGED", "OR_LINES_INVALID", "OR_SHIFT_NOT_OPEN", "OR_TERMINAL_MISMATCH", "OR_PAYMENT_INSUFFICIENT", "PM_PROMOTION_REJECTED",
 ]);
 
@@ -81,6 +83,27 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   const [customerPhone, setCustomerPhone] = useState(recovery.pending?.customerPhone ?? "");
   const [promotionCodes, setPromotionCodes] = useState<string[]>(() =>
     recovery.pending?.quote.promotions?.map(item => item.code) ?? []);
+  const [draft, setDraft] = useState<DraftRef | undefined>(recovery.pending?.draft);
+  const [channel, setChannel] = useState<PosChannel>(recovery.pending?.channel ?? POS_CHANNEL);
+  const [note, setNote] = useState(recovery.pending?.note ?? "");
+  const [holding, setHolding] = useState(false);
+  const [retryHold, setRetryHold] = useState<CheckoutAttempt | null>(null);
+  const [draftHadCodes, setDraftHadCodes] = useState(false);
+  const loadDrafts = useCallback(() => listDrafts(branchId), [branchId]);
+  const drafts = useInventoryQuery(loadDrafts, posOrderError, true);
+  useEffect(() => {
+    const refresh = () => drafts.reload();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [drafts.reload]);
+  function resetDraft() {
+    setDraft(undefined);
+    setNote("");
+    setChannel(POS_CHANNEL);
+    setRetryHold(null);
+    setDraftHadCodes(false);
+  }
+
   const [priceReview, setPriceReview] = useState(false);
   const [lastOrder, setLastOrder] = useState<OrderDetail>();
   const [awaiting, setAwaiting] = useState<OrderDetail>();
@@ -97,7 +120,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   const activeShift = shifts.data?.find((shift) => shift.terminalId === terminalId);
   const needsPriceReview = priceReview || Boolean(cart.quote?.lines.some(line => line.priceChanged));
   const promotionError = promotionRejection(cart.quote);
-  const cartLocked = Boolean(pending) || checkingOut;
+  const cartLocked = Boolean(pending || retryHold) || checkingOut || holding;
   const busy = quoting || cartLocked;
 
   useEffect(() => {
@@ -124,6 +147,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     setQuoteError("");
     if (!recovery.error) setCheckoutError("");
     if (items.length === 0) {
+      resetDraft();
       setCart({ items, quote: null });
       setCustomerPhone(nextPhone);
       setPromotionCodes([]);
@@ -137,7 +161,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       setPromotionCodes(nextCodes);
     }
     try {
-      const quote = await quotePosCart(branchId, items, nextPhone, nextCodes);
+      const quote = await quotePosCart(branchId, items, nextPhone, nextCodes, channel);
       const candidate = adding ? quote.lines[quote.lines.length - 1] : undefined;
       if (candidate?.status === "INVALID") {
         // The server's subtotal already excludes the rejected line.
@@ -159,6 +183,64 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       quoteInFlight.current = false;
       setQuoting(false);
     }
+  }
+
+  async function holdCart() {
+    if (pending || checkingOut || holding || !cart.items.length || recovery.error || checkoutInFlight.current || quoteInFlight.current) return;
+    // PATCH currently treats [] as "keep existing codes".
+    if (draft && draftHadCodes && !promotionCodes.length) {
+      toast.warning("Máy chủ chưa hỗ trợ xóa hết mã khi giữ lại đơn. Giỏ vẫn ở quầy. Hãy thanh toán trực tiếp hoặc chọn mã khác.");
+      return;
+    }
+    checkoutInFlight.current = true;
+    setHolding(true);
+    let attempt = retryHold;
+    try {
+      attempt ??= {
+        body: prepareHold({ terminalId, channel, note: note.trim(), customerPhone, promotionCodes, items: cart.items, draft }),
+        key: crypto.randomUUID(),
+      };
+      const saved = await saveDraft(attempt, draft);
+      setRetryHold(null);
+      if (saved.status !== "HELD") {
+        toast.warning("Đơn giữ đã đổi trạng thái. Vui lòng kiểm tra danh sách đơn giữ.");
+        return;
+      }
+      resetDraft();
+      setCart({ items: [], quote: null });
+      setLastOrder(undefined);
+      setCustomerPhone("");
+      setPromotionCodes([]);
+      setQuoteError("");
+      setCheckoutError("");
+      setPriceReview(false);
+      toast.success("Đã giữ đơn " + saved.code);
+    } catch (error) {
+      if (!draft && attempt && (!(error instanceof ApiError) || error.status < 400 || error.status >= 500 || error.status === 408)) {
+        setRetryHold(attempt);
+      }
+      toast.warning(posOrderError(error));
+    } finally {
+      drafts.reload();
+      checkoutInFlight.current = false;
+      setHolding(false);
+    }
+  }
+
+  function restoreCart(result: ResumedDraft) {
+    const { draft: saved, quote } = result;
+    setCart({ items: restoredLines(result), quote });
+    setDraft({ id: saved.id, lockVersion: saved.lockVersion });
+    setDraftHadCodes(saved.promotionCodes.length > 0);
+    setChannel(saved.channel);
+    setNote(saved.note);
+    setCustomerPhone(saved.customerPhone ?? "");
+    setPromotionCodes(saved.promotionCodes);
+    setLastOrder(undefined);
+    setQuoteError("");
+    setCheckoutError("");
+    setPriceReview(quote.isValid && saved.subtotalVnd !== quote.subtotalVnd);
+    drafts.reload();
   }
 
   async function addToCart(line: CartLine) {
@@ -193,6 +275,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
 
   function finish(order: OrderDetail) {
     if (!clearAttempt()) return;
+    resetDraft();
     setLastOrder(order);
     setAwaiting(undefined);
     setShowPayment(false);
@@ -228,7 +311,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   }, [recovery]);
 
   async function checkout(payment?: PosPayment, note = "") {
-    if (checkoutInFlight.current || quoteInFlight.current || recovery.error) return;
+    if (retryHold || checkoutInFlight.current || quoteInFlight.current || recovery.error) return;
     const { items, quote } = cart;
     let attempt = pending;
     if (!attempt) {
@@ -238,8 +321,8 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
         (!Number.isSafeInteger(payment.tenderedVnd) || payment.tenderedVnd < quote.totalVnd || payment.tenderedVnd > MAX_POS_MONEY))) return;
       try {
         attempt = {
-          ...preparePosCheckout({ terminalId, lines: items, customerPhone, promotionCodes, note, payment, expectedTotalVnd: quote.totalVnd }),
-          items, quote, channel: POS_CHANNEL, customerPhone,
+          ...preparePosCheckout({ terminalId, channel, draft, lines: items, customerPhone, promotionCodes, note, payment, expectedTotalVnd: quote.totalVnd }),
+          items, quote, channel, customerPhone, draft, note,
         };
       } catch (error) { setCheckoutError(posOrderError(error)); return; }
       try { sessionStorage.setItem(checkoutKey, JSON.stringify(attempt)); }
@@ -256,6 +339,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
         return;
       }
       const order = await submitPosCheckout(attempt);
+      if (attempt.draft) drafts.reload();
       if (order.status === "AWAITING_PAYMENT" && order.paymentStatus === "UNPAID") {
         const saved = { ...attempt, orderId: order.id, paymentKey: crypto.randomUUID() };
         sessionStorage.setItem(checkoutKey, JSON.stringify(saved));
@@ -263,6 +347,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       }
       resume(order);
     } catch (error) {
+      if (attempt.draft) drafts.reload();
       const known = error instanceof ApiError && error.code && (checkoutRejections.has(error.code) ||
         (!pending && (error.status === 401 || error.status === 403 ||
           error.code === "VALIDATION_ERROR" || error.code === "OR_IDEMPOTENCY_KEY_REQUIRED" ||
@@ -366,10 +451,13 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       </div>
       <PosCart items={cart.items} quote={cart.quote} quoteError={quoteError || promotionError} busy={busy}
         branchId={branchCode} counterId={counterId} onChange={changeCart}
-        pendingTakeaway={pending?.channel === "TAKEAWAY"} awaitingPayment={awaiting?.paymentMethod}
+        pendingTakeaway={channel === "TAKEAWAY"}
+        note={note} setNote={setNote} onHold={holdCart} onRestore={restoreCart} activeDraftId={draft?.id}
+        terminalId={terminalId} draftCount={drafts.data?.meta?.total} reloadDrafts={drafts.reload} awaitingPayment={awaiting?.paymentMethod}
         customerPhone={customerPhone} onMemberLookup={phone => updateCart(cart.items, { customerPhone: phone })}
         promotionCodes={promotionCodes} onApplyCodes={codes => updateCart(cart.items, { promotionCodes: codes })}
-        checkoutError={checkoutError} checkingOut={checkingOut} pending={Boolean(pending)}
+        retryHold={!!retryHold && !holding}
+        checkoutError={retryHold ? "Chưa xác nhận được kết quả giữ đơn. Bấm Giữ đơn để gửi lại cùng yêu cầu." : checkoutError} checkingOut={checkingOut} pending={Boolean(pending)}
         checkoutBlocked={Boolean(recovery.error)} activeShift={Boolean(activeShift)} shiftLoading={shifts.loading}
         onReloadShift={shifts.reload} needsPriceReview={needsPriceReview} onAcceptPrices={acceptPrices}
         onCheckout={checkout} lastOrder={lastOrder} />

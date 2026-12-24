@@ -24,7 +24,7 @@ import { usePromotionData } from "./usePromotionData";
 import { canOperate } from "../shared/operations-api";
 import {
     activatePromotion, channelText, conflictCodesFor, deletePromotionDraft, needsProductLookup, loadPromotionProducts, promotionDetail,
-    promotionError, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
+    promotionEnd, promotionError, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
 } from "./promotions-api";
 
 type PromotionStatus = Lowercase<Promotion["effectiveStatus"]>;
@@ -276,10 +276,6 @@ function PromotionIcon({ name }: { name: PromotionIconName }) {
             )}
         </svg>
     );
-}
-
-function promotionEnd(row: Promotion) {
-    return Date.parse(`${row.endsOn}T${row.hourTo}:00+07:00`);
 }
 
 function remainingTime(status: PromotionStatus, endsAt: number, now: number) {

@@ -67,7 +67,7 @@ export interface SalesReport {
 export interface ProductReport {
   rows: Array<{
     variantId: string; label: string; category: { code: string; name: string } | null;
-    quantity: number; netSalesVnd: number; trend: { quantityPercent: number | null } | null;
+    quantity: number; netSalesVnd: number; refundedVnd?: number; trend: { quantityPercent: number | null } | null;
   }>;
 }
 type Tier = "BRONZE" | "SILVER" | "GOLD" | "VIP";
@@ -97,7 +97,7 @@ export interface ProfitReport<T> {
 export interface CampaignReport {
   rows: Array<{
     promotion: { id: string; code: string; name: string; scopeLabel: string; startsOn: string; endsOn: string };
-    uses: number; ordersGrossSalesVnd: number; discountVnd: number; estimatedCogsVnd: number;
+    uses: number; ordersGrossSalesVnd: number; refundedVnd?: number; discountVnd: number; estimatedCogsVnd: number;
     estimatedTaxVnd: number; afterTaxProfitVnd: number; returnOnDiscountPercent: number | null;
   }>;
 }

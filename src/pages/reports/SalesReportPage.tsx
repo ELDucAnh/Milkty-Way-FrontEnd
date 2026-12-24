@@ -323,7 +323,7 @@ export default function SalesReportPage() {
                   <th>Tên Món Đồ Uống</th>
                   <th>Nhóm Món</th>
                   <th className="text-center">Số Ly Đã Bán</th>
-                  <th className="text-right">Doanh Thu</th>
+                  <th className="text-right">Doanh Thu Thuần</th>
                   <th className="text-center">Xu Hướng</th>
                 </tr>
               </thead>
@@ -338,7 +338,7 @@ export default function SalesReportPage() {
                     <td className="text-center font-bold text-[var(--primary)]">
                       {item.quantity.toLocaleString("vi-VN")} ly
                     </td>
-                    <td className="text-right font-extrabold">
+                    <td className="text-right font-extrabold" title={item.refundedVnd == null ? undefined : `Đã trừ tiền hoàn ${formatCurrency(item.refundedVnd)}`}>
                       {item.netSalesVnd.toLocaleString("vi-VN")} ₫
                     </td>
                     <td className="text-center font-bold" style={{ color: (item.trend?.quantityPercent ?? 0) < 0 ? "var(--danger)" : "var(--primary)" }}>

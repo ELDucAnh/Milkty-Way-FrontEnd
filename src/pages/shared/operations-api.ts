@@ -12,10 +12,10 @@ export async function writeOperation<T = unknown>(path: string, method: "PUT" | 
 
 export const operationPageSize = 15;
 
-export function operationPage<T>(path: string, page: number, filters: Record<string, string> = {}, pageSize = operationPageSize) {
+export function operationPage<T, M = { page: number; pageSize: number; total: number }>(path: string, page: number, filters: Record<string, string> = {}, pageSize = operationPageSize) {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
-  return staffRequest<T[]>(`${path}?${params}`);
+  return staffRequest<T[], M>(`${path}?${params}`);
 }
 
 export async function allOperationRows<T>(load: (page: number, pageSize: number) => ReturnType<typeof operationPage<T>>) {
