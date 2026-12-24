@@ -122,7 +122,7 @@ export default function ProfitLossPage() {
     ).map(({ promotion: p, ...row }) => ({
       id: p.id, name: p.name, code: p.code, branchScopeLabel: p.scopeLabel,
       period: formatDate(p.startsOn) + " – " + formatDate(p.endsOn),
-      usageCount: row.uses, campaignRevenue: row.ordersGrossSalesVnd,
+      usageCount: row.uses, campaignRevenue: row.ordersGrossSalesVnd, refundedVnd: row.refundedVnd,
       discountCost: row.discountVnd, cogsCost: row.estimatedCogsVnd, taxAmount: row.estimatedTaxVnd,
       afterTaxProfit: row.afterTaxProfitVnd, returnPercent: row.returnOnDiscountPercent,
     }));
@@ -448,7 +448,7 @@ export default function ProfitLossPage() {
                   <tr>
                     <th>Chiến dịch Khuyến mãi</th>
                     <th>Phạm vi &amp; Lượt áp dụng</th>
-                    <th className="text-right">Doanh thu tạo ra</th>
+                    <th className="text-right">Doanh thu gộp</th>
                     <th className="text-right">Chi phí giảm giá + Giá vốn</th>
                     <th className="text-right">Thuế</th>
                     <th className="text-right">Lợi nhuận sau thuế</th>
@@ -493,7 +493,7 @@ export default function ProfitLossPage() {
                         <td className="text-right tabular-nums text-[var(--muted)]">
                           {formatCurrency(pm.taxAmount)}
                         </td>
-                        <td className="text-right tabular-nums font-bold">
+                        <td className="text-right tabular-nums font-bold" title={pm.refundedVnd == null ? undefined : `Đã trừ tiền hoàn ${formatCurrency(pm.refundedVnd)}`}>
                           <span
                             className={
                               isPositive

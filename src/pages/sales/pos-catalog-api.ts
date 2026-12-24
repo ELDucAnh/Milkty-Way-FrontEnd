@@ -59,7 +59,7 @@ export type CartLine = {
   variantId: string;
   quantity: number;
   note: string;
-  clientUnitPriceVnd: number;
+  clientUnitPriceVnd: number | null;
   options: Array<{ optionValueId: string; name: string; quantity: number }>;
 };
 

@@ -1,21 +1,24 @@
 # MilktyWay · Tổng kết tích hợp API FE nội bộ
 
-**Mốc đối chiếu** · FE `THuong` tại `5dfcbee` kèm các thay đổi local sau đợt 7E. BE [`287b54f`](https://github.com/AnnieEvar/MilktyWay-BE/tree/287b54facf24f5ceb103f64ac912b2d1f65e79d5) theo bản Git có sẵn trên máy. Báo cáo bao gồm màn hình của Admin, quản lý chi nhánh, thu ngân và kho. Không bao gồm web customer.
+**Mốc đối chiếu** · FE `THuong` tại `f427144` kèm thay đổi local sau 8E và các sửa lỗi sau rà soát. BE local tại [`1abcf88`](https://github.com/AnnieEvar/MilktyWay-BE/tree/1abcf88). Phạm vi gồm web nội bộ cho Admin, quản lý chi nhánh, thu ngân và kho. Số liệu của các đợt trước giữ theo mốc nghiệm thu tương ứng.
 
 ## 1. Kết quả và cách đọc
 
-**230 trong 231 cặp phương thức và đường dẫn thuộc kế hoạch nội bộ đã được nối vào FE.** Cặp còn lại là báo giá một dòng tùy chọn. POS đã báo giá toàn giỏ qua `POST /orders/quote`. Con số 230 thể hiện phạm vi tích hợp theo hồ sơ và mã nguồn, không phải số API đã chạy thành công trên môi trường triển khai.
+**Đợt 8 đã tích hợp đủ 9/9 API mới** trong [chênh lệch BE từ `287b54f` đến `1abcf88`](https://github.com/AnnieEvar/MilktyWay-BE/compare/287b54f...1abcf88). Cộng theo danh mục kế hoạch nội bộ qua đợt 8, FE đã nối **239/240** cặp. API tùy chọn `POST /catalog/price-quotes` vẫn chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Số 239/240 là phạm vi danh mục, còn bằng chứng kiểm thử được ghi theo từng đợt.
 
 | Phạm vi | Đã nối / danh mục | Căn cứ |
 |---|---:|---|
 | Nền tảng đến hết đợt 2 | 119 / 120 | Đối chiếu theo module gọi ở mục 6. Bao gồm Payment, báo cáo, chi phí, danh mục, đơn hàng và POS. |
 | Đợt 3A–6 sau bổ sung 7A–7E | 111 / 111 | Lần kiểm tra sau sửa ghi nhận 73 cặp có phản hồi BE local, 38 cặp chỉ có phản hồi giả lập trên Chromium. Mục 7 ghi nguồn cho từng cặp. |
 | Riêng 7A–7E | 35 / 35 | Tập con của 111, cả 35 có phản hồi từ BE local. Không cộng thêm vào tổng. |
-| Hội viên và khiếu nại dành cho nhân viên | 8 cặp ngoài kế hoạch trên | Đã có route BE, tách riêng ở mục 4. Không tính vào số đã tích hợp. |
+| Đợt 8A–8E | 9 / 9 | 6 API giữ đơn POS và 3 API thay nguyên liệu. Cả 9 có phản hồi từ BE local. Các mở rộng trên route cũ không tăng số đếm. |
+| Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE hiện hành tại mục 4, tách khỏi số 239/240. |
 
 Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1`. Thay đổi ID, tham số lọc hoặc trang không tạo thêm API. Không tính OPTIONS, tài nguyên trang mô phỏng, lời gọi chuẩn bị dữ liệu thử hoặc thao tác chỉ có trên web customer. Bằng chứng một phản hồi thành công chưa bao quát mọi vai trò, trường hợp lỗi và thay đổi trạng thái.
 
 **Tra cứu nhanh** · [Luồng nghiệp vụ](#2-luồng-nghiệp-vụ-đã-tích-hợp) · [Đợt 7](#3-bổ-sung-đợt-7a-đến-7e) · [Giới hạn](#4-giới-hạn-và-phụ-thuộc) · [Chạy và kiểm tra](#5-chạy-và-kiểm-tra) · [120 API nền](#6-danh-mục-120-api-nền) · [111 API mở rộng](#7-đối-chiếu-111-api-mở-rộng)
+
+[Đợt 8A–8E và 9 API mới](#8-tích-hợp-đợt-8a-đến-8e)
 
 ## 2. Luồng nghiệp vụ đã tích hợp
 
@@ -101,20 +104,20 @@ Các chứng từ có phiên bản phải dùng phiên bản BE trả về. Khi 
 
 | Khu vực | Hiện trạng và việc còn lại |
 |---|---|
-| POS | Giữ giỏ chưa chốt, tìm và khôi phục đơn giữ chưa nối. Mã lưu giỏ thử trước đây dùng mô hình dữ liệu khác. Thanh toán chờ đã tạo đơn là luồng riêng. Giảm thủ công, VAT và ngăn kéo vật lý cần chốt quy tắc hoặc thiết bị. |
+| POS | Đã nối giữ, tìm, lấy lại, sửa, hủy và chốt giỏ. Khi lấy lại một giỏ có mã rồi bỏ hết mã, BE hiện giữ mã cũ nếu nhận `promotionCodes: []`. FE chặn thao tác giữ lại và giữ nguyên giỏ đang nhập tại quầy. Thanh toán trực tiếp theo báo giá mới vẫn dùng được. Giảm thủ công, VAT và ngăn kéo vật lý còn cần quy tắc hoặc thiết bị. |
 | Nhân sự | Ma trận quyền hiện chỉ phản ánh quy tắc cố định. Chưa cho lưu chính sách toàn vai trò. Quên mật khẩu khi chưa đăng nhập, avatar và logo còn cần hợp đồng phù hợp. Không mở đăng ký nhân viên tự do. |
 | Thu ngân và chứng từ | Chưa có luồng đầy đủ cho tạm ngưng quầy, hai người ký bàn giao, đổi trả theo dòng, nhập lại hàng bán, công nợ, gửi hóa đơn điện tử và in phiếu pha qua thiết bị. |
-| Danh mục và kho | Thay nguyên liệu hàng loạt, ưu tiên công thức, chứng nhận lô bằng tệp và một số chỉ số giá vốn cần thêm dữ liệu hoặc quy trình. |
-| Báo cáo và ưu đãi | Doanh thu, lợi nhuận theo đúng bộ lọc danh sách đơn, quà SKU riêng và đồng bộ phần quy định viết tay còn phụ thuộc hợp đồng. Không cộng dữ liệu một trang thành tổng hệ thống. |
+| Danh mục và kho | Đã nối ưu tiên, người thao tác và thay nguyên liệu hàng loạt trên công thức. Chứng nhận lô bằng tệp, tên người thao tác ở các nghiệp vụ khác và một số chỉ số giá vốn vẫn cần thêm dữ liệu hoặc quy trình. |
+| Báo cáo và ưu đãi | Danh sách đơn đã dùng doanh thu thuần và lãi gộp theo bộ lọc của BE. Quà SKU riêng và đồng bộ phần quy định viết tay vẫn phụ thuộc hợp đồng. |
 
 Các đề xuất gửi BE nằm trong tài liệu riêng `API_CAN_BE_BO_SUNG.md`. Những đường dẫn đề xuất chưa được tính là API đang chạy.
 
-**Tám route BE có sẵn tách khỏi phạm vi 111** · Đây là nghiệp vụ của nhân viên, không bao gồm web customer. Không yêu cầu BE tạo lại. Chưa ghi nhận tích hợp trong danh sách nghiệm thu nội bộ ở báo cáo này.
+**Tám route nội bộ có sẵn ngoài danh mục kế hoạch** · Sáu route có điểm gọi FE theo mã hiện hành. Hai route đọc chi tiết có thể dùng khi cần mở màn riêng.
 
-| Nghiệp vụ | API |
-|---|---|
-| Tra cứu tại quầy, danh bạ và lịch sử điểm | `GET /customers/lookup`, `GET /customers`, `POST /customers`, `GET /customers/:customerId`, `GET /customers/:customerId/loyalty-transactions` |
-| Tiếp nhận và trả lời khiếu nại | `GET /complaints`, `GET /complaints/:complaintId`, `POST /complaints/:complaintId/respond` |
+| Nghiệp vụ | Điểm gọi FE | Route chi tiết chưa thấy điểm gọi |
+|---|---|---|
+| Danh bạ, tra cứu và lịch sử điểm | [Khách hàng](src/pages/sales/CustomersPage.tsx) gọi `GET /customers/lookup`, `GET /customers`, `POST /customers` và `GET /customers/:customerId/loyalty-transactions`. | `GET /customers/:customerId` |
+| Xem và trả lời khiếu nại | [Trả hàng bán](src/pages/sales/SalesReturnsPage.tsx) gọi `GET /complaints` và `POST /complaints/:complaintId/respond`. | `GET /complaints/:complaintId` |
 
 ## 5. Chạy và kiểm tra
 
@@ -137,19 +140,14 @@ Mở [đăng nhập](http://localhost:1800/login). Cấu hình đúng origin FE 
 
 ```powershell
 npm run build:react
-$tests = @(
-  'auth-matrix', 'staff-operations', 'cash-shifts', 'pos-checkout',
-  'payment-api', 'sales-returns', 'promotions', 'promotion-inventory-api',
-  'report-api', 'inventory-report-api', 'stock-api', 'purchase-api',
-  'workflow-api', 'count-api'
-)
-foreach ($test in $tests) {
-  node "scripts/$test.test.mjs"
-  if ($LASTEXITCODE -ne 0) { throw "Test failed $test" }
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+foreach ($test in Get-ChildItem scripts/*.test.mjs) {
+  node $test.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Test failed $($test.Name)" }
 }
 ```
 
-Các bài test có dùng dữ liệu mô phỏng hoặc mã hỗ trợ cũ. Đặc biệt, kiểm thử lưu giỏ trong `pos-checkout.test.mjs` không chứng minh màn POS hiện tại giữ đơn được. Khi nghiệm thu cần kiểm tra trên trình duyệt với đúng tài khoản, mã HTTP, nội dung phản hồi và trạng thái sau khi tải lại.
+Một số bài test dùng dữ liệu mô phỏng hoặc mã hỗ trợ cũ. Đợt 8 có `pos-drafts.test.mjs` kiểm tra lớp gọi API và có lượt kiểm thử Chromium với BE local riêng. Xem kết quả ở mục 8.
 
 | Kiểm tra trên trình duyệt | Kết quả cần có |
 |---|---|
@@ -485,3 +483,42 @@ Nguồn là bảng kiểm thử sau sửa `KIEM_THU_SAU_SUA_111_API.csv` lưu c�
 | — | `PUT /settings/general` | `/settings/general` | Mô phỏng | 200 |
 | — | `PUT /settings/notifications` | `/settings/notifications` | Mô phỏng | 200 |
 | — | `PUT /settings/sales` | `/settings/sales` | Mô phỏng | 200 |
+
+## 8. Tích hợp đợt 8A đến 8E
+
+### Chín API mới
+
+Các route dùng tiền tố `/api/v1`. Bảng ghi phản hồi thành công đã kiểm tra với BE local và dữ liệu thử riêng.
+
+| Mã | Phương thức và đường dẫn | Nơi dùng và kết quả kiểm tra | HTTP |
+|---|---|---|---:|
+| POS-01 | `POST /pos/drafts` | Giữ giỏ từ POS. Khi mất phản hồi, FE khóa chỉnh sửa và gửi lại cùng nội dung và khóa chống trùng. Hai lần gửi trả cùng ID. | 201, 200 khi gửi lại |
+| POS-02 | `GET /pos/drafts` | Popup Đơn đang giữ, tìm kiếm và phân trang. Bộ đếm dùng tổng của danh sách chưa lọc từ khóa. | 200 |
+| POS-03 | `GET /pos/drafts/:draftId` | Đọc món, mã giảm giá, ghi chú và phiên bản trước khi khôi phục hoặc hủy. | 200 |
+| POS-04 | `PATCH /pos/drafts/:draftId` | Sửa số lượng và giữ lại cùng ID với `lockVersion`. Xóa hết mã giảm giá vẫn vướng hợp đồng BE ở mục 4. | 200 |
+| POS-05 | `POST /pos/drafts/:draftId/resume` | Khôi phục giỏ và báo giá, sau đó chốt đơn với ID giỏ. Hai quầy cùng lấy thì quầy còn lại nhận lỗi 409. | 200 |
+| POS-06 | `POST /pos/drafts/:draftId/discard` | Hủy giỏ theo lý do và phiên bản, rồi tải lại danh sách và bộ đếm. | 200 |
+| RCP-01 | `POST /catalog/recipes/substitutions/preview` | Kiểm tra thay nguyên liệu theo danh sách công thức được chọn. Trả lượng, giá vốn nếu có và lỗi theo dòng. FE chặn tiếp tục khi có dòng khác đơn vị. | 201 |
+| RCP-02 | `POST /catalog/recipes/substitutions` | Áp dụng bản xem trước, ghi phương án xử lý mẻ và tạo phiên bản chờ duyệt. Bản xem trước lỗi thời bị từ chối nguyên khối. | 201 |
+| RCP-03 | `GET /catalog/recipes/:recipeId/substitutions` | Tab Lịch sử thay thế hiển thị người thao tác, thời điểm, nguyên liệu và phương án xử lý. Đã kiểm tra trên bản cũ và mới. | 200 |
+
+Mã gọi và điểm vào của màn [POS](src/pages/sales/PosTerminalPage.tsx), [popup Đơn đang giữ](src/components/sales/PosDraftDialog.tsx) và [Công thức](src/pages/production/RecipesPage.tsx).
+
+### Các phần mở rộng trên API hiện có
+
+| Đợt | Hợp đồng | FE đã tích hợp |
+|---|---|---|
+| 8A | `POST /pos/orders` | Gửi `draft: { id, lockVersion }` khi chốt từ giỏ đã lấy. Xác nhận giá mới trước khi thanh toán nếu báo giá đổi. |
+| 8B | `POST /orders/:orderId/progress`, `GET /orders` | Chọn ca theo lỗi `OR_SHIFT_REQUIRED` khi xác nhận thu COD. Tải lại khi ca đã đóng. Đọc `meta.summary` cho doanh thu thuần và lãi gộp theo toàn bộ bộ lọc, hiển thị theo quyền báo cáo. Hai liên kết báo cáo đã được khôi phục. |
+| 8C | Danh sách, chi tiết, tạo và cập nhật `/catalog/recipes` | Hiện tên người tạo, gửi duyệt và duyệt từ `actors`. Lưu P1–P3. Gửi riêng `priority` và `lockVersion` khi đổi nhanh. Đã thử sắp xếp, kế thừa trên phiên bản mới và xung đột. |
+| 8D | Luồng xem trước và áp dụng thay nguyên liệu | Sau khi tải lại, chỉ gửi công thức còn hợp lệ. Lý do phiên bản tránh lặp cặp mã nguyên liệu. Bảng xem trước giữ lại cảnh báo cốt F1 và các dòng công thức không được chọn. |
+| 8E | `GET /expenses` | Hiện tổng đã duyệt, tổng chờ duyệt và số phiếu trong bộ lọc từ BE. Đã đối chiếu duyệt, từ chối, hủy và chuyển trang. |
+| 8E | `GET /reports/products`, `GET /reports/promotions`, `GET /reports/export` | Doanh thu thuần món đã trừ hoàn. Doanh thu chiến dịch hiển thị số gộp, lợi nhuận đã tính hoàn. CSV trả cột Hoàn tiền. |
+| 8E | `PATCH /catalog/categories/:categoryId` | Hiện lỗi `CA_CATEGORY_IN_USE` và giữ trạng thái nhóm khi BE từ chối tắt danh mục còn món đang dùng. |
+| 8E | `POST /orders/quote`, `POST /pos/orders` và dữ liệu khuyến mãi | Giữ thứ tự mã, đọc kết quả áp dụng hoặc từ chối từ BE. Đã kiểm tra cộng dồn, thanh toán, hoàn tiền và mốc 23:59:59 theo giờ Việt Nam. |
+
+### Kiểm tra sau sửa
+
+- `npm run build:react` và 19 tệp `scripts/*.test.mjs` đều đạt.
+- Chromium với BE local đã chạy lại các luồng POS, COD, công thức, thay nguyên liệu, chi phí, danh mục, khuyến mãi, hoàn tiền và CSV. Lỗi mất phản hồi khi giữ đơn được thử bằng request ghi thật, sau đó ngắt phản hồi về Chromium. Ca đóng, giá đổi, món bị khóa và bản xem trước hết hạn gồm các tình huống giả lập phản hồi.
+- Chưa kiểm chứng hết hạn giữ giỏ 15 phút theo thời gian thực, đầy đủ tác động phụ lên kho, điểm, KDS hoặc hành vi trên môi trường triển khai. Thanh toán QR thử vẫn dùng chế độ mô phỏng của BE.

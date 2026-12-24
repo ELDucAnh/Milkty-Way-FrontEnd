@@ -102,10 +102,19 @@ type OrderCounts = Record<"PENDING_CONFIRMATION" | "CONFIRMED" | "PREPARING" | "
 
 const ordersPath = "/orders";
 const cancelRequestsPath = "/order-cancel-requests";
-export const listOrders = (page: number, filters: Record<string, string>, pageSize: number) =>
-    operationPage<OrderSummary>(ordersPath, page, filters, pageSize);
+type OrdersMeta = {
+    page: number;
+    pageSize: number;
+    total: number;
+    summary?: {
+        netSalesVnd: number;
+        grossProfitVnd: number;
+    };
+};
 
-// The order list has no monetary aggregates. Use its filtered totals, never a sum of one page.
+export const listOrders = (page: number, filters: Record<string, string>, pageSize: number) =>
+    operationPage<OrderSummary, OrdersMeta>(ordersPath, page, filters, pageSize);
+
 export const paymentCountStatuses = ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"] as const;
 export async function countOrdersByPayment(filters: Record<string, string>) {
     if (filters.paymentStatus) return null;
@@ -130,8 +139,20 @@ export const acceptOnlineOrder = (id: string, expectedStatus: OrderStatus) =>
 export const rejectOnlineOrder = (id: string, expectedStatus: OrderStatus, note: string) =>
     writeOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(id)}/reject`, "POST", { expectedStatus, note });
 export type OrderProgress = "START" | "READY" | "DISPATCH" | "COMPLETE";
-export const progressOrder = (id: string, action: OrderProgress, expectedStatus: OrderStatus) =>
-    writeOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(id)}/progress`, "POST", { action, expectedStatus });
+export const progressOrder = (id: string, action: OrderProgress, expectedStatus: OrderStatus, shiftId?: string) =>
+    writeOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(id)}/progress`, "POST", { action, expectedStatus, shiftId });
+
+export type CodShift = { id: string; terminalCode: string };
+
+export function requiredCodShifts(error: unknown): CodShift[] | undefined {
+    if (!(error instanceof ApiError) || error.status !== 409 || error.code !== "OR_SHIFT_REQUIRED") return;
+    const shifts = error.details?.shifts;
+    if (!Array.isArray(shifts)) return;
+    const options = shifts.filter((shift): shift is CodShift =>
+        !!shift && typeof shift.id === "string" && !!shift.id &&
+        typeof shift.terminalCode === "string" && !!shift.terminalCode);
+    return options.length ? options : undefined;
+}
 
 export const cancelOrder = (id: string, expectedStatus: OrderStatus, reason: StaffCancelReason, note: string) =>
     writeOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(id)}/cancel`, "POST", { expectedStatus, reason, note });

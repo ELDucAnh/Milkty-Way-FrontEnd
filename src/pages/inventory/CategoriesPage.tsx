@@ -8,6 +8,7 @@ import type { DemoCategory } from "../shared/business-demo";
 import { useOriginalCatalog } from "./useOriginalCatalog";
 import { inventoryError, saveCategory } from "./inventory-api";
 import { canOperate } from "../shared/operations-api";
+import { ApiError } from "../../utils/backend-auth";
 import { useToast } from "../../components/common/useToast";
 
 export default function CategoriesPage() {
@@ -38,7 +39,12 @@ export default function CategoriesPage() {
             });
             setModalOpen(false);
             reload();
-        } catch (error) { toast.error(inventoryError(error)); }
+        } catch (error) {
+            if (editing && error instanceof ApiError && error.code === "CA_CATEGORY_IN_USE") {
+                setForm(current => ({ ...current, active: editing.active }));
+            }
+            toast.error(inventoryError(error));
+        }
     }
 
     return (

@@ -341,7 +341,7 @@ export function inventoryError(error: unknown): string {
   if (error.code === "CA_SELF_APPROVAL_FORBIDDEN") return error.message;
   if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
   if (error.status === 404) return "Không tìm thấy dữ liệu này.";
-  if (error.code === "CA_OPTION_IN_USE" && Array.isArray(error.details?.products)) {
+  if ((error.code === "CA_OPTION_IN_USE" || error.code === "CA_CATEGORY_IN_USE") && Array.isArray(error.details?.products)) {
     const codes = error.details.products.filter((code): code is string => typeof code === "string");
     if (codes.length) return `${error.message} Mã món liên quan: ${codes.join(", ")}.`;
   }

@@ -1,7 +1,7 @@
 import { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import DatePicker from "../../components/common/DatePicker";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import DataTable from "../../components/common/DataTable";
 import { useToast } from "../../components/common/useToast";
 import {
@@ -32,6 +32,7 @@ import type {
   RecipeVersion,
 } from "../shared/business-demo";
 import {
+  formatCurrency,
   formatDate,
   getTodayISO,
   makeId,
@@ -39,8 +40,11 @@ import {
 import { matchIngredientInRecipe } from "../shared/recipe-helpers";
 import type { DemoState } from "../shared/business-demo";
 import { useOriginalCatalog } from "../inventory/useOriginalCatalog";
-import { recipePath, type Recipe } from "../inventory/catalog-workflow-api";
+import { applyRecipeSubstitution, listRecipeSubstitutions, previewRecipeSubstitution, recipeActorName,
+  recipePath, setRecipePriority, type Recipe, type SubstitutionPreview } from "../inventory/catalog-workflow-api";
+import { ApiError } from "../../utils/backend-auth";
 import { inventoryError } from "../inventory/inventory-api";
+import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate, writeOperation } from "../shared/operations-api";
 
 type RecipeSortKey =
@@ -143,17 +147,9 @@ const EMPTY_LINE = (ingredientId: string): DraftLine => ({
   optionRule: "",
 });
 
-function bumpVersion(ver: string): string {
-  const parts = ver.split(".");
-  if (parts.length === 2 && !Number.isNaN(Number(parts[1]))) {
-    return `${parts[0]}.${Number(parts[1]) + 1}`;
-  }
-  return `${ver}.1`;
-}
-
 export default function RecipesPage() {
   const toast = useToast();
-  const { data, records, reload } = useOriginalCatalog("recipes");
+  const { data, records, reload, loading } = useOriginalCatalog("recipes");
   const [saving, setSaving] = useState(false);
 
   const [ui, setUi] = usePageUiState<{
@@ -184,12 +180,16 @@ export default function RecipesPage() {
   const [lines, setLines] = useState<DraftLine[]>([]);
 
   // Bulk Ingredient Replace Drawer (3-step horizontal stepper)
+  const [preview, setPreview] = useState<SubstitutionPreview>();
+  const [replacing, setReplacing] = useState(false);
+  const replacingRef = useRef(false);
+  const manageRecipes = canOperate("catalog.manage");
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [replaceStep, setReplaceStep] = useState<1 | 2 | 3>(1);
   const [fromIngId, setFromIngId] = useState("");
   const [toIngId, setToIngId] = useState("");
   const [customNewQty, setCustomNewQty] = useState("");
-  const [selectedRecipeIds, setSelectedRecipeIds] = useState<string[]>([]);
+  const [selection, setSelectedRecipeIds] = useState<string[]>([]);
   const [disposition, setDisposition] = useState<"sell-through" | "discard-remake">(
     "sell-through",
   );
@@ -307,61 +307,119 @@ export default function RecipesPage() {
     }
   }, [activeEntry, data]);
 
-  // Affected recipes in Replace Drawer
-  const replaceCandidates = useMemo(() => {
-    if (!fromIngId) return [];
-    return data.recipes.map((recipe) => {
-      const match = matchIngredientInRecipe(data, recipe, { ingredientId: fromIngId });
-      const displayName = getRecipeDisplayName(recipe);
-      const directLine = recipe.ingredients.find((l) => l.ingredientId === fromIngId);
-      const isViaF1 = match.matchType === "via-f1" || match.matchType === "both";
-      return { recipe, displayName, match, directLine, isViaF1 };
-    }).filter((item) => item.match.matched);
-  }, [data, fromIngId]);
+  const historyId = detailOpen && !replaceOpen ? activeRecipe?.id : undefined;
+  const loadHistory = useCallback(() => historyId ? listRecipeSubstitutions(historyId) : Promise.resolve([]), [historyId]);
+  const history = useInventoryQuery(loadHistory);
+  const quantity = customNewQty.trim();
+  const replaceCandidates = data.recipes.flatMap(recipe => {
+    const directLine = recipe.ingredients.find(line => line.ingredientId === fromIngId);
+    return recipe.status === "approved" && directLine
+      ? [{ recipe, displayName: getRecipeDisplayName(recipe), directLine }] : [];
+  });
 
-  const sharedF1Notice = useMemo(() => {
-    const ing = getIngredient(data, fromIngId);
-    if (ing?.tier === "F0") {
-      const f1UsingF0 = data.ingredients.filter(
-        (item) =>
-          item.tier === "F1" &&
-          item.parentF0Items?.some((p) => p.ingredientId === fromIngId),
-      );
-      if (f1UsingF0.length > 0) {
-        return f1UsingF0.map((f1) => f1.name).join(", ");
-      }
-    }
-    if (ing?.tier === "F1" && replaceCandidates.length > 1) {
-      return `${ing.name} đang được dùng chung bởi ${replaceCandidates.length} công thức`;
-    }
-    return null;
-  }, [data, fromIngId, replaceCandidates]);
+  const selectedRecipeIds = selection.filter(id => replaceCandidates.some(row => row.recipe.id === id));
+  const canPreview = !loading && manageRecipes && !!fromIngId && !!toIngId && fromIngId !== toIngId &&
+    selectedRecipeIds.length > 0 && selectedRecipeIds.length <= 50 &&
+    (!quantity || (/^\d{1,9}(\.\d{1,3})?$/.test(quantity) && Number(quantity) > 0));
+  const source = getIngredient(data, fromIngId);
+  const sharedF1Notice = source?.tier === "F1" && replaceCandidates.length > 1
+    ? `${source.name} đang được dùng chung bởi ${replaceCandidates.length} công thức`
+    : replaceCandidates.filter(({ recipe }) => recipe.kind === "prep").map(row => row.displayName).join(", ");
 
-  function openReplaceDrawer(presetIngredientId?: string) {
+  function selectSource(id: string, recipeId?: string) {
+    setFromIngId(id);
+    const matches = data.recipes.filter(recipe => recipe.status === "approved" &&
+      recipe.ingredients.some(line => line.ingredientId === id));
+    const initial = recipeId ? matches.find(recipe => recipe.id === recipeId) : matches[0];
+    setSelectedRecipeIds(initial ? [initial.id] : []);
+  }
+
+  function openReplaceDrawer(presetIngredientId?: string, recipeId?: string) {
+    if (!manageRecipes) return;
+    setPreview(undefined);
     const initFrom =
       presetIngredientId && presetIngredientId !== "ALL"
         ? presetIngredientId
         : ui.ingredientId !== "ALL"
           ? ui.ingredientId
           : (data.ingredients[0]?.id ?? "");
-    setFromIngId(initFrom);
+    selectSource(initFrom, recipeId);
     const alt =
       data.ingredients.find((i) => i.id !== initFrom && i.group === getIngredient(data, initFrom)?.group) ??
       data.ingredients.find((i) => i.id !== initFrom);
     setToIngId(alt?.id ?? "");
     setCustomNewQty("");
-    const matches = data.recipes.filter(
-      (r) => matchIngredientInRecipe(data, r, { ingredientId: initFrom }).matched,
-    );
-    // Mặc định tích sẵn món đầu tiên để thấy rõ "Thay X không ảnh hưởng Y, Z"
-    setSelectedRecipeIds(matches[0] ? [matches[0].id] : []);
     setDisposition("sell-through");
     setReplaceStep(1);
     setReplaceOpen(true);
   }
 
-  function applyQuickReplace() { toast.warning("Chưa hỗ trợ thay nguyên liệu hàng loạt và cập nhật các mẻ liên quan."); }
-  function updateRecipePriority(_recipe: RecipeVersion, _priority: RecipePriority) { toast.warning("Chưa hỗ trợ lưu mức ưu tiên công thức."); }
+  async function nextReplaceStep() {
+    if (replacingRef.current || !canPreview) return;
+    if (replaceStep === 2) {
+      if (preview?.applicable) setReplaceStep(3);
+      return;
+    }
+    replacingRef.current = true;
+    setReplacing(true);
+    setPreview(undefined);
+    try {
+      setPreview(await previewRecipeSubstitution({
+        fromInventoryItemId: fromIngId, toInventoryItemId: toIngId,
+        recipeIds: selectedRecipeIds, ...(quantity ? { quantity } : {}),
+      }));
+      setReplaceStep(2);
+    } catch (error) {
+      toast.error(inventoryError(error));
+    } finally {
+      replacingRef.current = false;
+      setReplacing(false);
+    }
+  }
+
+  async function applyQuickReplace() {
+    if (replacingRef.current || !manageRecipes || replaceStep !== 3 || !preview?.applicable) return;
+    replacingRef.current = true;
+    setReplacing(true);
+    try {
+      const result = await applyRecipeSubstitution({
+        previewId: preview.previewId,
+        reason: "Thay nguyên liệu theo nhóm công thức đã chọn",
+        disposition: disposition === "sell-through" ? "SELL_THROUGH" : "DISCARD_REMAKE",
+      });
+      setPreview(undefined);
+      setReplaceOpen(false);
+      reload();
+      history.reload();
+      toast.success(`Đã tạo ${result.recipes.length} phiên bản công thức chờ duyệt.`);
+    } catch (error) {
+      if (error instanceof ApiError && error.code?.startsWith("CA_SUBSTITUTION_")) {
+        setPreview(undefined);
+        setReplaceStep(1);
+        reload();
+        history.reload();
+        toast.error(error.message);
+      } else toast.error(inventoryError(error));
+    } finally {
+      replacingRef.current = false;
+      setReplacing(false);
+    }
+  }
+  async function updateRecipePriority(recipe: RecipeVersion, priority: RecipePriority) {
+    const current = records?.recipeDetails.find(({ id }) => id === recipe.id);
+    if (saving || !current || (recipe.priority ?? 2) === priority || !canOperate("catalog.manage")) return;
+    setSaving(true);
+    try {
+      await setRecipePriority(current, priority);
+      reload();
+      toast.success("Đã cập nhật mức ưu tiên công thức.");
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "CA_VERSION_CONFLICT") reload();
+      toast.error(inventoryError(error));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function openNew() {
     setEditing(null);
@@ -406,7 +464,7 @@ export default function RecipesPage() {
       return;
     }
     const fields = {
-      changeReason, yieldQuantity: form.yieldQuantity,
+      changeReason, priority: form.priority, yieldQuantity: form.yieldQuantity,
       items: lines.map((line) => ({ inventoryItemId: line.ingredientId, quantity: line.quantity, note: line.note,
         scaleBy: draft?.items?.find(({ id }) => id === line.id)?.scaleBy ?? "NONE" })),
       steps: draft?.steps?.map(({ instruction }) => instruction) ?? [],
@@ -446,7 +504,9 @@ export default function RecipesPage() {
     (ui.search.trim() !== "" && rowsWithMatch.some((r) => r.match.matched));
 
   // Chi tiết công thức
-  const renderDetailBody = (recipe: RecipeVersion, matchResult: (typeof rowsWithMatch)[number]["match"]) => (
+  const renderDetailBody = (recipe: RecipeVersion, matchResult: (typeof rowsWithMatch)[number]["match"]) => {
+    const current = records?.recipeDetails.find(({ id }) => id === recipe.id);
+    return (
     <div className="space-y-3 text-[13px]">
       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
         <div>
@@ -471,7 +531,10 @@ export default function RecipesPage() {
             <button
               key={pri}
               type="button"
-              onClick={() => updateRecipePriority(recipe, pri)}
+              onClick={() => void updateRecipePriority(recipe, pri)}
+              disabled={saving || !current || !canOperate("catalog.manage") || (recipe.priority ?? 2) === pri}
+              aria-label={`Mức ưu tiên P${pri}`}
+              aria-pressed={(recipe.priority ?? 2) === pri}
               className={`h-6 w-6 rounded-full text-[11px] font-bold transition-all border ${(recipe.priority ?? 2) === pri
                   ? `${PRIORITY_META[pri].dot} border-transparent shadow-sm scale-105`
                   : "border-[var(--border)] bg-[var(--background)] text-[var(--muted)] hover:text-[var(--text)]"
@@ -494,7 +557,7 @@ export default function RecipesPage() {
           {
             value: "history",
             label: "Lịch sử thay thế",
-            badge: recipe.replacementHistory?.length ?? 0,
+            badge: history.data?.length,
           },
         ]}
       />
@@ -549,9 +612,12 @@ export default function RecipesPage() {
             <p className="text-[var(--muted)] mt-1">
               Lý do cập nhật: {recipe.changeReason || "—"}
             </p>
-            <ol className="list-decimal pl-4">{records?.recipeDetails.find(({ id }) => id === recipe.id)?.steps?.map(({ stepNo, instruction }) => <li key={stepNo}>{instruction}</li>)}</ol>
+            <ol className="list-decimal pl-4">{current?.steps?.map(({ stepNo, instruction }) => <li key={stepNo}>{instruction}</li>)}</ol>
             <p className="text-[var(--muted)] mt-1">
-              Người duyệt: <b>{recipe.approver || "Chưa duyệt"}</b> · COGS ước tính:{" "}
+              Người tạo: <b>{recipeActorName(current?.actors?.createdBy)}</b> · Người gửi duyệt: <b>{recipeActorName(current?.actors?.submittedBy)}</b>
+            </p>
+            <p className="text-[var(--muted)] mt-1">
+              Người duyệt: <b>{recipeActorName(current?.actors?.reviewedBy)}</b> · COGS ước tính:{" "}
               <b>—</b>
             </p>
           </div>
@@ -560,24 +626,25 @@ export default function RecipesPage() {
 
       {detailTab === "history" && (
         <div className="space-y-2 text-xs">
-          {!recipe.replacementHistory?.length ? (
+          {history.loading ? <p role="status">Đang tải lịch sử…</p> :
+            history.error ? <InventoryError message={history.error} retry={history.reload} /> :
+            !history.data?.length ? (
             <EmptyState title="Chưa có lịch sử thay thế nguyên liệu trên công thức này." />
           ) : (
-            recipe.replacementHistory.map((h) => (
+            history.data.map((h) => (
               <div
                 key={h.id}
                 className="rounded-xl border border-[var(--border)] p-2.5 space-y-1"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">
-                    {getIngredient(data, h.fromIngredientId)?.name ?? h.fromIngredientId}{" "}
-                    → {getIngredient(data, h.toIngredientId)?.name ?? h.toIngredientId}
+                    {h.fromItem.name} → {h.toItem.name}
                   </span>
                   <span className="text-[11px] text-[var(--muted)]">
-                    {formatDate(h.date)}
+                    {formatDate(h.appliedAt)}
                   </span>
                 </div>
-                <p className="text-[var(--muted)]">{h.note}</p>
+                <p className="text-[var(--muted)]">{recipeActorName(h.appliedBy)} · {h.reason} · {h.disposition === "SELL_THROUGH" ? "Bán hết lô còn hạn" : "Bỏ và làm lại"}</p>
               </div>
             ))
           )}
@@ -588,7 +655,8 @@ export default function RecipesPage() {
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
         <button
           type="button"
-          onClick={() => openReplaceDrawer(recipe.ingredients[0]?.ingredientId)}
+          disabled={!manageRecipes || recipe.status !== "approved"}
+          onClick={() => openReplaceDrawer(recipe.ingredients[0]?.ingredientId, recipe.id)}
           className="btn btn-secondary btn-sm"
         >
           Thay nguyên liệu trong món này
@@ -626,7 +694,8 @@ export default function RecipesPage() {
         </div>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div>
@@ -649,6 +718,7 @@ export default function RecipesPage() {
           <button
             type="button"
             className="btn btn-secondary"
+            disabled={!manageRecipes}
             onClick={() => openReplaceDrawer()}
           >
             Thay thế nguyên liệu
@@ -783,6 +853,7 @@ export default function RecipesPage() {
           </div>
           <button
             type="button"
+            disabled={!manageRecipes}
             onClick={() => openReplaceDrawer(selectedIng?.id)}
             className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
           >
@@ -922,7 +993,7 @@ export default function RecipesPage() {
       {/* Thay thế nguyên liệu */}
       <DetailModal
         isOpen={replaceOpen}
-        onClose={() => setReplaceOpen(false)}
+        onClose={() => { if (!replacingRef.current) setReplaceOpen(false); }}
         title="Thay thế nhanh nguyên liệu & Phân tích tác động"
         size="lg"
         subtitle="Kiểm tra các món bị ảnh hưởng trước khi áp dụng"
@@ -932,7 +1003,8 @@ export default function RecipesPage() {
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setReplaceStep((s) => (s === 3 ? 2 : 1))}
+                disabled={replacing}
+                onClick={() => setReplaceStep(replaceStep === 3 ? 2 : 1)}
               >
                 ← Quay lại
               </button>
@@ -940,20 +1012,20 @@ export default function RecipesPage() {
             {replaceStep < 3 ? (
               <button
                 type="button"
-                disabled={selectedRecipeIds.length === 0 || fromIngId === toIngId}
+                disabled={replacing || !canPreview || (replaceStep === 2 && !preview?.applicable)}
                 className="btn btn-primary btn-sm disabled:opacity-50"
-                onClick={() => setReplaceStep((s) => (s === 1 ? 2 : 3))}
+                onClick={() => void nextReplaceStep()}
               >
-                Tiếp theo ({selectedRecipeIds.length} món) →
+                {replacing ? "Đang tải bản xem trước…" : `Tiếp theo (${selectedRecipeIds.length} món) →`}
               </button>
             ) : (
               <button
                 type="button"
-                disabled={selectedRecipeIds.length === 0}
+                disabled={replacing || !preview?.applicable}
                 className="btn btn-primary btn-sm disabled:opacity-50"
-                onClick={applyQuickReplace}
+                onClick={() => void applyQuickReplace()}
               >
-                Áp dụng thay thế ({selectedRecipeIds.length} món)
+                {replacing ? "Đang áp dụng…" : `Áp dụng thay thế (${selectedRecipeIds.length} món)`}
               </button>
             )}
           </>
@@ -969,6 +1041,7 @@ export default function RecipesPage() {
             <button
               key={step.num}
               type="button"
+              disabled={replacing || step.num >= replaceStep}
               onClick={() => setReplaceStep(step.num)}
               className={`flex-1 rounded-lg px-2 py-1.5 font-semibold transition-colors ${replaceStep === step.num
                   ? "bg-[var(--surface)] text-emerald-700 dark:text-emerald-300 shadow-sm border border-[var(--border)]"
@@ -981,7 +1054,7 @@ export default function RecipesPage() {
         </div>
 
         {replaceStep === 1 && (
-          <div className="space-y-4 text-xs">
+          <fieldset disabled={replacing} className="min-w-0 space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="form-label" htmlFor="rep-from">
@@ -991,14 +1064,7 @@ export default function RecipesPage() {
                   id="rep-from"
                   className="form-input form-select text-xs"
                   value={fromIngId}
-                  onChange={(e) => {
-                    const nextFrom = e.target.value;
-                    setFromIngId(nextFrom);
-                    const matches = data.recipes.filter(
-                      (r) => matchIngredientInRecipe(data, r, { ingredientId: nextFrom }).matched,
-                    );
-                    setSelectedRecipeIds(matches[0] ? [matches[0].id] : []);
-                  }}
+                  onChange={(e) => selectSource(e.target.value)}
                 >
                   {data.ingredients.map((ing) => (
                     <option key={ing.id} value={ing.id}>
@@ -1034,8 +1100,8 @@ export default function RecipesPage() {
               <input
                 id="rep-qty"
                 type="number"
-                min="0.01"
-                step="0.01"
+                min="0.001"
+                step="0.001"
                 placeholder={`Để trống = giữ nguyên (${getIngredient(data, toIngId)?.baseUnit ?? ""})`}
                 className="form-input text-xs"
                 value={customNewQty}
@@ -1070,10 +1136,10 @@ export default function RecipesPage() {
                     type="button"
                     className="text-emerald-700 dark:text-emerald-300 hover:underline font-medium"
                     onClick={() =>
-                      setSelectedRecipeIds(replaceCandidates.map((c) => c.recipe.id))
+                      setSelectedRecipeIds(replaceCandidates.slice(0, 50).map((c) => c.recipe.id))
                     }
                   >
-                    Chọn tất cả
+                    {replaceCandidates.length > 50 ? "Chọn 50 món đầu" : "Chọn tất cả"}
                   </button>
                 </div>
               </div>
@@ -1082,7 +1148,7 @@ export default function RecipesPage() {
                 <EmptyState title="Không có công thức nào đang dùng nguyên liệu này." />
               ) : (
                 <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                  {replaceCandidates.map(({ recipe, displayName, directLine, isViaF1 }) => {
+                  {replaceCandidates.map(({ recipe, displayName, directLine }) => {
                     const checked = selectedRecipeIds.includes(recipe.id);
                     return (
                       <label
@@ -1096,11 +1162,12 @@ export default function RecipesPage() {
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={!checked && selectedRecipeIds.length >= 50}
                             onChange={(e) =>
-                              setSelectedRecipeIds((prev) =>
+                              setSelectedRecipeIds(
                                 e.target.checked
-                                  ? [...prev, recipe.id]
-                                  : prev.filter((id) => id !== recipe.id),
+                                  ? [...selectedRecipeIds, recipe.id]
+                                  : selectedRecipeIds.filter((id) => id !== recipe.id),
                               )
                             }
                             className="accent-emerald-600"
@@ -1113,11 +1180,7 @@ export default function RecipesPage() {
                           </div>
                         </div>
                         <span className="text-[11px] text-[var(--muted)] shrink-0">
-                          {directLine
-                            ? `${directLine.quantity} ${directLine.unit}`
-                            : isViaF1
-                              ? "Qua cốt F1"
-                              : ""}
+                          {directLine.quantity} {directLine.unit}
                         </span>
                       </label>
                     );
@@ -1125,7 +1188,7 @@ export default function RecipesPage() {
                 </div>
               )}
             </div>
-          </div>
+          </fieldset>
         )}
 
         {replaceStep === 2 && (
@@ -1136,12 +1199,10 @@ export default function RecipesPage() {
                   Lưu ý cốt bán thành phẩm dùng chung ({sharedF1Notice})
                 </div>
                 <p className="text-amber-700 dark:text-amber-300">
-                  Khi đổi ở cấp món (chỉ tích chọn món cần sửa), hệ thống tách định mức trực tiếp
-                  trên các món được chọn để các món khác vẫn giữ nguyên công thức gốc.
+                  Chỉ công thức được chọn sẽ có phiên bản mới. Nếu thay đổi công thức cốt, hãy kiểm tra các món dùng chung cốt trước khi duyệt.
                 </p>
               </div>
             )}
-
             <div className="rounded-xl border border-[var(--border)] overflow-hidden">
               <table className="w-full text-left">
                 <thead className="bg-[var(--background)] text-[var(--muted)] border-b border-[var(--border)]">
@@ -1152,26 +1213,31 @@ export default function RecipesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {replaceCandidates.map(({ recipe, displayName }) => {
-                    const willChange = selectedRecipeIds.includes(recipe.id);
-                    return (
-                      <tr key={recipe.id} className="border-t border-[var(--border)]">
-                        <td className="px-3 py-2 font-medium">{displayName}</td>
-                        <td className="px-3 py-2 font-mono text-[11px]">
-                          {willChange
-                            ? `v${recipe.version} → v${bumpVersion(recipe.version)}`
-                            : `v${recipe.version} (giữ nguyên)`}
-                        </td>
-                        <td className="px-3 py-2">
-                          {willChange ? (
-                            <StatusPill label="Sẽ cập nhật" tone="success" />
-                          ) : (
-                            <StatusPill label="Không ảnh hưởng" tone="neutral" />
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {preview?.recipes.map(row => (
+                    <tr key={row.recipeId} className="border-t border-[var(--border)]">
+                      <td className="px-3 py-2 font-medium">{row.target.productName ?? row.target.label ?? row.code} · {row.code}</td>
+                      <td className="px-3 py-2 text-[11px]">
+                        v{row.versionNo} → v{row.nextVersionNo}
+                        {!row.problems.length && <p>
+                          {row.before.map(line => line.quantity).join(" + ")} {preview.fromItem.unitCode}
+                          {" → "}{row.after.map(line => line.quantity).join(" + ")} {preview.toItem.unitCode}
+                        </p>}
+                      </td>
+                      <td className="px-3 py-2">
+                        {row.problems.length ? row.problems.map(problem =>
+                          <p key={problem.code} className="text-[var(--danger)]">{problem.message}</p>
+                        ) : <p>Giá vốn dòng thay thế {row.costBeforeVnd === null ? "—" : formatCurrency(row.costBeforeVnd)}
+                          {" → "}{row.costAfterVnd === null ? "—" : formatCurrency(row.costAfterVnd)}</p>}
+                      </td>
+                    </tr>
+                  ))}
+                  {replaceCandidates.filter(({ recipe }) => !selectedRecipeIds.includes(recipe.id)).map(({ recipe, displayName }) => (
+                    <tr key={recipe.id} className="border-t border-[var(--border)]">
+                      <td className="px-3 py-2 font-medium">{displayName} · {recipe.code}</td>
+                      <td className="px-3 py-2 text-[11px]">Giữ nguyên v{recipe.version}</td>
+                      <td className="px-3 py-2"><StatusPill label="Không ảnh hưởng" tone="neutral" /></td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -1194,6 +1260,7 @@ export default function RecipesPage() {
                 <input
                   type="radio"
                   name="disposition"
+                  disabled={replacing}
                   checked={disposition === "sell-through"}
                   onChange={() => setDisposition("sell-through")}
                   className="mt-0.5 accent-emerald-600"
@@ -1203,7 +1270,7 @@ export default function RecipesPage() {
                     Bán hết lô còn hạn (Đề xuất)
                   </div>
                   <p className="text-[var(--muted)] mt-1">
-                    Không hủy bỏ. Các ly/mẻ đã pha bằng nguyên liệu cũ còn hạn vẫn tiếp tục bán hết; công thức mới áp dụng cho mẻ kế tiếp.
+                    Ghi nhận bán hết mẻ cũ còn hạn. Công thức mới chờ duyệt trước khi áp dụng.
                   </p>
                 </div>
               </div>
@@ -1219,16 +1286,17 @@ export default function RecipesPage() {
                 <input
                   type="radio"
                   name="disposition"
+                  disabled={replacing}
                   checked={disposition === "discard-remake"}
                   onChange={() => setDisposition("discard-remake")}
                   className="mt-0.5 accent-rose-600"
                 />
                 <div>
                   <div className="font-semibold text-[var(--heading-color)]">
-                    Hủy lô cũ &amp; Tạo lệnh làm lại ngay (Discard &amp; Remake)
+                    Bỏ mẻ cũ và làm lại
                   </div>
                   <p className="text-[var(--muted)] mt-1">
-                    Áp dụng khi nguyên liệu A bị lỗi chất lượng: giữ cách ly các mẻ cũ liên quan và tự động tạo lệnh sản xuất làm lại theo công thức mới.
+                    Ghi nhận phương án xử lý. Việc hủy lô và tạo lệnh sản xuất thực hiện riêng.
                   </p>
                 </div>
               </div>

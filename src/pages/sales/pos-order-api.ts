@@ -12,7 +12,7 @@ type QuotedLine = {
   errors: Array<{ code: string; message: string }>;
   priceChanged: boolean;
   lineTotalVnd: number | null;
-  snapshot: { unitPriceVnd: number } | null;
+  snapshot: { unitPriceVnd: number; productName?: string; sizeCode?: string; options?: { optionValueId: string; name: string }[] } | null;
 };
 
 type PromotionResult = {
@@ -35,7 +35,9 @@ export type CartQuote = {
 };
 
 export type CheckoutAttempt = { key: string; body: string };
-type CheckoutDraft = { items: CartLine[]; quote: CartQuote; channel: typeof POS_CHANNEL | "TAKEAWAY"; customerPhone: string };
+export type DraftRef = { id: string; lockVersion: number };
+export type PosChannel = typeof POS_CHANNEL | "TAKEAWAY";
+type CheckoutDraft = { draft?: DraftRef; note?: string; items: CartLine[]; quote: CartQuote; channel: PosChannel; customerPhone: string };
 export type PendingCheckout = CheckoutAttempt & CheckoutDraft & { orderId?: string; paymentKey?: string };
 
 function orderLine({ variantId, quantity, options, clientUnitPriceVnd }: CartLine) {
@@ -44,7 +46,7 @@ function orderLine({ variantId, quantity, options, clientUnitPriceVnd }: CartLin
     options: options.map(({ optionValueId, quantity }) => ({
       optionValueId, ...(quantity !== 1 ? { quantity } : {}),
     })),
-    ...(clientUnitPriceVnd <= MAX_POS_MONEY ? { clientUnitPriceVnd } : {}),
+    ...(clientUnitPriceVnd !== null && clientUnitPriceVnd <= MAX_POS_MONEY ? { clientUnitPriceVnd } : {}),
   };
 }
 
@@ -62,7 +64,15 @@ export function promotionRejection(feedback: PromotionFeedback | null) {
   if (!feedback) return "";
   const rejected = (feedback.promotions ?? []).filter(item => item.result === "REJECTED")
     .map(item => `${item.code} — ${item.reason?.message || "Mã không áp dụng được."}`).join(" ");
-  return rejected ? [rejected, promotionNotice(feedback)].filter(Boolean).join(" ") : "";
+  return rejected ? [
+    rejected, appliedPromotionNotice(feedback), promotionNotice(feedback),
+    "Bỏ mã bị từ chối và áp dụng lại trước khi thanh toán.",
+  ].filter(Boolean).join(" ") : "";
+}
+
+export function appliedPromotionNotice(feedback: PromotionFeedback) {
+  const codes = feedback.promotions?.filter(item => item.result === "APPLIED").map(item => item.code) ?? [];
+  return codes.length ? `Mã được áp dụng: ${codes.join(", ")}.` : "";
 }
 
 export function promotionNotice(quote: PromotionFeedback) {
@@ -79,8 +89,8 @@ function discounts(customerPhone: string, promotionCodes: string[]) {
   };
 }
 
-export async function quotePosCart(branchId: string, lines: CartLine[], customerPhone: string, promotionCodes: string[]) {
-  const body = encodeOrderBody({ branchId, channel: POS_CHANNEL, lines: lines.map(orderLine), ...discounts(customerPhone, promotionCodes) });
+export async function quotePosCart(branchId: string, lines: CartLine[], customerPhone: string, promotionCodes: string[], channel: PosChannel = POS_CHANNEL) {
+  const body = encodeOrderBody({ branchId, channel, lines: lines.map(orderLine), ...discounts(customerPhone, promotionCodes) });
   return (await staffRequest<CartQuote>("/orders/quote", { method: "POST", body })).data;
 }
 
@@ -90,6 +100,8 @@ export function preparePosCheckout(input: {
   customerPhone: string;
   promotionCodes: string[];
   note: string;
+  draft?: DraftRef;
+  channel?: PosChannel;
   payment: PosPayment;
   expectedTotalVnd: number;
 }): CheckoutAttempt {
@@ -97,7 +109,7 @@ export function preparePosCheckout(input: {
   return {
     key: crypto.randomUUID(),
     body: encodeOrderBody({
-      ...fields, channel: POS_CHANNEL, ...discounts(customerPhone, promotionCodes),
+      channel: POS_CHANNEL, ...fields, ...discounts(customerPhone, promotionCodes),
       lines: lines.map(line => ({ ...orderLine(line), note: line.note })),
     }),
   };
@@ -134,4 +146,77 @@ export function posOrderError(error: unknown) {
     (error.code.startsWith("OR_") || error.code === "POS_BODY_TOO_LARGE")) return error.message;
   if (error instanceof ApiError && error.status === 413) return "Giỏ hàng vượt giới hạn cho phép.";
   return posApiError(error);
+}
+
+type DraftLine = {
+  variantId: string;
+  quantity: number;
+  options: { optionValueId: string; quantity?: number }[];
+  note: string;
+  display: { productName: string; sizeCode: string; options: { optionValueId: string; name: string }[] } | null;
+};
+export type PosDraft = DraftRef & {
+  code: string; label: string; channel: PosChannel; note: string;
+  lines: DraftLine[]; customerPhone: string | null; promotionCodes: string[];
+  cupCount: number; subtotalVnd: number | null; status: "HELD" | "CLAIMED" | "CONVERTED" | "DISCARDED";
+  claimExpiresAt: string | null;
+};
+export type ResumedDraft = { draft: PosDraft; quote: CartQuote };
+
+const draftsPath = "/pos/drafts";
+export const draftPageSize = 10;
+export function listDrafts(branchId: string, q = "", page = 1) {
+  const params = new URLSearchParams({ branchId, status: "ACTIVE", page: String(page), pageSize: String(draftPageSize) });
+  if (q) params.set("q", q);
+  return staffRequest<PosDraft[]>(draftsPath + "?" + params);
+}
+
+export async function getDraft(id: string) {
+  return (await staffRequest<PosDraft>(draftsPath + "/" + encodeURIComponent(id))).data;
+}
+
+export async function resumeDraft({ id, lockVersion }: DraftRef, terminalId: string) {
+  return (await staffRequest<ResumedDraft>(draftsPath + "/" + encodeURIComponent(id) + "/resume", {
+    method: "POST", body: JSON.stringify({ lockVersion, terminalId }),
+  })).data;
+}
+
+export function discardDraft({ id, lockVersion }: DraftRef, reason: string) {
+  return staffRequest<PosDraft>(draftsPath + "/" + encodeURIComponent(id) + "/discard", {
+    method: "POST", body: JSON.stringify({ lockVersion, reason }),
+  });
+}
+
+export function prepareHold(input: {
+  terminalId: string; channel: PosChannel; items: CartLine[]; note: string;
+  customerPhone: string; promotionCodes: string[]; draft?: DraftRef;
+}) {
+  const { draft, terminalId, items, customerPhone, ...fields } = input;
+  return encodeOrderBody({
+    ...fields,
+    ...(draft ? { lockVersion: draft.lockVersion, customerPhone: customerPhone || null } :
+      { terminalId, ...(customerPhone ? { customerPhone } : {}) }),
+    lines: items.map(line => ({ ...orderLine(line), note: line.note })),
+  });
+}
+
+export async function saveDraft({ body, key }: CheckoutAttempt, draft?: DraftRef) {
+  return (await staffRequest<PosDraft>(draft ? draftsPath + "/" + encodeURIComponent(draft.id) : draftsPath,
+    draft ? { method: "PATCH", body } : { method: "POST", body, headers: { "Idempotency-Key": key } })).data;
+}
+
+export function restoredLines({ draft, quote }: ResumedDraft): CartLine[] {
+  return draft.lines.map((line, index) => {
+    const snapshot = quote.lines[index]?.snapshot;
+    return {
+      id: crypto.randomUUID(), variantId: line.variantId, quantity: line.quantity, note: line.note,
+      productName: snapshot?.productName ?? line.display?.productName ?? "Món chưa báo giá được",
+      variantLabel: snapshot?.sizeCode ?? line.display?.sizeCode ?? "",
+      clientUnitPriceVnd: snapshot?.unitPriceVnd ?? null,
+      options: line.options.map(({ optionValueId, quantity }) => ({
+        optionValueId, quantity: quantity ?? 1,
+        name: (snapshot?.options ?? line.display?.options)?.find(o => o.optionValueId === optionValueId)?.name ?? "Tùy chọn",
+      })),
+    };
+  });
 }
