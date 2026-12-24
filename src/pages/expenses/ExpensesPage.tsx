@@ -4,6 +4,7 @@ import RowActions from "../../components/common/RowActions";
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
+import DatePicker from "../../components/common/DatePicker";
 import type { BadgeVariant } from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
@@ -18,6 +19,32 @@ import { actions, categories, listExpenses, processExpense, saveExpense, statuse
 const variants: Record<Expense["status"], BadgeVariant> = {
   APPROVED: "success", PENDING: "warning", REJECTED: "danger", VOIDED: "gray",
 };
+
+function inferExpenseCategory(reason: string, fallback: Expense["category"] = "SUPPLIES"): Expense["category"] {
+  const normalized = reason.trim().toLocaleLowerCase("vi-VN");
+  if (/mặt bằng|thuê nhà|thuê quán|rent/.test(normalized)) return "RENT";
+  if (/lương|thưởng|nhân sự|barista|thu ngân|payroll/.test(normalized)) return "PAYROLL";
+  if (/điện|nước|internet|wifi|utilities/.test(normalized)) return "UTILITIES";
+  if (/bảo trì|sửa chữa|sửa máy|tủ đông|tủ lạnh|máy ép|maintenance/.test(normalized)) return "MAINTENANCE";
+  if (/hủy|cận date|hết hạn|hỏng|waste/.test(normalized)) return "WASTE";
+  return fallback;
+}
+
+function splitExpenseReason(exp: Pick<Expense, "category" | "description">) {
+  const idx = exp.description.indexOf(" — ");
+  if (idx > 0) {
+    return {
+      reason: exp.description.slice(0, idx).trim(),
+      detail: exp.description.slice(idx + 3).trim(),
+      explicit: true,
+    };
+  }
+  return {
+    reason: categories[exp.category],
+    detail: exp.description,
+    explicit: false,
+  };
+}
 
 function expensePages(page: number, last: number) {
   if (last <= 5) return Array.from({ length: last }, (_, i) => i + 1);
@@ -102,7 +129,7 @@ export default function ExpensesPage() {
     if (saving.current) return;
     const fields = new FormData(event.currentTarget);
     const value = (key: string) => String(fields.get(key) ?? "").trim();
-    if (editor && value("description").length < 3) return toast.warning("Nhập diễn giải ít nhất 3 ký tự.");
+    if (editor && value("reason").length < 3) return toast.warning("Nhập lý do chi ít nhất 3 ký tự.");
     if (review && ["void", "reject"].includes(review.action) && value("comment").length < 3) {
       return toast.warning("Nhập lý do ít nhất 3 ký tự.");
     }
@@ -113,9 +140,17 @@ export default function ExpensesPage() {
         await processExpense(review.item, review.action, value("comment"));
         toast.success(`${actions[review.action]} thành công · ${review.item.code}`);
       } else if (editor) {
+        const reasonText = value("reason");
+        const detailText = value("description");
+        const combinedDescription = (detailText ? `${reasonText} — ${detailText}` : reasonText).slice(0, 500);
+        const editingSplit = editing ? splitExpenseReason(editing) : null;
+        const inferredCategory =
+          editing && editingSplit && reasonText === editingSplit.reason
+            ? editing.category
+            : inferExpenseCategory(reasonText, editing?.category ?? "SUPPLIES");
         const saved = await saveExpense(scope || value("branchId"), {
-          category: value("category") as Expense["category"], amountVnd: Number(value("amount")),
-          expenseDate: value("date"), description: value("description"), attachmentName: value("attachment") || null,
+          category: inferredCategory, amountVnd: Number(value("amount")),
+          expenseDate: value("date"), description: combinedDescription, attachmentName: value("attachment") || null,
         }, editing);
         toast.success(`${saved.code} · ${statuses[saved.status]}`);
         if (!editing) setPage(1);
@@ -277,11 +312,11 @@ export default function ExpensesPage() {
           </PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Từ ngày" htmlFor="expense-from">
-          <input id="expense-from" className="form-input w-auto" type="date" aria-label="Từ ngày" min="2026-01-01" max={filters.to || vietnamToday()}
+          <DatePicker id="expense-from" wrapperClassName="w-auto" aria-label="Từ ngày" min="2026-01-01" max={filters.to || vietnamToday()}
             value={filters.from} onChange={e => filter({ from: e.target.value })} />
         </PageFilterField>
         <PageFilterField label="Đến ngày" htmlFor="expense-to">
-          <input id="expense-to" className="form-input w-auto" type="date" aria-label="Đến ngày" min={filters.from || "2026-01-01"} max={vietnamToday()}
+          <DatePicker id="expense-to" wrapperClassName="w-auto" aria-label="Đến ngày" min={filters.from || "2026-01-01"} max={vietnamToday()}
             value={filters.to} onChange={e => filter({ to: e.target.value })} />
         </PageFilterField>
       </PageFilter>
@@ -297,7 +332,7 @@ export default function ExpensesPage() {
                 <tr>
                   <th>Mã Phiếu Chi</th>
                   <th>Chi Nhánh</th>
-                  <th>Danh Mục</th>
+                  <th>Lý Do Chi</th>
                   <th>Diễn Giải Nội Dung</th>
                   <th className="text-right">Số Tiền Chi</th>
                   <th>Ngày Chi</th>
@@ -316,14 +351,16 @@ export default function ExpensesPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredExpenses.map((exp) => (
+                  filteredExpenses.map((exp) => {
+                    const parsed = splitExpenseReason(exp);
+                    return (
                     <tr key={exp.id}>
                       <td className="font-mono font-bold text-[var(--text)]">{exp.code}</td>
                       <td>{exp.branch.code} — {exp.branch.name}</td>
                       <td>
-                        <span className="font-medium text-[var(--text)]">{categories[exp.category]}</span>
+                        <span className="font-medium text-[var(--text)]">{parsed.reason}</span>
                       </td>
-                      <td className="text-xs max-w-xs">{exp.description}</td>
+                      <td className="text-xs max-w-xs">{parsed.detail}</td>
                       <td className="text-right font-bold text-[var(--danger)]">
                         {exp.amountVnd.toLocaleString("vi-VN")} ₫
                       </td>
@@ -348,7 +385,8 @@ export default function ExpensesPage() {
                       </td>
                       <td className="sticky right-0 bg-[var(--surface)] text-center">{rowActions(exp)}</td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -409,22 +447,20 @@ export default function ExpensesPage() {
             </select>
           </div>
           <div>
-            <label className="form-label" htmlFor="expense-cat">
-              Danh Mục Khoản Chi <span className="text-red-500">*</span>
+            <label className="form-label" htmlFor="expense-reason">
+              Lý Do Chi <span className="text-red-500">*</span>
             </label>
-            <select
-              id="expense-cat"
-              className="form-input form-select"
-              name="category" required
-              defaultValue={editing?.category || filters.category || "UTILITIES"}
-            >
-              <option value="UTILITIES">Tiền điện &amp; Nước làm đá</option>
-              <option value="RENT">Tiền thuê mặt bằng</option>
-              <option value="PAYROLL">Lương &amp; Thưởng ca Barista</option>
-              <option value="MAINTENANCE">Bảo trì máy móc / tủ lạnh</option>
-              <option value="SUPPLIES">Vật tư / bao bì ly nắp</option>
-              <option value="WASTE">Hủy hàng cận date</option>
-            </select>
+            <input
+              id="expense-reason"
+              type="text"
+              className="form-input"
+              name="reason"
+              required
+              minLength={3}
+              maxLength={160}
+              placeholder="Ví dụ: Tiền điện nước, Sửa máy pha, Mua ly nắp..."
+              defaultValue={editing ? splitExpenseReason(editing).reason : ""}
+            />
           </div>
           <div>
             <label className="form-label" htmlFor="expense-amount">
@@ -442,20 +478,20 @@ export default function ExpensesPage() {
           </div>
           <div>
             <label className="form-label" htmlFor="expense-date">Ngày Chi *</label>
-            <input type="date" id="expense-date" name="date" className="form-input" required
+            <DatePicker id="expense-date" name="date" required
               min="2026-01-01" max={vietnamToday()} defaultValue={editing?.expenseDate || vietnamToday()} />
           </div>
           <div>
             <label className="form-label" htmlFor="expense-desc">
-              Diễn Giải Chi Tiết *
+              Diễn Giải Chi Tiết
             </label>
             <textarea
               id="expense-desc"
               className="form-input"
               rows={3}
-              placeholder="Nhập nội dung chi tiêu, mục đích..."
-              name="description" required minLength={3} maxLength={500}
-              defaultValue={editing?.description}
+              placeholder="Nhập ghi chú, chi tiết nội dung chi (không bắt buộc nếu lý do đã rõ)..."
+              name="description" maxLength={330}
+              defaultValue={editing ? (splitExpenseReason(editing).explicit ? splitExpenseReason(editing).detail : editing.description) : ""}
             />
           </div>
           <div>

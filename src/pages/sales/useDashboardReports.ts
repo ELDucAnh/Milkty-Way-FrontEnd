@@ -3,38 +3,61 @@ import type { TimeUnit } from "../../data/sales/charts";
 import { staffRequest } from "../../utils/backend-auth";
 import { listScopedBranches } from "../inventory/inventory-api";
 
-interface Totals {
+export interface Totals {
   orderCount: number;
+  itemCount?: number;
   grossSalesVnd: number;
+  memberDiscountVnd?: number;
+  promotionDiscountVnd?: number;
   discountVnd: number;
+  discountRatePercent?: number;
   netSalesVnd: number;
   refundedVnd: number;
+  shippingFeeVnd?: number;
+  collectedVnd?: number;
   drinkCount: number;
+  drinksPerDay?: number;
+  drinksPerOrder?: number;
   averageOrderVnd: number;
   cancelledCount: number;
   cancelledValueVnd: number;
+  cancelRatePercent?: number;
   actualCogsVnd: number;
   estimatedCogsVnd: number;
+  grossProfitVnd?: number;
 }
 
-interface Dashboard {
+export type BranchAttentionFlag = "LOSS" | "LOW_MARGIN" | "NO_EXPENSES" | "BELOW_BREAK_EVEN";
+
+export interface Dashboard {
+  from?: string;
+  to?: string;
   current: Totals;
   prior: Totals;
   previous: { from: string; to: string };
-  byChannel: { channel: string; netSalesVnd: number }[];
-  customers: { returningMemberOrders: number; newOrGuestOrders: number };
+  byChannel: { channel: string; orderCount: number; netSalesVnd: number; sharePercent: number }[];
+  customers: { orderCount?: number; returningMemberOrders: number; newOrGuestOrders: number };
   branches: {
     branch: { id: string; code: string; name: string };
     orderCount: number;
     netSalesVnd: number;
+    priorNetSalesVnd?: number;
     growthPercent: number | null;
   }[];
+  attention?: { branch: { id: string; code: string; name: string }; flags: BranchAttentionFlag[] }[];
+  estimates?: { cogsPercent: number; taxPercent: number };
 }
 
 export interface SalesBucket extends Totals {
   key: string;
   label: string;
-  branches: { branchId: string; orderCount: number }[];
+  branches: { branchId: string; orderCount: number; netSalesVnd: number; drinkCount: number }[];
+}
+
+export interface CancelReasonRow {
+  reason: string;
+  count: number;
+  valueVnd: number;
 }
 
 interface ProductRow {
@@ -76,6 +99,17 @@ export function orderCountAt(bucket: SalesBucket, branchId?: string) {
   return bucket.branches.find(b => b.branchId === branchId)?.orderCount ?? 0;
 }
 
+export function branchRevenueMillionAt(bucket: SalesBucket, branchId?: string) {
+  if (!branchId) return bucket.netSalesVnd / 1_000_000;
+  const v = bucket.branches.find(b => b.branchId === branchId)?.netSalesVnd ?? 0;
+  return v / 1_000_000;
+}
+
+export function branchCupsAt(bucket: SalesBucket, branchId?: string) {
+  if (!branchId) return bucket.drinkCount;
+  return bucket.branches.find(b => b.branchId === branchId)?.drinkCount ?? 0;
+}
+
 export function peakWindow(hours: SalesBucket[], branchId?: string) {
   let count = 0;
   let label = "—";
@@ -115,6 +149,7 @@ interface SalesReport {
   totals: Totals;
   previous: { from: string; to: string; totals: Totals };
   rows: SalesBucket[];
+  cancelReasons?: CancelReasonRow[];
 }
 
 export function useDashboardReports(scope: string, from: string, to: string, unit: TimeUnit) {
@@ -147,8 +182,9 @@ export function useDashboardReports(scope: string, from: string, to: string, uni
     previous: dashboard?.data?.previous ?? fallback?.previous,
     hours: hourly?.data?.rows,
     buckets: chart?.data?.rows,
+    cancelReasons: chart?.data?.cancelReasons ?? hourly?.data?.cancelReasons ?? [],
     products: products?.data?.rows,
     failed,
-    retry: () => setAttempt(n => n + 1),
+    reload: () => setAttempt(a => a + 1),
   };
 }

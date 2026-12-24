@@ -65,13 +65,11 @@ export default function InventoryReportPage() {
     tab: InvTab;
     search: string;
     sortBy: InvSortKey;
-    density: "normal" | "compact";
   }>("mw_ui_inv_report_v2", {
     branch: branchScope ?? "ALL",
     tab: "low",
     search: "",
     sortBy: "ratio-asc",
-    density: "normal",
   });
 
   const activeBranch = branchScope ?? ui.branch;
@@ -310,13 +308,6 @@ export default function InventoryReportPage() {
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm mã NL, tên nguyên liệu, số lô hoặc chi nhánh..."
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
         filters={
           <PageFilterField label="Trạng thái tồn kho" wide>
             <SegmentedControl<InvTab>
@@ -384,7 +375,7 @@ export default function InventoryReportPage() {
           ) : (
             <div className="overflow-x-auto">
               <table
-                className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
+                className="data-table"
               >
                 <thead>
                   <tr>
@@ -511,7 +502,7 @@ export default function InventoryReportPage() {
         ) : (
           <div className="overflow-x-auto">
             <table
-              className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
+              className="data-table"
             >
               <thead>
                 <tr>

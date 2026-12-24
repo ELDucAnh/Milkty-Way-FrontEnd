@@ -94,9 +94,6 @@ export default function ProductsPage() {
     ingredientId: string;
     showLocked: boolean;
     sortBy: ProductSortKey;
-    density: "normal" | "compact";
-    showCogs: boolean;
-    showCreatedAt: boolean;
   }>("mw_ui_products_v1", {
     branch: branchScope ?? "ALL",
     search: "",
@@ -105,9 +102,6 @@ export default function ProductsPage() {
     ingredientId: "ALL",
     showLocked: false,
     sortBy: "name-asc",
-    density: "normal",
-    showCogs: false,
-    showCreatedAt: false,
   });
 
   const activeBranch = branchScope ?? ui.branch;
@@ -300,58 +294,7 @@ export default function ProductsPage() {
     setCheckedIds([]);
   }
 
-  const chips = [
-    ...(ui.ingredientId !== "ALL" && selectedIng
-      ? [
-        {
-          id: "ing",
-          label: `Nguyên liệu: ${selectedIng.name}`,
-          onRemove: () => setUi((p) => ({ ...p, ingredientId: "ALL" })),
-        },
-      ]
-      : []),
-    ...(ui.category !== "all"
-      ? [
-        {
-          id: "cat",
-          label: `Nhóm: ${data.categories.find((c) => c.key === ui.category)?.name ?? ui.category}`,
-          onRemove: () => setUi((p) => ({ ...p, category: "all" })),
-        },
-      ]
-      : []),
-    ...(status !== "all"
-      ? [
-        {
-          id: "st",
-          label:
-            status === "recent30"
-              ? "Mới trong 30 ngày"
-              : `Trạng thái: ${STATUS_LABEL[status as ProductStatus] ?? status}`,
-          onRemove: () => setUi((p) => ({ ...p, status: "all" })),
-        },
-      ]
-      : []),
-    ...(ui.showLocked && activeBranch !== "ALL"
-      ? [
-        {
-          id: "locked",
-          label: "Đang hiện món tạm khóa",
-          onRemove: () => setUi((p) => ({ ...p, showLocked: false })),
-        },
-      ]
-      : []),
-    ...(sortBy !== "name-asc"
-      ? [
-        {
-          id: "sort",
-          label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === sortBy)?.label ?? sortBy}`,
-          onRemove: () => setUi((p) => ({ ...p, sortBy: "name-asc" })),
-        },
-      ]
-      : []),
-  ];
-
-  const rowPadding = ui.density === "compact" ? "py-1.5" : "py-2.5";
+  const rowPadding = "py-2.5";
   const allVisibleIds = rowsWithMeta.map((r) => r.product.id);
   const allChecked =
     allVisibleIds.length > 0 && allVisibleIds.every((id) => checkedIds.includes(id));
@@ -449,14 +392,6 @@ export default function ProductsPage() {
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên món, mã SP hoặc nguyên liệu (vd: trà xanh)..."
         suggestions={suggestions}
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
-        chips={chips}
         onClearAll={() =>
           setUi((p) => ({
             ...p,
@@ -544,25 +479,6 @@ export default function ProductsPage() {
             onChange={(next) => setUi((p) => ({ ...p, sortBy: next }))}
           />
         }
-        columns={[
-          ...(!isCashier()
-            ? [
-              {
-                key: "cogs",
-                label: "COGS ước tính",
-                visible: ui.showCogs,
-                onToggle: () => setUi((p) => ({ ...p, showCogs: !p.showCogs })),
-              },
-            ]
-            : []),
-          {
-            key: "createdAt",
-            label: "Ngày tạo (product.createdAt)",
-            visible: ui.showCreatedAt,
-            onToggle: () =>
-              setUi((p) => ({ ...p, showCreatedAt: !p.showCreatedAt })),
-          },
-        ]}
       />
 
       {/* Ingredient reverse-lookup summary banner */}
@@ -654,23 +570,6 @@ export default function ProductsPage() {
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
                     {activeBranch === "ALL" ? "Độ phủ chi nhánh" : `Pha được tại ${activeBranch}`}
                   </th>
-                  {!isCashier() && ui.showCogs && (
-                    <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
-                      COGS
-                    </th>
-                  )}
-                  {ui.showCreatedAt && (
-                    <SortableTh
-                      label="Ngày tạo"
-                      fieldHint="product.createdAt"
-                      ascKey="oldest"
-                      descKey="newest"
-                      currentSort={sortBy}
-                      onSort={(k) =>
-                        hasCreationDates && setUi((p) => ({ ...p, sortBy: k as ProductSortKey }))
-                      }
-                    />
-                  )}
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
                     Trạng thái
                   </th>
@@ -792,24 +691,6 @@ export default function ProductsPage() {
                           </div>
                         )}
                       </td>
-                      {!isCashier() && ui.showCogs && (
-                        <td
-                          className={`px-3 ${rowPadding} text-right tabular-nums text-[var(--muted)] whitespace-nowrap`}
-                        >
-                          {product.cogsBySize.M != null
-                            ? formatCurrency(product.cogsBySize.M)
-                            : product.cogsBySize["Phần"] != null
-                              ? formatCurrency(product.cogsBySize["Phần"])
-                              : "—"}
-                        </td>
-                      )}
-                      {ui.showCreatedAt && (
-                        <td
-                          className={`px-3 ${rowPadding} tabular-nums text-xs text-[var(--muted)] whitespace-nowrap`}
-                        >
-                          {product.createdAt ? formatDate(product.createdAt) : "—"}
-                        </td>
-                      )}
                       <td className={`px-3 ${rowPadding} whitespace-nowrap`}>
                         <StatusPill label={displayStatus.label} tone={displayStatus.tone} />
                       </td>

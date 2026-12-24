@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
 import { vietnamToday } from "../reports/report-api";
 import {
@@ -91,17 +92,34 @@ export function DirectReceipt({
               Mã phiếu *
               <input className="form-input" name="code" defaultValue={code} maxLength={80} required />
             </label>
-            <label className="form-label">
+            <div className="form-label">
               Kho tổng *
-              <select className="form-input form-select" required name="warehouse">
-                <option value="">Chọn kho tổng</option>
-                {data.central.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.code} · {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+              {data.central.length === 1 ? (
+                <>
+                  <input type="hidden" name="warehouse" value={data.central[0].id} />
+                  <div className="form-input mt-1 flex items-center bg-[var(--background)] font-semibold text-[var(--heading-color)]">
+                    Kho tổng · {data.central[0].code} ({data.central[0].name})
+                  </div>
+                </>
+              ) : data.central.length > 1 ? (
+                <select
+                  className="form-input form-select mt-1"
+                  required
+                  name="warehouse"
+                  defaultValue={data.central[0].id}
+                >
+                  {data.central.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.code} · {w.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="form-input mt-1 text-xs text-rose-600 bg-rose-50/60">
+                  Chưa có Kho tổng trong hệ thống (tạo tại Cài đặt kho)
+                </div>
+              )}
+            </div>
           </div>
           <label className="form-label">
             Chứng từ *
@@ -186,11 +204,11 @@ function Line({
       </label>
       <label className="form-label">
         Ngày sản xuất {dates && "*"}
-        <input className="form-input" type="date" max={vietnamToday()} required={dates} name={"made" + id} />
+        <DatePicker className="mt-1" max={vietnamToday()} required={dates} name={"made" + id} />
       </label>
       <label className="form-label">
         Hạn dùng {dates && "*"}
-        <input className="form-input" type="date" required={dates} name={"expiry" + id} />
+        <DatePicker className="mt-1" required={dates} name={"expiry" + id} />
       </label>
       <label className="form-label">
         Chất lượng
@@ -209,9 +227,20 @@ function Line({
         </label>
       )}
       {remove && (
-        <div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={remove}>
-            Xóa dòng
+        <div className="sm:col-span-2 flex justify-end pt-1">
+          <button
+            type="button"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-400 transition-colors"
+            onClick={remove}
+            aria-label="Xóa dòng"
+            title="Xóa dòng"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              <line x1="10" y1="11" x2="10" y2="17" />
+              <line x1="14" y1="11" x2="14" y2="17" />
+            </svg>
           </button>
         </div>
       )}

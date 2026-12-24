@@ -12,10 +12,11 @@ import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
 import KpiIcon from "../shared/KpiIcon";
 import {
-    createInventoryItem, getInventoryItem, inventoryItemChanges, listInventoryUnits, listManagedInventoryItems, updateInventoryItem,
+    createInventoryItem, getInventoryItem, inventoryItemChanges, listInventoryUnits, listManagedInventoryItems, listScopedBranches, updateInventoryItem,
     type InventoryGroup, type InventoryItem, type InventoryUnit,
 } from "./inventory-api";
 import { InventoryError, useInventoryQuery, useInventorySave } from "./inventory-ui";
+import { useShortage } from "./useShortage";
 
 const GROUP_LABEL: Record<InventoryGroup, string> = {
     TEA: "Trà", DAIRY: "Sữa & bột kem", SYRUP: "Đường & syrup", TOPPING: "Topping",
@@ -30,7 +31,10 @@ const minimumPattern = /^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/;
 export default function IngredientsPage() {
     const toast = useToast();
     const canManage = getBackendStaff()?.role === "ADMIN" && can("ingredient.manage");
+    const canReportShortage = can("order.reportShortage");
+    const shortage = useShortage();
     const items = useInventoryQuery(listManagedInventoryItems);
+    const scopedBranches = useInventoryQuery(listScopedBranches);
     const [status,setStatus] = useState("");
   const balances = useInventoryQuery(listBalances, stockError);
   const summary = useInventoryQuery(getSummary, stockError);
@@ -51,6 +55,24 @@ export default function IngredientsPage() {
     const [applied, setApplied] = useState({ search: "", group: "all", status:"" });
     const [selectedId, setSelectedId] = useState<string>();
     const [adding, setAdding] = useState(false);
+    const [shortageItem, setShortageItem] = useState<InventoryItem | null>(null);
+    const [shortageBranchId, setShortageBranchId] = useState("");
+    const [shortageReason, setShortageReason] = useState("");
+
+    function openShortage(item?: InventoryItem) {
+        const target = item ?? items.data?.[0];
+        if (!target) return;
+        setShortageItem(target);
+        setShortageBranchId(scopedBranches.data?.[0]?.id ?? "");
+        setShortageReason(`Nguyên liệu ${target.name} (${target.code}) đang thiếu hoặc dưới tồn an toàn, cần bổ sung.`);
+    }
+
+    async function submitShortage(event: FormEvent) {
+        event.preventDefault();
+        if (!shortageItem || !shortageBranchId || !shortageReason.trim()) return;
+        const ok = await shortage.send(shortageBranchId, { inventoryItemId: shortageItem.id }, shortageReason.trim());
+        if (ok) setShortageItem(null);
+    }
 
     const normalized = applied.search.trim().normalize("NFC").toLocaleLowerCase("vi-VN");
     const filtered = items.data?.filter((item) =>
@@ -101,7 +123,7 @@ export default function IngredientsPage() {
                 </PageFilterField>
             </PageFilter>
 
-            <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh mục nguyên liệu</h2><p className="text-sm text-[var(--muted)] mt-1">Một nguyên liệu có thể có nhiều lô với hạn dùng và chất lượng khác nhau.</p></div>{canManage && <button className="btn btn-primary" onClick={() => setAdding(true)}>Thêm nguyên liệu</button>}</div>
+            <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh mục nguyên liệu</h2><p className="text-sm text-[var(--muted)] mt-1">Một nguyên liệu có thể có nhiều lô với hạn dùng và chất lượng khác nhau.</p></div><div className="flex flex-wrap gap-2">{canReportShortage && <button type="button" className="btn btn-secondary" disabled={!items.data?.length || !scopedBranches.data?.length} onClick={() => openShortage()}>+ Báo thiếu nguyên liệu</button>}{canManage && <button className="btn btn-primary" onClick={() => setAdding(true)}>Thêm nguyên liệu</button>}</div></div>
                 {items.error && <div className="p-4"><InventoryError message={items.error} retry={items.reload} /></div>}
                 <DataTable><table className="w-full text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã", "Tên nguyên liệu", "Nhóm", "Đơn vị chuẩn", "Lô đang quản lý", "Khả dụng", "Tồn an toàn", "Trạng thái"].map((label) => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>
                     {items.loading ? <tr><td colSpan={8} className="px-4 py-8 text-center" role="status">Đang tải danh mục nguyên liệu…</td></tr>
@@ -114,7 +136,7 @@ export default function IngredientsPage() {
                         <td className="px-4 py-3">{stockFor(item.id,"lotCount")}</td>
                         <td className="px-4 py-3">{stockFor(item.id,"available")}</td>
                         <td className="px-4 py-3">{Number(item.minimum).toLocaleString("vi-VN")} {item.baseUnit}</td>
-                            <td className="px-4 py-3"><Badge variant={item.isActive ? "success" : "gray"}>{item.isActive ? "Đang dùng" : "Ngừng dùng"}</Badge></td>
+                            <td className="px-4 py-3"><div className="flex items-center gap-2"><Badge variant={item.isActive ? "success" : "gray"}>{item.isActive ? "Đang dùng" : "Ngừng dùng"}</Badge>{canReportShortage && <button type="button" className="btn btn-secondary btn-sm" onClick={() => openShortage(item)}>Báo thiếu</button>}</div></td>
                         </tr>))}
                 </tbody></table></DataTable>
             </section>
@@ -126,6 +148,16 @@ export default function IngredientsPage() {
                 refresh();
                 toast.success(`Đã thêm nguyên liệu ${item.code}.`);
             }} />}
+            {shortageItem && <Modal isOpen title="Báo thiếu nguyên liệu" onClose={() => !shortage.busy && setShortageItem(null)}>
+                <form className="space-y-3" onSubmit={submitShortage}>
+                    <fieldset className="space-y-3" disabled={shortage.busy}>
+                        <div><label className="form-label" htmlFor="ing-shortage-item">Nguyên liệu</label><select id="ing-shortage-item" className="form-input form-select" value={shortageItem.id} onChange={(e) => { const next = items.data?.find((x) => x.id === e.target.value); if (next) setShortageItem(next); }}>{items.data?.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name} ({it.baseUnit})</option>)}</select></div>
+                        <div><label className="form-label" htmlFor="ing-shortage-branch">Chi nhánh báo thiếu *</label><select id="ing-shortage-branch" className="form-input form-select" value={shortageBranchId} onChange={(e) => setShortageBranchId(e.target.value)} required>{(scopedBranches.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}</select></div>
+                        <div><label className="form-label" htmlFor="ing-shortage-reason">Lý do / ghi chú thiếu hụt *</label><textarea id="ing-shortage-reason" className="form-input" rows={3} maxLength={500} value={shortageReason} onChange={(e) => setShortageReason(e.target.value)} required /></div>
+                    </fieldset>
+                    <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary" disabled={shortage.busy} onClick={() => setShortageItem(null)}>Hủy</button><button type="submit" className="btn btn-primary" disabled={shortage.busy || !shortageReason.trim()}>{shortage.busy ? "Đang gửi..." : "Gửi báo thiếu"}</button></div>
+                </form>
+            </Modal>}
         </div>
     );
 }

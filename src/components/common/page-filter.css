@@ -188,6 +188,8 @@
     justify-content: center;
     min-height: 36px;
     height: auto;
+    font-size: 14px;
+    font-family: inherit;
     white-space: normal;
 }
 
@@ -500,53 +502,16 @@
 
 @container (min-width: 790px) {
     .planning-filters .page-filter-grid {
-        grid-template-columns: 1.3fr minmax(158px, 1fr) minmax(210px, 1.2fr) max-content;
+        grid-template-columns: 1.5fr minmax(175px, 1fr) minmax(190px, 1fr);
     }
 }
 
-/* Dashboard presets with a custom date add a fourth field. */
 .dashboard-filters .page-filter-grid {
     grid-template-columns: 1fr;
 }
 
-.dashboard-filters .page-filter-field-wide {
-    grid-column: 1 / -1;
-}
-
-@container (min-width: 416px) {
+@container (min-width: 480px) {
     .dashboard-filters .page-filter-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .dashboard-filters .page-filter-field-wide {
-        grid-row: 2;
-    }
-
-    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) > :first-child {
-        grid-column: 1 / -1;
-    }
-}
-
-@container (min-width: 740px) {
-    .dashboard-filters .page-filter-grid {
-        grid-template-columns: 1fr 1.9fr 1fr;
-    }
-
-    .dashboard-filters .page-filter-field-wide {
-        grid-area: auto;
-    }
-
-    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) {
-        grid-template-columns: 1fr 1.4fr;
-    }
-
-    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) > :first-child {
-        grid-column: auto;
-    }
-}
-
-@container (min-width: 1020px) {
-    .dashboard-filters .page-filter-grid:has(> :nth-child(4)) {
-        grid-template-columns: 1fr 1.9fr 1fr 1fr;
     }
 }

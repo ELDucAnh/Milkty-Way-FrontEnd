@@ -36,17 +36,27 @@ export type { CashShift } from "../shared/cash-shifts-store";
 
 async function loadShiftSnapshot() {
   const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listScopedBranches())).filter(({ id }) => inBranchScope(id));
-  const data = await Promise.all(branches.map(async ({ id, code }) => {
+  const actor = getBackendStaff();
+  const data = await Promise.all(branches.map(async ({ id, code, name }) => {
     const [terminals, shifts] = await Promise.all([
       listShiftTerminals(id),
       listShifts(id),
     ]);
-    const primary = branchTerminal(id, terminals, getBackendStaff()?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
-    return { code, terminals: primary ? [primary] : [], shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)) };
+    const assignedPrimary = branchTerminal(id, terminals, actor?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
+    const branchTerminals = isCashier() ? (assignedPrimary ? [assignedPrimary] : []) : terminals;
+    return {
+      code,
+      name,
+      terminals: branchTerminals.map((t) => ({ ...t, branchCode: code, branchName: name })),
+      shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)),
+    };
   }));
   const names = await loadStaffNames(data.flatMap(({ shifts }) => shifts.map(row => row.openedById)));
   return {
+    defaultBranch: branches[0]?.code ?? "",
+    branches: data.map(({ code, name }) => ({ code, name })),
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),
+    allTerminals: data.flatMap(({ terminals }) => terminals),
     shifts: data.flatMap(({ code, shifts }) => shifts.map((row): CashShift => ({
       id: row.id, branchId: code, counterId: row.terminalCode, counterName: row.terminalCode,
       openedByStaffId: row.openedById, staffName: names.get(row.openedById) ?? "Chưa rõ tên",
@@ -63,12 +73,22 @@ export default function ShiftsPage() {
     const query = useInventoryQuery(loadShiftSnapshot);
     const shiftSnapshot = live ? query : {
         ...query,
-        data: { shifts: loadCashShifts(), terminals: new Map<string, Terminal[]>() },
+        data: {
+            defaultBranch: "",
+            branches: [] as Array<{ code: string; name: string }>,
+            shifts: loadCashShifts(),
+            terminals: new Map<string, Array<Terminal & { branchCode: string; branchName: string }>>(),
+            allTerminals: [] as Array<Terminal & { branchCode: string; branchName: string }>,
+        },
         error: "",
     };
     const [searchParams] = useSearchParams();
     const [selectedId, setSelectedId] = useState(() => searchParams.get("shiftId") ?? "");
     const [revision, setRevision] = useState(0);
+    const [posBranchFilter, setPosBranchFilter] = useState(() => scopedBranch() || "ALL");
+    const [handoverSearch, setHandoverSearch] = useState("");
+    const [handoverBranch, setHandoverBranch] = useState(() => scopedBranch() || "ALL");
+    const [handoverStatus, setHandoverStatus] = useState<"ALL" | "open" | "closing-requested" | "closed">("ALL");
 
     const staff = currentStaff();
 
@@ -109,8 +129,21 @@ export default function ShiftsPage() {
         setRevision(current => current + 1);
     }
 
-    const targetCounterBranch = scopedBranch() || selectedShift?.branchId || "CN01";
-    const terminals: Terminal[] = shiftSnapshot.data?.terminals.get(targetCounterBranch) ?? [];
+    const branchScope = scopedBranch();
+    const availableBranches = shiftSnapshot.data?.branches ?? [];
+    const targetCounterBranch = branchScope || (posBranchFilter === "ALL" ? "" : posBranchFilter);
+    const terminals: Array<Terminal & { branchCode: string; branchName: string }> = branchScope
+        ? (shiftSnapshot.data?.terminals.get(branchScope) ?? [])
+        : posBranchFilter === "ALL"
+            ? (shiftSnapshot.data?.allTerminals ?? [])
+            : (shiftSnapshot.data?.terminals.get(posBranchFilter) ?? []);
+    const handoverFilteredShifts = shifts.filter((shift) => {
+        if (handoverBranch !== "ALL" && shift.branchId !== handoverBranch) return false;
+        if (handoverStatus !== "ALL" && shift.status !== handoverStatus) return false;
+        const q = handoverSearch.trim().toLocaleLowerCase("vi-VN");
+        if (!q) return true;
+        return `${shiftLabel(shift)} ${shift.branchId} ${shift.counterName} ${shift.staffName}`.toLocaleLowerCase("vi-VN").includes(q);
+    });
     const totals = reconciliation.data;
     const effectiveExpectedCash = totals?.expectedCashVnd ?? null;
     const cashFromSales = totals ? totals.expectedCashVnd - totals.openingCashVnd : null;
@@ -236,31 +269,61 @@ export default function ShiftsPage() {
                             <div className="text-[22px] font-extrabold text-[var(--text)] mt-1">
                                 {terminals.filter(({ isActive }) => isActive).length} / {terminals.length} quầy
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">Tại {scopedBranch() || selectedShift?.branchId || "CN01"}</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">
+                                {targetCounterBranch ? `Tại ${targetCounterBranch}` : "Toàn chuỗi"}
+                            </div>
                         </div>
                     </div>
 
                     <section className="card mb-6">
-                        <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+                        <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
                             <div>
-                                <h2 className="card-title">Quản lý quầy POS tại chi nhánh ({scopedBranch() || selectedShift?.branchId || "CN01"})</h2>
-                                <p className="text-xs text-[var(--muted)]">Bật/tắt trạng thái vận hành các quầy thu ngân thuộc chi nhánh quản lý.</p>
+                                <h2 className="card-title">
+                                    Quản lý quầy POS {targetCounterBranch ? `tại chi nhánh (${targetCounterBranch})` : "toàn chuỗi"}
+                                </h2>
+                                <p className="text-xs text-[var(--muted)]">
+                                    {scopedBranch()
+                                        ? "Bật/tắt trạng thái vận hành các quầy thu ngân thuộc chi nhánh quản lý."
+                                        : "Theo dõi trạng thái quầy thu ngân của từng chi nhánh hoặc toàn chuỗi."}
+                                </p>
                             </div>
+                            {!scopedBranch() && availableBranches.length > 0 && (
+                                <label className="flex items-center gap-2 text-xs font-medium">
+                                    <span>Chi nhánh:</span>
+                                    <select
+                                        aria-label="Lọc quầy POS theo chi nhánh"
+                                        className="form-input form-select !w-auto"
+                                        value={posBranchFilter}
+                                        onChange={(e) => setPosBranchFilter(e.target.value)}
+                                    >
+                                        <option value="ALL">Tất cả chi nhánh ({availableBranches.length})</option>
+                                        {availableBranches.map((b) => (
+                                            <option key={b.code} value={b.code}>
+                                                {b.code} · {b.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                            )}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            {terminals.map((terminal) => ({ id: terminal.code, name: terminal.code, desc: targetCounterBranch, isActive: terminal.isActive })).map((counter) => {
-                                const isDisabled = !counter.isActive;
-                                const activeShift = shifts.find(s => s.branchId === targetCounterBranch && s.counterId === counter.id && s.status !== "closed");
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {terminals.length === 0 ? (
+                                <p className="text-xs text-[var(--muted)] col-span-full">Chưa có quầy POS trong phạm vi đã chọn.</p>
+                            ) : terminals.map((terminal) => {
+                                const isDisabled = !terminal.isActive;
+                                const activeShift = shifts.find(s => s.branchId === terminal.branchCode && s.counterId === terminal.code && s.status !== "closed");
                                 return (
-                                    <div key={counter.id} className="p-3.5 rounded-lg border border-[var(--border)] flex items-center justify-between gap-3">
+                                    <div key={terminal.id} className="p-3.5 rounded-lg border border-[var(--border)] flex items-center justify-between gap-3">
                                         <div>
-                                            <div className="font-bold text-sm flex items-center gap-2">
-                                                {counter.name}
+                                            <div className="font-bold text-sm flex items-center gap-2 flex-wrap">
+                                                {terminal.code}
                                                 <Badge variant={isDisabled ? "gray" : activeShift ? "success" : "info"}>
                                                     {isDisabled ? "Tạm ngưng" : activeShift ? `Đang mở (${shiftLabel(activeShift)})` : "Sẵn sàng"}
                                                 </Badge>
                                             </div>
-                                            <div className="text-xs text-[var(--muted)] mt-0.5">{counter.desc}</div>
+                                            <div className="text-xs text-[var(--muted)] mt-0.5">
+                                                {terminal.branchCode}{terminal.branchName ? ` · ${terminal.branchName}` : ""}
+                                            </div>
                                         </div>
                                         <button
                                             type="button"
@@ -301,52 +364,97 @@ export default function ShiftsPage() {
             </section>
 
             {!shiftSnapshot.error && (
-                <PageFilter label="Chọn ca để xem và bàn giao">
+                <PageFilter
+                    label="Chọn ca để xem và bàn giao"
+                    header={<h2 className="card-title mb-3">Tìm &amp; chọn ca để xem biên bản bàn giao</h2>}
+                    onClear={() => {
+                        setHandoverSearch("");
+                        setHandoverBranch(scopedBranch() || "ALL");
+                        setHandoverStatus("ALL");
+                    }}
+                >
                     <div>
-                    <label
-                        className="form-label"
-                        htmlFor="selected-shift"
-                    >
-                        Chọn ca để xem và bàn giao
-                    </label>
-
-                    <PageFilterSelect
-                        id="selected-shift"
-                        value={selectedShift?.id ?? ""}
-                        disabled={shifts.length === 0}
-                        onChange={event => selectShift(event.target.value)}
-                    >
-                        {shifts.length === 0 && (
-                            <option value="">Chưa có ca</option>
-                        )}
-
-                        {shifts.map(shift => (
-                            <option key={shift.id} value={shift.id}>
-                                {shiftLabel(shift)}
-                                {" · "}{shift.branchId}
-                                {" · "}
-                                {shift.status === "open"
-                                    ? "Đang mở"
-                                    : shift.status === "closing-requested"
-                                        ? "Chờ quản lý duyệt"
-                                        : "Đã đóng"}
-                            </option>
-                        ))}
-                    </PageFilterSelect>
+                        <label className="form-label" htmlFor="shift-handover-search">
+                            Tìm nhanh ca
+                        </label>
+                        <input
+                            id="shift-handover-search"
+                            type="search"
+                            className="form-input"
+                            placeholder="Mã ca, quầy POS, tên nhân viên..."
+                            value={handoverSearch}
+                            onChange={(e) => setHandoverSearch(e.target.value)}
+                        />
+                    </div>
+                    {!scopedBranch() && availableBranches.length > 0 && (
+                        <div>
+                            <label className="form-label" htmlFor="shift-handover-branch">
+                                Chi nhánh
+                            </label>
+                            <PageFilterSelect
+                                id="shift-handover-branch"
+                                value={handoverBranch}
+                                onChange={(e) => setHandoverBranch(e.target.value)}
+                            >
+                                <option value="ALL">Tất cả chi nhánh</option>
+                                {availableBranches.map((b) => (
+                                    <option key={b.code} value={b.code}>
+                                        {b.code} · {b.name}
+                                    </option>
+                                ))}
+                            </PageFilterSelect>
+                        </div>
+                    )}
+                    <div>
+                        <label className="form-label" htmlFor="shift-handover-status">
+                            Trạng thái ca
+                        </label>
+                        <PageFilterSelect
+                            id="shift-handover-status"
+                            value={handoverStatus}
+                            onChange={(e) => setHandoverStatus(e.target.value as typeof handoverStatus)}
+                        >
+                            <option value="ALL">Tất cả</option>
+                            <option value="open">Đang mở</option>
+                            <option value="closing-requested">Chờ quản lý duyệt</option>
+                            <option value="closed">Đã đóng</option>
+                        </PageFilterSelect>
+                    </div>
+                    <div>
+                        <label className="form-label" htmlFor="selected-shift">
+                            Ca đang xem ({handoverFilteredShifts.length})
+                        </label>
+                        <PageFilterSelect
+                            id="selected-shift"
+                            value={handoverFilteredShifts.some((s) => s.id === selectedShift?.id) ? (selectedShift?.id ?? "") : ""}
+                            disabled={handoverFilteredShifts.length === 0}
+                            onChange={event => selectShift(event.target.value)}
+                        >
+                            {handoverFilteredShifts.length === 0 ? (
+                                <option value="">Không có ca khớp bộ lọc</option>
+                            ) : (
+                                <>
+                                    {!handoverFilteredShifts.some((s) => s.id === selectedShift?.id) && (
+                                        <option value="">Chọn ca từ kết quả lọc ({handoverFilteredShifts.length})</option>
+                                    )}
+                                    {handoverFilteredShifts.map(shift => (
+                                        <option key={shift.id} value={shift.id}>
+                                            {shiftLabel(shift)} · {shift.branchId} · {shift.staffName} ·{" "}
+                                            {shift.status === "open"
+                                                ? "Đang mở"
+                                                : shift.status === "closing-requested"
+                                                    ? "Chờ duyệt"
+                                                    : "Đã đóng"}
+                                        </option>
+                                    ))}
+                                </>
+                            )}
+                        </PageFilterSelect>
                     </div>
                     <div className="page-filter-actions">
-
-                    <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={refresh}
-                    >
-                        Tải lại dữ liệu
-                    </button>
-
-                    <p className="text-xs text-[var(--muted)] mt-2">
-                        Tải lại sẽ xóa phần kiểm kê chưa gửi.
-                    </p>
+                        <button type="button" className="btn btn-secondary" onClick={refresh}>
+                            Tải lại dữ liệu
+                        </button>
                     </div>
                 </PageFilter>
             )}

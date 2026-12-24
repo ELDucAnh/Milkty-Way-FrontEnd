@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import Modal from "../../components/common/Modal";
+import DatePicker from "../../components/common/DatePicker";
 import DataTable from "../../components/common/DataTable";
 import Badge from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
@@ -400,9 +401,8 @@ function Roster({
             {!changesTab && (
               <label className="form-label">
                 31 ngày từ
-                <input
-                  type="date"
-                  className="form-input"
+                <DatePicker
+                  wrapperClassName="mt-1"
                   value={day}
                   onChange={(e) => changeDay(e.target.value)}
                 />

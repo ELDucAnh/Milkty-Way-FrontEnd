@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import DatePicker from "../../components/common/DatePicker";
 import { useMemo, useState } from "react";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import TemplateChart from "../../components/sales/TemplateChart";
@@ -62,14 +63,12 @@ export default function ProfitLossPage() {
     search: string;
     onlyUnprofitable: boolean;
     sortBy: PlSortKey;
-    density: "normal" | "compact";
   }>("mw_ui_pl_report_v1", {
     branch: "ALL",
     tab: "branches",
     search: "",
     onlyUnprofitable: false,
     sortBy: "profit-desc",
-    density: "normal",
   });
 
   const stores = branches.data ?? [];
@@ -158,7 +157,7 @@ export default function ProfitLossPage() {
         </div>
 
         <div className="page-header-actions">
-          <input type="month" aria-label="Tháng báo cáo" className="form-input w-auto" value={month}
+          <DatePicker type="month" aria-label="Tháng báo cáo" wrapperClassName="w-auto" value={month}
             min="2026-01" max={today.slice(0, 7)} onChange={event => {
               if (event.target.value && event.target.validity.valid) {
                 setMonth(event.target.value);
@@ -275,13 +274,6 @@ export default function ProfitLossPage() {
             ? "Tìm mã hoặc tên chương trình khuyến mãi..."
             : "Tìm mã hoặc tên chi nhánh..."
         }
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
         filters={
           <PageFilterField label="Loại báo cáo" wide>
             <SegmentedControl<PlTab>
@@ -329,7 +321,7 @@ export default function ProfitLossPage() {
           ) : (
             <div className="overflow-x-auto">
               <table
-                className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
+                className="data-table"
               >
                 <thead>
                   <tr>
@@ -450,7 +442,7 @@ export default function ProfitLossPage() {
           ) : (
             <div className="overflow-x-auto">
               <table
-                className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
+                className="data-table"
               >
                 <thead>
                   <tr>

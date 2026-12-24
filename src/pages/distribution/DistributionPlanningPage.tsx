@@ -1,4 +1,5 @@
 import { ShortageInbox } from "./ShortageInbox";
+import DatePicker from "../../components/common/DatePicker";
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import IngredientSearch from "../../components/common/IngredientSearch";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
@@ -45,7 +46,7 @@ type DistributionHistoryItem = { actionType: AllocationStatus };
 type Shift = string;
 
 type PlanningTab = "matrix" | "hierarchy" | "history" | "shifts";
-type HorizonDays = 7 | 14 | 30;
+type HorizonDays = 1 | 7;
 
 const ACTION_LABEL = transferLabels;
 const ACTION_TONE: Record<AllocationStatus, PillTone> = {
@@ -92,10 +93,13 @@ export default function DistributionPlanningPage() {
   });
 
   const selectedDate = ui.selectedDate || relativeDateISO(ui.dayOffset ?? 0, today);
+  const horizonDays: HorizonDays = ui.horizon === 1 ? 1 : 7;
+  const rangeFrom = horizonDays === 1 ? selectedDate : relativeDateISO(-3, selectedDate);
+  const rangeTo = horizonDays === 1 ? selectedDate : relativeDateISO(3, selectedDate);
   const query = useInventoryQuery(
     useCallback(
-      () => loadPlanning(selectedDate, ui.horizon, ui.tab === "hierarchy"),
-      [selectedDate, ui.horizon, ui.tab],
+      () => loadPlanning(rangeFrom, rangeTo, ui.tab === "hierarchy"),
+      [rangeFrom, rangeTo, ui.tab],
     ),
     stockError,
   );
@@ -173,8 +177,9 @@ export default function DistributionPlanningPage() {
   }
 
   const visibleDays = useMemo(() => {
-    return Array.from({ length: ui.horizon }, (_, idx) => {
-      const iso = relativeDateISO(idx, selectedDate);
+    const offsets = horizonDays === 1 ? [0] : [-3, -2, -1, 0, 1, 2, 3];
+    return offsets.map((offset) => {
+      const iso = relativeDateISO(offset, selectedDate);
       const dt = new Date(`${iso}T00:00:00Z`);
       const weekday = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][dt.getUTCDay()];
       return {
@@ -184,7 +189,7 @@ export default function DistributionPlanningPage() {
         isToday: iso === today,
       };
     });
-  }, [ui.horizon, selectedDate, today]);
+  }, [horizonDays, selectedDate, today]);
 
   // Helper: Resolve fixed plan + active temp overrides for a store, ingredient, date
   function getCellData(storeId: string, ingredientId: string, dateISO: string) {
@@ -616,10 +621,8 @@ export default function DistributionPlanningPage() {
               />
             </PageFilterField>
             <PageFilterField label="Ngày kế hoạch" htmlFor="planning-date">
-              <input
-                type="date"
+              <DatePicker
                 id="planning-date"
-                className="form-input"
                 value={selectedDate}
                 onChange={(event) => {
                   if (event.target.value) selectDate(event.target.value);
@@ -627,65 +630,19 @@ export default function DistributionPlanningPage() {
               />
             </PageFilterField>
             <PageFilterField label="Khoảng ngày">
-              <SegmentedControl<"7" | "14" | "30">
+              <SegmentedControl<"1" | "7">
                 ariaLabel="Khoảng ngày"
-                value={String(ui.horizon) as "7" | "14" | "30"}
+                value={String(horizonDays) as "1" | "7"}
                 onChange={(next) => {
                   setSelectedCell(null);
                   setUi((p) => ({ ...p, horizon: Number(next) as HorizonDays }));
                 }}
                 options={[
+                  { value: "1", label: "Hôm nay" },
                   { value: "7", label: "7 ngày" },
-                  { value: "14", label: "14 ngày" },
-                  { value: "30", label: "30 ngày" },
                 ]}
               />
             </PageFilterField>
-            <div className="page-filter-actions">
-              <button
-                  type="button"
-                  aria-label="Lùi khoảng ngày"
-                  className="btn btn-secondary"
-                  onClick={() => selectDate(relativeDateISO(-ui.horizon, selectedDate))}
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    aria-hidden="true"
-                  >
-                    <polyline points="15 18 9 12 15 6" />
-                  </svg>
-                </button>
-              <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => selectDate(today)}
-                >
-                  Hôm nay
-                </button>
-              <button
-                  type="button"
-                  aria-label="Tiến khoảng ngày"
-                  className="btn btn-secondary"
-                  onClick={() => selectDate(relativeDateISO(ui.horizon, selectedDate))}
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    aria-hidden="true"
-                  >
-                    <polyline points="9 18 15 12 9 6" />
-                  </svg>
-                </button>
-            </div>
           </PageFilter>
 
           {/* Selected Cell Interactive Action Bar / Popover */}
@@ -1384,10 +1341,9 @@ export default function DistributionPlanningPage() {
                 <label className="text-[11px] text-[var(--muted)]" htmlFor="temp-start">
                   Từ ngày
                 </label>
-                <input
+                <DatePicker
                   id="temp-start"
-                  type="date"
-                  className="form-input mt-0.5"
+                  wrapperClassName="mt-0.5"
                   value={tempForm.startDate}
                   onChange={(e) =>
                     setTempForm((cur) => ({
@@ -1403,11 +1359,10 @@ export default function DistributionPlanningPage() {
                 <label className="text-[11px] text-[var(--muted)]" htmlFor="temp-end">
                   Đến hết ngày
                 </label>
-                <input
+                <DatePicker
                   id="temp-end"
-                  type="date"
                   min={tempForm.startDate}
-                  className="form-input mt-0.5"
+                  wrapperClassName="mt-0.5"
                   value={tempForm.endDate}
                   onChange={(e) =>
                     setTempForm((cur) => ({
@@ -1648,10 +1603,8 @@ export default function DistributionPlanningPage() {
               <label className="form-label" htmlFor="sp-date">
                 Ngày giao
               </label>
-              <input
+              <DatePicker
                 id="sp-date"
-                type="date"
-                className="form-input"
                 value={shiftForm.date}
                 onChange={(e) => setShiftForm((cur) => ({ ...cur, date: e.target.value }))}
               />

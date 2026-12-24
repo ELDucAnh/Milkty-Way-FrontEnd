@@ -1,4 +1,5 @@
 import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
+import DatePicker from "../../components/common/DatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
@@ -175,7 +176,7 @@ export default function SalesListPage() {
 
             <InventoryError message={counts.error} retry={reloadCounts} />
             {!isCashier() && <section aria-label="Thống kê đơn hàng">
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
                     <StatCard label="Tổng đơn hàng" value={orders.data ? total.toLocaleString("vi-VN") : "—"}
                         subLabel="Theo bộ lọc đơn hàng" tone="primary" icon={<KpiIcon kind="clipboard" />} />
                     <StatCard label="Doanh thu tích lũy" value="—" subLabel={canOperate("reports.read")
@@ -194,8 +195,6 @@ export default function SalesListPage() {
                             <polyline points="22 4 12 14.01 9 11.01" />
                         </svg>
                     } />
-                    <StatCard label="Chờ hoặc đang pha chế" value={preparing}
-                        subLabel="Trong phạm vi chi nhánh" tone="warning" icon={<KpiIcon kind="cup" />} />
                 </div>
             </section>}
 
@@ -225,12 +224,12 @@ export default function SalesListPage() {
                             (group.name === "shift" && (!shiftBranchId || shifts.loading || !!shifts.error))} />)}
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-from">Từ ngày</label>
-                        <input id="sale-from" type="date" className="form-input" value={filters.from}
+                        <DatePicker id="sale-from" value={filters.from}
                             max={filters.to || undefined} onChange={event => changeFilter("from", event.target.value)} />
                     </div>
                     <div className="min-w-0">
                         <label className="form-label" htmlFor="sale-to">Đến ngày</label>
-                        <input id="sale-to" type="date" className="form-input" value={filters.to}
+                        <DatePicker id="sale-to" value={filters.to}
                             min={filters.from || undefined} onChange={event => changeFilter("to", event.target.value)} />
                     </div>
             </PageFilter>

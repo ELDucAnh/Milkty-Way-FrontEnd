@@ -1,8 +1,29 @@
+import { useCallback } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { getBackendStaff } from "../../utils/backend-auth";
+import { listManagedBranches } from "../inventory/inventory-api";
+import { listWarehouses } from "../inventory/stock-api";
+import { useInventoryQuery } from "../inventory/inventory-ui";
 import { useSettings } from "./chain-settings";
 export default function GeneralSettingsPage() {
   const { form, setDraft, busy, handleSubmit, reset, fallback } = useSettings("general");
+  const admin = getBackendStaff()?.role === "ADMIN";
+  const loadScale = useCallback(async () => {
+    if (!admin) return null;
+    const [branches, warehouses] = await Promise.all([listManagedBranches(), listWarehouses()]);
+    return {
+      activeBranches: branches.filter((branch) => branch.isActive).length,
+      totalBranches: branches.length,
+      activeWarehouses: warehouses.filter((warehouse) => warehouse.isActive).length,
+    };
+  }, [admin]);
+  const scale = useInventoryQuery(loadScale);
   if (!form) return fallback;
+  const scaleText = scale.data
+    ? `${scale.data.activeBranches}/${scale.data.totalBranches} chi nhánh đang hoạt động · ${scale.data.activeWarehouses} kho đang hoạt động`
+    : scale.loading
+      ? "Đang tải quy mô chuỗi…"
+      : "—";
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -110,7 +131,7 @@ export default function GeneralSettingsPage() {
               <input
                 type="text"
                 className="form-input"
-                value="12 Chi Nhánh Trực Tiếp Vận Hành tại TP.HCM + 1 Kho Tổng Trung Tâm (Bình Tân)"
+                value={scaleText}
                 readOnly
               />
             </div>

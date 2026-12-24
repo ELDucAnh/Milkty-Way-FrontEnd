@@ -120,7 +120,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex min-w-0 max-w-full overflow-x-auto items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 h-8 ${className}`}
+      className={`inline-flex min-w-0 max-w-full overflow-x-auto items-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--background)] p-1 min-h-[40px] ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -131,16 +131,16 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 h-7 text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-[7px] px-3 min-h-[32px] text-[13.5px] whitespace-nowrap transition-colors ${
               active
-                ? "bg-[var(--surface)] text-[var(--heading-color)] shadow-sm font-semibold border border-[var(--border)]"
-                : "text-[var(--muted)] hover:text-[var(--text)]"
+                ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm font-semibold border border-[var(--primary)]/25"
+                : "font-medium text-[var(--text)]/80 hover:text-[var(--text)]"
             }`}
           >
             <span>{opt.label}</span>
             {opt.badge !== undefined && (
               <span
-                className={`rounded-full px-1.5 py-0 text-[10px] font-semibold tabular-nums ${
+                className={`rounded-full px-1.5 py-0 text-[11px] font-semibold tabular-nums ${
                   active
                     ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                     : "bg-slate-200/70 dark:bg-slate-700 text-[var(--muted)]"
@@ -433,10 +433,7 @@ export function FilterBar({
   filters,
   sortMenu,
   columns,
-  chips = [],
   onClearAll,
-  density,
-  onToggleDensity,
   rightActions,
 }: {
   className?: string;
@@ -449,8 +446,6 @@ export function FilterBar({
   columns?: readonly ColumnToggleOption[];
   chips?: readonly FilterChip[];
   onClearAll?: () => void;
-  density?: "normal" | "compact";
-  onToggleDensity?: () => void;
   rightActions?: ReactNode;
 }) {
   const searchId = useId();
@@ -502,18 +497,7 @@ export function FilterBar({
 
   return (
     <div ref={wrapRef}>
-      <PageFilter className={className} onClear={onClearAll} footer={
-        chips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 mt-4">
-            {chips.map((chip) => (
-              <span key={chip.id} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
-                <span>{chip.label}</span>
-                <button type="button" onClick={chip.onRemove} aria-label={`Bỏ ${chip.label}`} className="font-bold hover:text-rose-600">×</button>
-              </span>
-            ))}
-          </div>
-        )
-      }>
+      <PageFilter className={className} onClear={onClearAll}>
           {onSearchChange !== undefined && (
             <PageFilterField label="Tìm kiếm" htmlFor={searchId}>
               <div className="relative">
@@ -596,7 +580,7 @@ export function FilterBar({
           {filters}
           {sortMenu && <PageFilterField label="Sắp xếp">{sortMenu}</PageFilterField>}
 
-          {(columns?.length || onToggleDensity || rightActions) ? <div className="page-filter-actions">
+          {(columns?.length || rightActions) ? <div className="page-filter-actions">
 
           {columns && columns.length > 0 && (
             <div className="relative">
@@ -641,17 +625,6 @@ export function FilterBar({
                 </div>
               )}
             </div>
-          )}
-
-          {onToggleDensity && (
-            <button
-              type="button"
-              onClick={onToggleDensity}
-              title="Đổi mật độ hàng bảng (Thường / Gọn)"
-              className="btn btn-secondary"
-            >
-              {density === "compact" ? "Mật độ: Gọn" : "Mật độ: Thường"}
-            </button>
           )}
 
           {rightActions}

@@ -1,3 +1,4 @@
+import { useToast } from "../../components/common/useToast";
 import { useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { canVisit } from "../../utils/auth";
@@ -38,6 +39,7 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
     return { rows, total, unreadCount: response.unreadCount ?? 0 };
   }, [staffId, expanded]);
   const { data, error, loading, reload } = useInventoryQuery(load, staffError, true);
+  const toast = useToast();
   const { run, busy } = useStaffAction(reload);
   useEffect(() => {
     const timer = setInterval(reload, 60000);
@@ -86,6 +88,7 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
     void run(async () => {
       await writeOperation("/notifications/inbox", "POST", { action, before: new Date().toISOString() });
       reload();
+      toast.success(action === "ARCHIVE_READ" ? "Đã xóa tin nhắn đã đọc." : "Đã đánh dấu tất cả đã đọc.");
     });
   }
   return {

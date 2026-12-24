@@ -5,6 +5,7 @@ import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
+import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
 import StatCard from "../../components/common/StatCard";
 import KpiIcon from "../shared/KpiIcon";
@@ -508,10 +509,9 @@ export default function ReceiptsPage() {
                           />
                         </td>
                         <td className="px-2 py-2">
-                          <input
+                          <DatePicker
                             aria-label={`Ngày SX ${ingredient?.name}`}
-                            type="date"
-                            className="form-input min-w-[135px]"
+                            className="min-w-[145px]"
                             value={line.manufactureDate}
                             onChange={(event) =>
                               setLines((current) =>
@@ -528,10 +528,9 @@ export default function ReceiptsPage() {
                           {ingredient?.shelfLifeDays === null ? (
                             <span className="text-xs text-[var(--muted)]">Không áp dụng</span>
                           ) : (
-                            <input
+                            <DatePicker
                               aria-label={`Hạn dùng ${ingredient?.name}`}
-                              type="date"
-                              className="form-input min-w-[135px]"
+                              className="min-w-[145px]"
                               value={line.expiryDate}
                               onChange={(event) =>
                                 setLines((current) =>

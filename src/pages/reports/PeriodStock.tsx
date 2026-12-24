@@ -1,5 +1,6 @@
 import { formatQuantity } from "../shared/formatters";
 import DataTable from "../../components/common/DataTable";
+import DatePicker from "../../components/common/DatePicker";
 import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { formatCurrency } from "../../utils/format";
@@ -50,18 +51,14 @@ function Report({ close }: { close: () => void }) {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="form-label">
             Từ ngày
-            <input
-              className="form-input"
-              type="date"
+            <DatePicker
               value={period.dateFrom}
               onChange={(e) => change("dateFrom", e.target.value)}
             />
           </label>
           <label className="form-label">
             Đến ngày
-            <input
-              className="form-input"
-              type="date"
+            <DatePicker
               value={period.dateTo}
               onChange={(e) => change("dateTo", e.target.value)}
             />

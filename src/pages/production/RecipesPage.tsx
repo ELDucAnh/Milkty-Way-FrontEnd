@@ -1,5 +1,6 @@
 import { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import DatePicker from "../../components/common/DatePicker";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import DataTable from "../../components/common/DataTable";
 import { useToast } from "../../components/common/useToast";
@@ -121,8 +122,8 @@ interface RecipeForm {
 
 const EMPTY_FORM: RecipeForm = {
   kind: "drink",
-  productId: "hd-001",
-  outputIngredientId: "ing-tea-base",
+  productId: "",
+  outputIngredientId: "",
   size: "M",
   priority: 2,
   yieldQuantity: "1",
@@ -185,8 +186,8 @@ export default function RecipesPage() {
   // Bulk Ingredient Replace Drawer (3-step horizontal stepper)
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [replaceStep, setReplaceStep] = useState<1 | 2 | 3>(1);
-  const [fromIngId, setFromIngId] = useState("ing-tea-base");
-  const [toIngId, setToIngId] = useState("ing-green-tea-base");
+  const [fromIngId, setFromIngId] = useState("");
+  const [toIngId, setToIngId] = useState("");
   const [customNewQty, setCustomNewQty] = useState("");
   const [selectedRecipeIds, setSelectedRecipeIds] = useState<string[]>([]);
   const [disposition, setDisposition] = useState<"sell-through" | "discard-remake">(
@@ -342,12 +343,12 @@ export default function RecipesPage() {
         ? presetIngredientId
         : ui.ingredientId !== "ALL"
           ? ui.ingredientId
-          : "ing-tea-base";
+          : (data.ingredients[0]?.id ?? "");
     setFromIngId(initFrom);
     const alt =
       data.ingredients.find((i) => i.id !== initFrom && i.group === getIngredient(data, initFrom)?.group) ??
       data.ingredients.find((i) => i.id !== initFrom);
-    setToIngId(alt?.id ?? "ing-green-tea-base");
+    setToIngId(alt?.id ?? "");
     setCustomNewQty("");
     const matches = data.recipes.filter(
       (r) => matchIngredientInRecipe(data, r, { ingredientId: initFrom }).matched,
@@ -443,45 +444,6 @@ export default function RecipesPage() {
   const isIngredientFiltering =
     ui.ingredientId !== "ALL" ||
     (ui.search.trim() !== "" && rowsWithMatch.some((r) => r.match.matched));
-
-  const chips = [
-    ...(ui.ingredientId !== "ALL" && selectedIng
-      ? [
-        {
-          id: "ing",
-          label: `NL: ${selectedIng.name}`,
-          onRemove: () => setUi((p) => ({ ...p, ingredientId: "ALL" })),
-        },
-      ]
-      : []),
-    ...(ui.kind !== "all"
-      ? [
-        {
-          id: "kind",
-          label: ui.kind === "drink" ? "Loại: Pha món" : "Loại: Cốt F1",
-          onRemove: () => setUi((p) => ({ ...p, kind: "all" })),
-        },
-      ]
-      : []),
-    ...(ui.approval !== "all"
-      ? [
-        {
-          id: "app",
-          label: `Duyệt: ${STATUS_LABEL[ui.approval as RecipeApproval]}`,
-          onRemove: () => setUi((p) => ({ ...p, approval: "all" })),
-        },
-      ]
-      : []),
-    ...(ui.sortBy !== "workflow"
-      ? [
-        {
-          id: "sort",
-          label: `Sắp xếp: ${SORT_OPTIONS.find((s) => s.key === ui.sortBy)?.label ?? ""}`,
-          onRemove: () => setUi((p) => ({ ...p, sortBy: "workflow" })),
-        },
-      ]
-      : []),
-  ];
 
   // Chi tiết công thức
   const renderDetailBody = (recipe: RecipeVersion, matchResult: (typeof rowsWithMatch)[number]["match"]) => (
@@ -743,7 +705,6 @@ export default function RecipesPage() {
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên món, mã công thức hoặc nguyên liệu (vd: trà xanh)..."
         suggestions={suggestions}
-        chips={chips}
         onClearAll={() =>
           setUi({
             search: "",
@@ -1412,10 +1373,9 @@ export default function RecipesPage() {
               <label className="form-label" htmlFor="rec-date">
                 Ngày hiệu lực *
               </label>
-              <input
+              <DatePicker
                 id="rec-date"
-                type="date"
-                className="form-input text-xs"
+                className="text-xs"
                 value={form.effectiveDate}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, effectiveDate: e.target.value }))

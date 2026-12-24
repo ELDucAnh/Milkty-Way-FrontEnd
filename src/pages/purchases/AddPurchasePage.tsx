@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import DataTable from "../../components/common/DataTable";
+import DatePicker from "../../components/common/DatePicker";
 import { useToast } from "../../contexts/ToastContext";
 import { useInventoryQuery, InventoryError } from "../inventory/inventory-ui";
 import { stockError } from "../inventory/stock-api";
@@ -275,10 +276,8 @@ export default function AddPurchasePage() {
                 <label className="form-label" htmlFor="po-date">
                   Ngày đặt *
                 </label>
-                <input
+                <DatePicker
                   id="po-date"
-                  type="date"
-                  className="form-input"
                   value={orderDate}
                   onChange={(event) => setOrderDate(event.target.value)}
                   required
@@ -288,11 +287,9 @@ export default function AddPurchasePage() {
                 <label className="form-label" htmlFor="po-delivery">
                   Lịch giao dự kiến *
                 </label>
-                <input
+                <DatePicker
                   id="po-delivery"
-                  type="date"
                   min={orderDate}
-                  className="form-input"
                   value={expectedDelivery}
                   onChange={(event) => setExpectedDelivery(event.target.value)}
                   required

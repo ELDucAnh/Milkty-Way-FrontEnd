@@ -1,7 +1,7 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import DatePicker from "../../components/common/DatePicker";
 import { getBackendStaff } from "../../utils/backend-auth";
-import { Link } from "react-router-dom";
 import { reportBranches } from "../reports/report-ui";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { PaymentInbox } from "../sales/ShiftPayments";
@@ -109,13 +109,11 @@ export default function ShiftReconciliationPage() {
     tab: "all" | ReconciliationStatus;
     search: string;
     sortBy: RecSortKey;
-    density: "normal" | "compact";
   }>("mw_ui_shift_rec_v1", {
     branch: branchScope ?? "ALL",
     tab: "all",
     search: "",
     sortBy: "date-desc",
-    density: "normal",
   });
 
   const activeBranch = branchScope ?? ui.branch;
@@ -147,9 +145,6 @@ export default function ShiftReconciliationPage() {
     lines: [],
   });
 
-  const [staffDrawerOpen, setStaffDrawerOpen] = useState(false);
-  const [staffBranchFilter, setStaffBranchFilter] = useState("ALL");
-
   const manager = getBackendStaff();
   const signers =
     directory.data &&
@@ -157,21 +152,6 @@ export default function ShiftReconciliationPage() {
     !directory.data.some((user) => user.id === manager.id)
       ? [...directory.data, manager]
       : (directory.data ?? []);
-  const staffRows = signers.flatMap((user) => {
-    if (user.status !== "ACTIVE") return [];
-    return (branches.data ?? [])
-      .filter((branch) => user.assignments.some((a) => a.branchId === branch.id))
-      .map((branch) => ({
-        id: user.id,
-        code: user.employeeCode,
-        storeId: branch.code,
-        name: user.fullName + " · " + user.employeeCode,
-        role: user.role === "POS_STAFF" ? "Thu ngân" : staffRoleLabels[user.role],
-      }));
-  });
-  const visibleStaff = staffRows.filter(
-    (row) => row.id !== manager?.id && (staffBranchFilter === "ALL" || row.storeId === staffBranchFilter),
-  );
 
   const { busy, run } = useFlowAction(query.reload, () => setDrawerOpen(false));
   const branchCode = (id: string) =>
@@ -451,19 +431,6 @@ export default function ShiftReconciliationPage() {
           <button type="button" className="btn btn-secondary" onClick={exportCsv}>
             Xuất CSV
           </button>
-          {canReadStaff && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                setStaffBranchFilter(activeBranch);
-                directory.reload();
-                setStaffDrawerOpen(true);
-              }}
-            >
-              Nhân sự chi nhánh
-            </button>
-          )}
           {canOperateBranch && (
             <button
               type="button"
@@ -550,13 +517,6 @@ export default function ShiftReconciliationPage() {
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm theo nhân sự mở ca, người đếm, người duyệt hoặc ngày..."
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
         filters={
           <PageFilterField label="Trạng thái đối soát" wide>
             <SegmentedControl<"all" | ReconciliationStatus>
@@ -591,7 +551,7 @@ export default function ShiftReconciliationPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}>
+            <table className="data-table">
               <thead>
                 <tr>
                   <SortableTh
@@ -858,7 +818,7 @@ export default function ShiftReconciliationPage() {
               <label className="form-label" htmlFor="rec-date">
                 Ngày đối soát *
               </label>
-              <input id="rec-date" type="date" className="form-input" readOnly value={form.date} />
+              <DatePicker id="rec-date" value={form.date} min={form.date} max={form.date} onChange={() => {}} />
             </div>
             <div>
               <label className="form-label" htmlFor="rec-shift">
@@ -1086,71 +1046,6 @@ export default function ShiftReconciliationPage() {
               value={form.note}
               onChange={(e) => setForm((cur) => ({ ...cur, note: e.target.value }))}
             />
-          </div>
-        </div>
-      </DetailModal>
-
-      {/* DetailModal 2: Admin Staff Assignment across Branches */}
-      <DetailModal
-        isOpen={staffDrawerOpen}
-        onClose={() => setStaffDrawerOpen(false)}
-        title="Nhân sự chi nhánh"
-        subtitle="Tài khoản đang hoạt động theo phân công."
-        size="lg"
-        footer={
-          <div className="flex justify-end">
-            <button type="button" className="btn btn-secondary" onClick={() => setStaffDrawerOpen(false)}>
-              Đóng
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <PageFilter label="Bộ lọc phân công nhân sự">
-            <div>
-            <label className="form-label" htmlFor="staff-br-filter">
-              Xem nhân sự chi nhánh:
-            </label>
-            <PageFilterSelect
-              id="staff-br-filter"
-              value={staffBranchFilter}
-              disabled={!!branchScope}
-              onChange={(e) => setStaffBranchFilter(e.target.value)}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
-            >
-              <option value="ALL">Tất cả chi nhánh</option>
-              {stores.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.id} · {s.name}
-                </option>
-              ))}
-            </PageFilterSelect>
-            </div>
-          </PageFilter>
-
-          {canOperate("staffAssignments.create") && (
-            <Link className="btn btn-primary" to="/users/operations">
-              Phân công nhân sự
-            </Link>
-          )}
-          <InventoryError message={directory.error} retry={directory.reload} />
-          {directory.loading && <p role="status">Đang tải nhân sự…</p>}
-          {directory.data && branches.data && visibleStaff.length === 0 && (
-            <p>Chưa có nhân sự được phân công.</p>
-          )}
-          <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
-            {visibleStaff.map((st) => (
-              <div
-                key={st.id + st.storeId}
-                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-[var(--text)]">{st.name}</div>
-                  <div className="text-[11px] text-[var(--muted)]">{st.role}</div>
-                </div>
-                <span className="font-mono">{st.storeId}</span>
-              </div>
-            ))}
           </div>
         </div>
       </DetailModal>

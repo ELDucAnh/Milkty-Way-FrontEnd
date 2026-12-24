@@ -76,12 +76,17 @@ export default function SalesReportPage() {
       <PageFilter label="Bộ lọc báo cáo doanh thu">
         <PageFilterField label="Chi nhánh" htmlFor="sales-report-branch">
           <PageFilterSelect
+            key={`branch-${branchList.length}-${branches.loading ? "loading" : "ready"}`}
             id="sales-report-branch"
             aria-label="Chi nhánh báo cáo" disabled={!!branchScope || branches.loading}
             value={selectedBranch}
             onChange={(e) => setSelectedBranch(e.target.value)}
           >
-            {!branchScope && <option value="">Toàn chuỗi ({branchList.length} Chi Nhánh)</option>}
+            {!branchScope && (
+              <option value="">
+                {branches.loading ? "Toàn chuỗi" : `Toàn chuỗi (${branchList.length} Chi Nhánh)`}
+              </option>
+            )}
             {branchList.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.code} — {b.name}
