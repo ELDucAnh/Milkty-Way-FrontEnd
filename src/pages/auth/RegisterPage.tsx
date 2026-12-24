@@ -9,7 +9,7 @@ export default function RegisterPage() {
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("Thu Ngân Quầy POS");
-  const [branch, setBranch] = useState("CN05 — Quận 10 (Sư Vạn Hạnh)");
+  const [branch, setBranch] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [agreeTerms, setAgreeTerms] = useState(true);
@@ -126,20 +126,9 @@ export default function RegisterPage() {
                 className="form-input form-select"
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
-                required
+                disabled
               >
-                <option>CN01 — Quận 1 (Nguyễn Huệ)</option>
-                <option>CN02 — Quận 3 (Võ Văn Tần)</option>
-                <option>CN03 — Quận 5 (Trần Hưng Đạo)</option>
-                <option>CN04 — Quận 7 (Phú Mỹ Hưng)</option>
-                <option>CN05 — Quận 10 (Sư Vạn Hạnh)</option>
-                <option>CN06 — Bình Thạnh (D2)</option>
-                <option>CN07 — Gò Vấp (Phan Văn Trị)</option>
-                <option>CN08 — Tân Bình (Lê Văn Sỹ)</option>
-                <option>CN09 — TP. Thủ Đức (Võ Văn Ngân)</option>
-                <option>CN10 — Phú Nhuận (Phan Xích Long)</option>
-                <option>CN11 — Tân Phú (Tân Sơn Nhì)</option>
-                <option>CN12 — Quận 6 (Hậu Giang)</option>
+                <option value="">Do Quản trị viên phân công sau khi cấp tài khoản</option>
               </select>
             </div>
           </div>

@@ -3,6 +3,7 @@ import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
+import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
 import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
@@ -580,11 +581,9 @@ export default function StockTransfersPage() {
               <label className="form-label" htmlFor="allocation-date">
                 Ngày cấp phát *
               </label>
-              <input
+              <DatePicker
                 id="allocation-date"
                 disabled={!!form.planId}
-                type="date"
-                className="form-input"
                 value={form.date}
                 onChange={(event) =>
                   setForm((current) => ({

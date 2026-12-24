@@ -1,7 +1,8 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import Modal from "../../components/common/Modal";
 import { getBackendBranchId } from "../../utils/backend-auth";
 import {
   EmptyState,
@@ -20,18 +21,19 @@ import {
   type PillTone,
   type SortOption,
 } from "../../components/shared/ui-kit";
-import { scopedBranch } from "../../utils/auth";
+import { can, scopedBranch } from "../../utils/auth";
 import { formatDate, formatNumber } from "../shared/formatters";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { listBalances, listLots, listWarehouses, stockError } from "../inventory/stock-api";
-import { listInventoryItems } from "../inventory/inventory-api";
+import { listInventoryItems, listScopedBranches } from "../inventory/inventory-api";
+import { useShortage } from "../inventory/useShortage";
 import { vietnamToday } from "../reports/report-api";
 
 async function loadCounterStock() {
-  const [warehouses,items] = await Promise.all([listWarehouses(),listInventoryItems()]);
+  const [warehouses,items,branches] = await Promise.all([listWarehouses(),listInventoryItems(),listScopedBranches()]);
   const branchId = getBackendBranchId();
   const counters = warehouses.filter(w=>w.isActive && w.kind==="COUNTER" && (!branchId || w.branchId===branchId));
-  if (!counters.length) return { counters,rows:[] };
+  if (!counters.length) return { counters,items,branches,rows:[] };
   const warehouseId = counters.length===1 ? counters[0].id : "";
   const [balances,lots] = await Promise.all([listBalances(warehouseId),listLots({warehouseId})]);
   const byId = new Map(items.map(i=>[i.id,i]));
@@ -49,14 +51,14 @@ async function loadCounterStock() {
     if (!counter || !ingredient) return [];
     const id = b.warehouseId+"/"+b.inventoryItemId;
     const batches = grouped.get(id) ?? [];
-    return [{ id, ingredient, storeId:counter.code, storeName:counter.name, warehouseId:counter.id,
+    return [{ id, ingredient, branchId: counter.branchId ?? "", storeId:counter.code, storeName:counter.name, warehouseId:counter.id,
       available:Number(b.available), minimum:Number(b.minimum), reserved:Number(b.reserved), locked:Number(b.locked),
       nearestExpiry:b.nearestExpiry, expiring:b.expiringLots, lots:batches,
       status:b.low ? "low" as const : b.expiringLots ? "expiring" as const : "ok" as const,
       searchBlob:normalizeVi([ingredient.code,ingredient.name,counter.code,counter.name,...batches.map(l=>l.code)].join(" ")),
     }];
   });
-  return { counters, rows };
+  return { counters, items, branches, rows };
 }
 
 type StoreIngSortKey = "name-asc" | "name-desc" | "stock-asc" | "stock-desc" | "expiry-asc" | "expiry-desc";
@@ -80,19 +82,47 @@ export default function StoreIngredientsPage() {
     search: string;
     statusFilter: "all" | "low" | "expiring" | "ok";
     sortBy: StoreIngSortKey;
-    density: "normal" | "compact";
   }>("mw_ui_store_ingredients_v2", {
     branch: "ALL",
     search: "",
     statusFilter: "all",
     sortBy: "name-asc",
-    density: "normal",
   });
 
   const stores = stock.data?.counters.map(w=>({id:w.code,code:w.code,name:w.name})) ?? [];
   const activeBranch = stores.some(w=>w.code===ui.branch) ? ui.branch : "ALL";
   const counterRows = useMemo(()=>stock.data?.rows.filter(r=>activeBranch==="ALL" || r.storeId===activeBranch) ?? [],[stock.data,activeBranch]);
   const [detailRow,setDetailRow] = useState<(typeof counterRows)[number] | null>(null);
+  const shortage = useShortage();
+  const [shortageOpen, setShortageOpen] = useState(false);
+  const [shortageBranchId, setShortageBranchId] = useState("");
+  const [shortageItemId, setShortageItemId] = useState("");
+  const [shortageReason, setShortageReason] = useState("");
+  const canReportShortage = can("order.reportShortage");
+  const availableBranches = stock.data?.branches ?? [];
+  const availableItems = stock.data?.items ?? [];
+
+  function openShortageModal(row?: (typeof counterRows)[number]) {
+    const defaultBranchId =
+      row?.branchId ||
+      getBackendBranchId() ||
+      availableBranches[0]?.id ||
+      "";
+    setShortageBranchId(defaultBranchId);
+    setShortageItemId(row?.ingredient.id || availableItems[0]?.id || "");
+    setShortageReason(row ? `Nguyên liệu ${row.ingredient.name} tại quầy ${row.storeId} sắp hết (còn ${formatNumber(row.available)} ${row.ingredient.baseUnit}).` : "");
+    setShortageOpen(true);
+  }
+
+  async function submitShortage(event: FormEvent) {
+    event.preventDefault();
+    if (!shortageBranchId || !shortageItemId || !shortageReason.trim()) return;
+    const ok = await shortage.send(shortageBranchId, { inventoryItemId: shortageItemId }, shortageReason.trim());
+    if (ok) {
+      setShortageOpen(false);
+      setShortageReason("");
+    }
+  }
 
   const kpiStats = useMemo(() => {
     const low = counterRows.filter((r) => r.status === "low").length;
@@ -160,9 +190,16 @@ export default function StoreIngredientsPage() {
           <Link to="/stores/shift-reconciliation" className="btn btn-secondary">
             Đối soát cuối ca →
           </Link>
-          <Link to="/production/planning" className="btn btn-primary">
-            + Báo thiếu / Đề xuất cấp thêm
-          </Link>
+          {canReportShortage && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!availableBranches.length || !availableItems.length}
+              onClick={() => openShortageModal()}
+            >
+              + Báo thiếu nguyên liệu
+            </button>
+          )}
         </div>
       </div>
 
@@ -229,13 +266,6 @@ export default function StoreIngredientsPage() {
         search={ui.search}
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên nguyên liệu, mã NL hoặc số lô tại quầy..."
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
         onClearAll={() =>
           setUi((p) => ({
             ...p,
@@ -284,7 +314,7 @@ export default function StoreIngredientsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table
-              className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}
+              className="data-table"
             >
               <thead>
                 <tr>
@@ -400,13 +430,24 @@ export default function StoreIngredientsPage() {
                     </td>
 
                     <td className="text-right">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                      onClick={() => setDetailRow(row)}
-                      >
-                        Chi tiết lô ({row.lots.length})
-                      </button>
+                      <div className="flex justify-end gap-1.5">
+                        {canReportShortage && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openShortageModal(row)}
+                          >
+                            Báo thiếu
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setDetailRow(row)}
+                        >
+                          Chi tiết lô ({row.lots.length})
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -426,13 +467,20 @@ export default function StoreIngredientsPage() {
             : ""
         }
         footer={
-          <div className="flex items-center justify-between w-full">
-            <Link
-              to="/production/planning"
-              className="text-xs font-medium text-sky-600 hover:underline"
-            >
-              + Báo thiếu &amp; Đề xuất cấp thêm →
-            </Link>
+          <div className="flex items-center justify-between w-full gap-2">
+            {detailRow && canReportShortage ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const target = detailRow;
+                  setDetailRow(null);
+                  openShortageModal(target);
+                }}
+              >
+                + Báo thiếu nguyên liệu này
+              </button>
+            ) : <span />}
             <button
               type="button"
               className="btn btn-secondary"
@@ -508,6 +556,70 @@ export default function StoreIngredientsPage() {
           </div>
         )}
       </DetailModal>
+      <Modal
+        isOpen={shortageOpen}
+        title="Báo thiếu nguyên liệu tại quầy"
+        onClose={() => !shortage.busy && setShortageOpen(false)}
+      >
+        <form className="space-y-3" onSubmit={submitShortage}>
+          <fieldset className="space-y-3" disabled={shortage.busy}>
+            <div>
+              <label className="form-label" htmlFor="store-shortage-branch">Chi nhánh *</label>
+              <select
+                id="store-shortage-branch"
+                className="form-input form-select"
+                value={shortageBranchId}
+                disabled={!!getBackendBranchId() || availableBranches.length <= 1}
+                onChange={(e) => setShortageBranchId(e.target.value)}
+                required
+              >
+                {availableBranches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.code} · {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="form-label" htmlFor="store-shortage-item">Nguyên liệu bị thiếu *</label>
+              <select
+                id="store-shortage-item"
+                className="form-input form-select"
+                value={shortageItemId}
+                onChange={(e) => setShortageItemId(e.target.value)}
+                required
+              >
+                {availableItems.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.code} · {item.name} ({item.baseUnit})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="form-label" htmlFor="store-shortage-reason">Lý do / mức độ thiếu *</label>
+              <textarea
+                id="store-shortage-reason"
+                className="form-input"
+                rows={3}
+                maxLength={500}
+                placeholder="Ví dụ: Quầy sắp hết trân châu đen vào ca tối, cần bổ sung gấp 5kg..."
+                value={shortageReason}
+                onChange={(e) => setShortageReason(e.target.value)}
+                required
+              />
+            </div>
+          </fieldset>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="btn btn-secondary" disabled={shortage.busy} onClick={() => setShortageOpen(false)}>
+              Hủy
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={shortage.busy || !shortageReason.trim()}>
+              {shortage.busy ? "Đang gửi..." : "Gửi báo thiếu"}
+            </button>
+          </div>
+        </form>
+      </Modal>
       </>}
     </div>
   );

@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import DatePicker from "../../components/common/DatePicker";
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -165,7 +166,6 @@ export default function SuppliersPage() {
     category: string;
     status: string;
     sortBy: SupplierSortKey;
-    density: "normal" | "compact";
     showChart: boolean;
   }>("mw_ui_suppliers_v1", {
     branch: branchScope ?? "ALL",
@@ -173,9 +173,9 @@ export default function SuppliersPage() {
     category: "",
     status: "",
     sortBy: "name-asc",
-    density: "normal",
     showChart: false,
   });
+  const [hiddenChartIds, setHiddenChartIds] = useState<string[]>([]);
 
   const branchKey = branchScope ?? ui.branch;
   const activeBranch =
@@ -277,13 +277,18 @@ export default function SuppliersPage() {
     };
   }, [filteredSuppliers]);
 
+  const topChartSuppliers = useMemo(
+    () => [...filteredSuppliers].sort((a, b) => b.totalPurchase - a.totalPurchase).slice(0, 8),
+    [filteredSuppliers],
+  );
+
   const chartData = useMemo(() => {
-    const top = [...filteredSuppliers].sort((a, b) => b.totalPurchase - a.totalPurchase).slice(0, 6);
+    const visible = topChartSuppliers.filter((s) => !hiddenChartIds.includes(s.id));
     return {
-      labels: top.map((s) => s.initials + " · " + s.id),
-      values: top.map((s) => Number((s.totalPurchase / 1000000).toFixed(1))),
+      labels: visible.map((s) => s.name),
+      values: visible.map((s) => Number((s.totalPurchase / 1000000).toFixed(1))),
     };
-  }, [filteredSuppliers]);
+  }, [topChartSuppliers, hiddenChartIds]);
 
   function handleAddSupplier(e: FormEvent) {
     e.preventDefault();
@@ -396,20 +401,64 @@ export default function SuppliersPage() {
       />
       {ui.showChart && (
         <section className="card p-4 mb-6">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-semibold text-[var(--heading-color)]">
-              Top nhà cung cấp theo kim ngạch nhập ({activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch})
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--heading-color)]">
+                Top nhà cung cấp theo kim ngạch nhập ({activeBranch === "ALL" ? "Toàn chuỗi" : activeBranch})
+              </h2>
+              <p className="text-[11px] text-[var(--muted)]">Chọn hoặc bỏ chọn nhà cung cấp để đối chiếu trực tiếp trên biểu đồ.</p>
+            </div>
             <span className="text-xs text-[var(--muted)]">Đơn vị: Triệu đồng</span>
           </div>
+          {topChartSuppliers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 mb-3">
+              {topChartSuppliers.map((sup) => {
+                const active = !hiddenChartIds.includes(sup.id);
+                return (
+                  <button
+                    key={sup.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setHiddenChartIds((prev) =>
+                        prev.includes(sup.id) ? prev.filter((id) => id !== sup.id) : [...prev, sup.id],
+                      )
+                    }
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium border transition-colors ${
+                      active
+                        ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                        : "border-[var(--border)] bg-[var(--background)] text-[var(--muted)] opacity-60 hover:opacity-100"
+                    }`}
+                  >
+                    {sup.name}
+                  </button>
+                );
+              })}
+              {hiddenChartIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setHiddenChartIds([])}
+                  className="text-xs font-medium text-[var(--primary)] hover:underline ml-1"
+                >
+                  Hiện tất cả
+                </button>
+              )}
+            </div>
+          )}
           <div className="h-[220px]">
-            <TemplateChart
-              labels={chartData.labels}
-              values={chartData.values}
-              bars
-              seriesLabel="Kim ngạch nhập"
-              unitSuffix="Tr.đ"
-            />
+            {chartData.labels.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[var(--muted)] border border-dashed border-[var(--border)] rounded-xl">
+                Chọn ít nhất 1 nhà cung cấp phía trên để hiển thị biểu đồ.
+              </div>
+            ) : (
+              <TemplateChart
+                labels={chartData.labels}
+                values={chartData.values}
+                bars
+                seriesLabel="Kim ngạch nhập"
+                unitSuffix="Tr.đ"
+              />
+            )}
           </div>
         </section>
       )}
@@ -419,13 +468,6 @@ export default function SuppliersPage() {
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm tên NCC, mã NCC, MST, người liên hệ hoặc SĐT..."
         suggestions={suggestions}
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
         onClearAll={() =>
           setUi((p) => ({
             ...p,
@@ -481,7 +523,7 @@ export default function SuppliersPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}>
+            <table className="data-table">
               <thead>
                 <tr>
                   <SortableTh
@@ -626,21 +668,23 @@ export default function SuppliersPage() {
               >
                 + Lập đơn mua PO với NCC này
               </button>
-              {admin && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
-                const source = selectedSupplier.source;
-                setEditing(source);
-                setNewForm({
-                  code: source.code, name: source.name, contactPerson: source.contactPerson, phone: source.phone,
-                  category: source.category, email: source.email, province: source.province, address: source.address,
-                  taxCode: source.taxCode, partnerSince: source.partnerSince, paymentTerm: source.paymentTerm,
-                  foodSafetyStandard: source.foodSafetyStandard, isActive: source.isActive,
-                });
-                setSelectedSupplier(null);
-                setShowAddDrawer(true);
-              }}>Sửa</button>}
-              <button type="button" className="btn btn-secondary" onClick={() => setSelectedSupplier(null)}>
-                Đóng
-              </button>
+              <div className="flex items-center gap-2 ml-auto">
+                {admin && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
+                  const source = selectedSupplier.source;
+                  setEditing(source);
+                  setNewForm({
+                    code: source.code, name: source.name, contactPerson: source.contactPerson, phone: source.phone,
+                    category: source.category, email: source.email, province: source.province, address: source.address,
+                    taxCode: source.taxCode, partnerSince: source.partnerSince, paymentTerm: source.paymentTerm,
+                    foodSafetyStandard: source.foodSafetyStandard, isActive: source.isActive,
+                  });
+                  setSelectedSupplier(null);
+                  setShowAddDrawer(true);
+                }}>Sửa</button>}
+                <button type="button" className="btn btn-secondary" onClick={() => setSelectedSupplier(null)}>
+                  Đóng
+                </button>
+              </div>
             </div>
           )
         }
@@ -759,10 +803,8 @@ export default function SuppliersPage() {
               <label className="form-label" htmlFor="sup-since">
                 Bắt đầu hợp tác từ *
               </label>
-              <input
+              <DatePicker
                 id="sup-since"
-                type="date"
-                className="form-input"
                 value={newForm.partnerSince}
                 onChange={(e) => setNewForm((c) => ({ ...c, partnerSince: e.target.value }))}
                 required

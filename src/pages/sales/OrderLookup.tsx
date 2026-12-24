@@ -88,7 +88,6 @@ export default function OrderLookup({ returns = false }: { returns?: boolean }) 
             <div className="page-header-actions">
                 {!returns && canOperate("reports.read") && <button type="button" className="btn btn-secondary"
                     disabled={exporting || !orders.data || search.trim() !== filters.q} onClick={() => exportCsv("orders", filters)}>Xuất CSV đơn hàng</button>}
-                <Link className="btn btn-secondary" to="?history=1">{returns ? "Phiếu cũ trên máy" : "Chứng từ cũ trên máy"}</Link>
             </div>
         </div>
         {showStats && <section aria-label="Thống kê đơn hàng">

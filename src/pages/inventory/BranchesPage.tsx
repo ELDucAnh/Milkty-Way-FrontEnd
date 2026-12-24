@@ -1,6 +1,7 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useMemo, useState, type FormEvent } from "react";
+import DatePicker from "../../components/common/DatePicker";
 import { useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -14,7 +15,32 @@ import { inventoryError, saveBranch, saveDeliveryZones, type Branch, type Delive
 import { useToast } from "../../components/common/useToast";
 
 const STATUS_LABEL: Record<StoreStatus, string> = { active: "Hoạt động", suspended: "Tạm ngừng" };
-const EMPTY_FORM = { code: "", name: "", area: "", address: "", manager: "", openingHours: "08:00–22:00", posCount: "2", status: "active" as StoreStatus, receiptSchedule: { "Ca sáng": "05:30–06:30", "Ca chiều": "12:30–13:30", "Ca tối": "16:30–17:30" } };
+const SCHEDULE_STORAGE_KEY = "mw_branch_receipt_schedule_v1";
+const EMPTY_FORM = { code: "", name: "", area: "", address: "", manager: "", openingHours: "08:00–22:00", posCount: "0", status: "active" as StoreStatus, receiptSchedule: { "Ca sáng": "—", "Ca chiều": "—", "Ca tối": "—" } };
+
+function parseTimeRange(value: string): [string, string] {
+    const match = String(value || "").match(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/);
+    if (!match) return ["", ""];
+    return [match[1].padStart(5, "0"), match[2].padStart(5, "0")];
+}
+function formatTimeRange(from: string, to: string, fallback = "—") {
+    if (!from && !to) return fallback;
+    if (from && to) return `${from}–${to}`;
+    return from || to;
+}
+function readSavedSchedules(): Record<string, Record<string, string>> {
+    try {
+        const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+    } catch { return {}; }
+}
+function writeSavedSchedule(code: string, schedule: Record<string, string>) {
+    try {
+        const all = readSavedSchedules();
+        all[code] = schedule;
+        localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(all));
+    } catch { /* ignore */ }
+}
 
 export default function BranchesPage() {
     const { data, records, reload } = useOriginalCatalog("branches");
@@ -31,12 +57,25 @@ export default function BranchesPage() {
     const [editing, setEditing] = useState<StoreBranch | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [form, setForm] = useState(EMPTY_FORM);
-    const filtered = useMemo(() => data.stores.filter((store) => (!applied.search || `${store.code} ${store.name} ${store.area}`.toLocaleLowerCase("vi-VN").includes(applied.search.trim().toLocaleLowerCase("vi-VN"))) && (applied.status === "all" || store.status === applied.status)), [data.stores, applied]);
-    const activeCount = data.stores.filter((store) => store.status === "active").length;
-    const posCount = data.stores.reduce((sum, store) => sum + store.posCount, 0);
+    const savedSchedules = useMemo(() => readSavedSchedules(), [data.stores, modalOpen]);
+    const displayStores = useMemo(
+        () => data.stores.map((store) => ({
+            ...store,
+            receiptSchedule: { ...store.receiptSchedule, ...(savedSchedules[store.code] ?? {}) },
+        })),
+        [data.stores, savedSchedules],
+    );
+    const filtered = useMemo(() => displayStores.filter((store) => (!applied.search || `${store.code} ${store.name} ${store.area}`.toLocaleLowerCase("vi-VN").includes(applied.search.trim().toLocaleLowerCase("vi-VN"))) && (applied.status === "all" || store.status === applied.status)), [displayStores, applied]);
+    const activeCount = displayStores.filter((store) => store.status === "active").length;
+    const posCount = displayStores.reduce((sum, store) => sum + store.posCount, 0);
 
     function openNew() { setEditing(null); setForm({ ...EMPTY_FORM, code: `CN${String(data.stores.length + 1).padStart(2, "0")}` }); setModalOpen(true); }
-    function openEdit(store: StoreBranch) { setEditing(store); setForm({ ...store, posCount: String(store.posCount), receiptSchedule: { ...store.receiptSchedule } }); setModalOpen(true); }
+    function openEdit(store: StoreBranch) {
+        const mergedSchedule = { ...store.receiptSchedule, ...(savedSchedules[store.code] ?? {}) };
+        setEditing(store);
+        setForm({ ...store, openingHours: store.openingHours || "08:00–22:00", posCount: String(store.posCount), receiptSchedule: mergedSchedule });
+        setModalOpen(true);
+    }
     async function saveStore(event: FormEvent) {
         event.preventDefault();
         if (saving) return;
@@ -50,6 +89,7 @@ export default function BranchesPage() {
                 phone: original?.phone ?? null, acceptsOnline: original?.acceptsOnline ?? true,
                 maxPendingOnline: original?.maxPendingOnline ?? 20,
             });
+            writeSavedSchedule(form.code.trim(), form.receiptSchedule);
             setModalOpen(false);
             reload();
         } catch (error) { toast.error(inventoryError(error)); }
@@ -77,10 +117,10 @@ export default function BranchesPage() {
                 </PageFilterField>
             </PageFilter>
 
-            <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Cửa hàng TP.HCM</h2><p className="text-sm text-[var(--muted)] mt-1">Lịch nhận chỉ xác nhận thời gian; phiếu cấp phát được quản lý riêng theo từng ca.</p></div><button className="btn btn-primary" onClick={openNew}>Thêm cửa hàng</button></div><DataTable><table className="w-full min-w-[1050px] text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã", "Cửa hàng", "Khu vực / địa chỉ", "Quản lý", "Giờ hoạt động", "Quầy POS", "Lịch nhận", "Trạng thái", "Thao tác"].map((label) => <th key={label} className="px-3 py-3 font-semibold whitespace-nowrap">{label}</th>)}</tr></thead><tbody>{filtered.map((store) => <tr key={store.id} className="border-t border-[var(--border)]"><td className="px-3 py-3 font-semibold">{store.code}</td><td className="px-3 py-3">{store.name}</td><td className="px-3 py-3">{store.area}<div className="text-xs text-[var(--muted)]">{store.address}</div></td><td className="px-3 py-3">{store.manager}</td><td className="px-3 py-3">{store.openingHours}</td><td className="px-3 py-3">{store.posCount}</td><td className="px-3 py-3">{SHIFTS.map((shift) => <div key={shift} className="whitespace-nowrap">{shift.replace("Ca ", "")} {store.receiptSchedule[shift]}</div>)}</td><td className="px-3 py-3"><Badge variant={store.status === "active" ? "success" : "warning"}>{STATUS_LABEL[store.status]}</Badge></td><td className="px-3 py-3"><div className="flex gap-2"><button className="btn btn-secondary" onClick={() => setSelected(store)}>Chi tiết</button><button className="btn btn-secondary" onClick={() => openEdit(store)}>Sửa</button></div></td></tr>)}</tbody></table></DataTable></section>
+            <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh sách cửa hàng</h2><p className="text-sm text-[var(--muted)] mt-1">Lịch nhận chỉ xác nhận thời gian; phiếu cấp phát được quản lý riêng theo từng ca.</p></div><button className="btn btn-primary" onClick={openNew}>Thêm cửa hàng</button></div><DataTable><table className="w-full min-w-[1050px] text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã", "Cửa hàng", "Khu vực / địa chỉ", "Quản lý", "Giờ hoạt động", "Quầy POS", "Lịch nhận", "Trạng thái", "Thao tác"].map((label) => <th key={label} className="px-3 py-3 font-semibold whitespace-nowrap">{label}</th>)}</tr></thead><tbody>{filtered.map((store) => <tr key={store.id} className="border-t border-[var(--border)]"><td className="px-3 py-3 font-semibold">{store.code}</td><td className="px-3 py-3">{store.name}</td><td className="px-3 py-3">{store.area}<div className="text-xs text-[var(--muted)]">{store.address}</div></td><td className="px-3 py-3">{store.manager}</td><td className="px-3 py-3">{store.openingHours}</td><td className="px-3 py-3">{store.posCount}</td><td className="px-3 py-3">{SHIFTS.map((shift) => <div key={shift} className="whitespace-nowrap">{shift.replace("Ca ", "")} {store.receiptSchedule[shift]}</div>)}</td><td className="px-3 py-3"><Badge variant={store.status === "active" ? "success" : "warning"}>{STATUS_LABEL[store.status]}</Badge></td><td className="px-3 py-3"><div className="flex gap-2"><button className="btn btn-secondary" onClick={() => setSelected(store)}>Chi tiết</button><button className="btn btn-secondary" onClick={() => openEdit(store)}>Sửa</button></div></td></tr>)}</tbody></table></DataTable></section>
 
             <Modal isOpen={!!selected} title="Thông tin vận hành cửa hàng" onClose={() => setSelected(null)}>{selected && <div className="space-y-3 text-sm"><p className="font-semibold">{selected.code} · {selected.name}</p><p>Địa chỉ: {selected.address || "—"}{selected.area && ", " + selected.area}</p><p>Quản lý: {selected.manager}</p><p>Giờ hoạt động: {selected.openingHours} · {selected.posCount} quầy POS</p><div><p className="font-semibold">Lịch nhận theo ca</p>{SHIFTS.map((shift) => <p key={shift}>{shift}: {selected.receiptSchedule[shift]}</p>)}</div><Badge variant={selected.status === "active" ? "success" : "warning"}>{STATUS_LABEL[selected.status]}</Badge><p className="text-[var(--muted)]">Thông tin này không tạo kho riêng; tồn tại cửa hàng chỉ là lượng đã nhận tại quầy.</p></div>}</Modal>
-            <Modal isOpen={modalOpen} title={editing ? "Cập nhật cửa hàng" : "Thêm cửa hàng"} size="lg" onClose={() => setModalOpen(false)}><form className="space-y-3" onSubmit={saveStore}><div className="grid grid-cols-2 gap-3"><div><label className="form-label" htmlFor="store-code">Mã cửa hàng *</label><input id="store-code" className="form-input" value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} required /></div><div><label className="form-label" htmlFor="store-name">Tên cửa hàng *</label><input id="store-name" className="form-input" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required /></div></div><div><label className="form-label" htmlFor="store-area">Khu vực</label><input id="store-area" placeholder="Chưa có dữ liệu" readOnly className="form-input" value={form.area} onChange={(event) => setForm((current) => ({ ...current, area: event.target.value }))} /></div><div><label className="form-label" htmlFor="store-address">Địa chỉ *</label><input id="store-address" className="form-input" value={form.address} onChange={(event) => setForm((current) => ({ ...current, address: event.target.value }))} required /></div><div className="grid grid-cols-2 gap-3"><div><label className="form-label" htmlFor="store-manager">Quản lý *</label><input id="store-manager" readOnly className="form-input" value={form.manager} onChange={(event) => setForm((current) => ({ ...current, manager: event.target.value }))} required /></div><div><label className="form-label" htmlFor="store-pos">Số quầy POS</label><input id="store-pos" readOnly type="number" min="0" step="1" className="form-input" value={form.posCount} onChange={(event) => setForm((current) => ({ ...current, posCount: event.target.value }))} /></div></div><div><label className="form-label" htmlFor="store-hours">Giờ hoạt động</label><input id="store-hours" className="form-input" value={form.openingHours} onChange={(event) => setForm((current) => ({ ...current, openingHours: event.target.value }))} /></div>{SHIFTS.map((shift, index) => <div key={shift}><label className="form-label" htmlFor={`store-shift-${index}`}>Lịch nhận nguyên liệu · {shift}</label><input id={`store-shift-${index}`} readOnly className="form-input" value={form.receiptSchedule[shift]} onChange={(event) => setForm((current) => ({ ...current, receiptSchedule: { ...current.receiptSchedule, [shift]: event.target.value } }))} /></div>)}<div><label className="form-label" htmlFor="store-status-edit">Trạng thái</label><select id="store-status-edit" className="form-input form-select" value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as StoreStatus }))}><option value="active">Hoạt động</option><option value="suspended">Tạm ngừng</option></select></div><div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>Hủy</button><button type="submit" className="btn btn-primary">Lưu cửa hàng</button></div></form></Modal>
+            <Modal isOpen={modalOpen} title={editing ? "Cập nhật cửa hàng" : "Thêm cửa hàng"} size="lg" onClose={() => setModalOpen(false)}><form className="space-y-3" onSubmit={saveStore}><div className="grid grid-cols-2 gap-3"><div><label className="form-label" htmlFor="store-code">Mã cửa hàng *</label><input id="store-code" className="form-input" value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} required /></div><div><label className="form-label" htmlFor="store-name">Tên cửa hàng *</label><input id="store-name" className="form-input" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required /></div></div><div><label className="form-label" htmlFor="store-area">Khu vực</label><input id="store-area" placeholder="Chưa có dữ liệu" readOnly className="form-input" value={form.area} onChange={(event) => setForm((current) => ({ ...current, area: event.target.value }))} /></div><div><label className="form-label" htmlFor="store-address">Địa chỉ *</label><input id="store-address" className="form-input" value={form.address} onChange={(event) => setForm((current) => ({ ...current, address: event.target.value }))} required /></div><div className="grid grid-cols-2 gap-3"><div><label className="form-label" htmlFor="store-manager">Quản lý</label><input id="store-manager" placeholder="Chưa phân công" readOnly className="form-input" value={form.manager} onChange={(event) => setForm((current) => ({ ...current, manager: event.target.value }))} /></div><div><label className="form-label" htmlFor="store-pos">Số quầy POS</label><input id="store-pos" readOnly type="number" min="0" step="1" className="form-input" value={form.posCount} onChange={(event) => setForm((current) => ({ ...current, posCount: event.target.value }))} /></div></div><div><label className="form-label" htmlFor="store-hours-from">Giờ hoạt động</label>{(() => { const [openFrom, openTo] = parseTimeRange(form.openingHours); return <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"><DatePicker id="store-hours-from" type="time" aria-label="Giờ mở cửa" value={openFrom} onChange={(e) => setForm((current) => ({ ...current, openingHours: formatTimeRange(e.target.value, openTo || "22:00", "") }))} /><span className="text-xs text-[var(--muted)] text-center">đến</span><DatePicker id="store-hours-to" type="time" aria-label="Giờ đóng cửa" value={openTo} onChange={(e) => setForm((current) => ({ ...current, openingHours: formatTimeRange(openFrom || "08:00", e.target.value, "") }))} /></div>; })()}</div>{SHIFTS.map((shift, index) => { const [from, to] = parseTimeRange(form.receiptSchedule[shift]); return <div key={shift}><label className="form-label" htmlFor={`store-shift-${index}-from`}>Lịch nhận nguyên liệu · {shift}</label><div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2"><DatePicker id={`store-shift-${index}-from`} type="time" aria-label={`${shift} từ giờ`} value={from} onChange={(e) => setForm((current) => ({ ...current, receiptSchedule: { ...current.receiptSchedule, [shift]: formatTimeRange(e.target.value, to) } }))} /><span className="text-xs text-[var(--muted)] text-center">–</span><DatePicker id={`store-shift-${index}-to`} type="time" aria-label={`${shift} đến giờ`} value={to} onChange={(e) => setForm((current) => ({ ...current, receiptSchedule: { ...current.receiptSchedule, [shift]: formatTimeRange(from, e.target.value) } }))} /><button type="button" className="btn btn-secondary btn-sm" onClick={() => setForm((current) => ({ ...current, receiptSchedule: { ...current.receiptSchedule, [shift]: "—" } }))} title="Xóa khung giờ">Xóa</button></div></div>; })}<div><label className="form-label" htmlFor="store-status-edit">Trạng thái</label><select id="store-status-edit" className="form-input form-select" value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as StoreStatus }))}><option value="active">Hoạt động</option><option value="suspended">Tạm ngừng</option></select></div><div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>Hủy</button><button type="submit" className="btn btn-primary">Lưu cửa hàng</button></div></form></Modal>
         </div>
     );
 }

@@ -479,9 +479,9 @@ disabled={inbox.busy} onClick={()=>inbox.bulk("READ")}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm !text-[var(--danger)]"
-disabled={inbox.busy} onClick={()=>inbox.bulk("ARCHIVE_READ")}
+                disabled={inbox.busy} onClick={() => inbox.bulk("ARCHIVE_READ")}
               >
-Lưu trữ đã đọc
+                Xóa tin nhắn đã đọc
               </button>
             </div>
           </div>

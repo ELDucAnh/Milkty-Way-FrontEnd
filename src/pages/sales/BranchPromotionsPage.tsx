@@ -56,19 +56,7 @@ export default function BranchPromotionsPage() {
             )}
             <section className="space-y-6" aria-label="Ma trận khuyến mãi theo chi nhánh">
                 {/* Thống kê phạm vi phân bổ */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                    <div className="stat-card">
-                        <div className="stat-card-icon icon-bg-primary">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg>
-                        </div>
-                        <div className="stat-card-body">
-                            <div className="stat-label">Chi nhánh áp dụng</div>
-                            <div className="stat-value">
-                                {branches.filter((b) => promotions.some(p => appliesAtBranch(p, b.id))).length} / {branches.length}
-                            </div>
-                            <div className="stat-sub-label">{userBranch ? `Phạm vi ${userBranch}` : "Toàn chuỗi TP.HCM"}</div>
-                        </div>
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="stat-card">
                         <div className="stat-card-icon icon-bg-success">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12" /></svg>
@@ -90,19 +78,7 @@ export default function BranchPromotionsPage() {
                             <div className="stat-value text-amber-600">
                                 {formatCurrency(promotions.reduce((sum, r) => sum + r.budgetVnd, 0))}
                             </div>
-                            <div className="stat-sub-label">{userBranch ? `Ngân sách CT tại ${userBranch}` : "Hạn mức toàn chuỗi tháng này"}</div>
-                        </div>
-                    </div>
-                    <div className="stat-card">
-                        <div className="stat-card-icon icon-bg-info">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 14 14" /></svg>
-                        </div>
-                        <div className="stat-card-body">
-                            <div className="stat-label">Lượt sử dụng tối đa</div>
-                            <div className="stat-value text-blue-600">
-                                {promotions.reduce((sum, r) => sum + (usageCapacity(r, branchIds)), 0).toLocaleString("vi-VN")}
-                            </div>
-                            <div className="stat-sub-label">Giới hạn chống lạm thu</div>
+                            <div className="stat-sub-label">{userBranch ? `Ngân sách CT tại ${userBranch}` : "Hạn mức toàn chuỗi"}</div>
                         </div>
                     </div>
                 </div>
@@ -158,7 +134,7 @@ export default function BranchPromotionsPage() {
                                                 </td>
                                                 <td>
                                                     <div className="font-semibold text-sm">{branch.name}</div>
-                                                    <div className="text-xs text-[var(--muted)]">Khu vực TP.HCM</div>
+                                                    <div className="text-xs text-[var(--muted)]">{branch.address || "—"}</div>
                                                 </td>
                                                 <td>
                                                     <div className="flex flex-wrap gap-2 py-1">

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
+import DatePicker from "../../components/common/DatePicker";
 import { useToast } from "../../contexts/ToastContext";
 import { formatCurrency, getTodayISO, makeId } from "../shared/formatters";
 import { staffRoleLabels } from "../shared/operations-api";
@@ -700,12 +701,12 @@ export default function AddProductPage() {
                 <label className="form-label" htmlFor="request-date">
                   Ngày tạo yêu cầu *
                 </label>
-                <input
+                <DatePicker
                   id="request-date"
-                  readOnly
-                  type="date"
-                  className="form-input"
+                  min={requestDate}
+                  max={requestDate}
                   value={requestDate}
+                  onChange={() => {}}
                   required
                 />
               </div>

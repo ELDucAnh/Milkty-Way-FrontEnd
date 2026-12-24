@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
     server: {
         port: 1800,
+        strictPort: true,
         host: true,
     },
     plugins: [

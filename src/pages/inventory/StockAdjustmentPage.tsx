@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import DatePicker from "../../components/common/DatePicker";
 import { useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -202,7 +203,14 @@ export default function StockAdjustmentPage() {
               <label className="form-label" htmlFor="count-date">
                 Ngày chốt *
               </label>
-              <input id="count-date" type="date" className="form-input" value={date} readOnly required />
+              <DatePicker
+                id="count-date"
+                value={date}
+                min={date}
+                max={date}
+                onChange={() => {}}
+                required
+              />
             </div>
             {position === "COUNTER" && (
               <div>

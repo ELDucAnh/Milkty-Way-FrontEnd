@@ -1,6 +1,7 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import RowActions from "../../components/common/RowActions";
+import DatePicker from "../../components/common/DatePicker";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
@@ -116,13 +117,11 @@ export default function BatchesPage() {
     search: string;
     status: "all" | BatchStatus;
     sortBy: BatchSortKey;
-    density: "normal" | "compact";
   }>("mw_ui_batches_api", {
     branch: branchScope ?? "ALL",
     search: "",
     status: "all",
     sortBy: "date-desc",
-    density: "normal",
   });
 
   const activeBranch = data.stores.some((s) => s.id === ui.branch) ? ui.branch : "ALL";
@@ -519,26 +518,6 @@ export default function BatchesPage() {
       (d) => traceSelectedStore === "ALL" || d.storeId === traceSelectedStore,
     ),
   };
-  const chips = [
-    ...(ui.status !== "all"
-      ? [
-          {
-            id: "status",
-            label: `Trạng thái: ${STATUS_LABEL[ui.status]}`,
-            onRemove: () => setUi((p) => ({ ...p, status: "all" })),
-          },
-        ]
-      : []),
-    ...(ui.search.trim()
-      ? [
-          {
-            id: "search",
-            label: `Tìm: "${ui.search.trim()}"`,
-            onRemove: () => setUi((p) => ({ ...p, search: "" })),
-          },
-        ]
-      : []),
-  ];
 
   return (
     <div>
@@ -630,14 +609,6 @@ export default function BatchesPage() {
         onSearchChange={(next) => setUi((p) => ({ ...p, search: next }))}
         searchPlaceholder="Tìm mã mẻ (ME-...), nguyên liệu F0/F1, lô nhập hoặc mã chi nhánh..."
         suggestions={suggestions}
-        density={ui.density}
-        onToggleDensity={() =>
-          setUi((p) => ({
-            ...p,
-            density: p.density === "compact" ? "normal" : "compact",
-          }))
-        }
-        chips={chips}
         onClearAll={() =>
           setUi((p) => ({
             ...p,
@@ -686,7 +657,7 @@ export default function BatchesPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className={`data-table ${ui.density === "compact" ? "text-xs" : ""}`}>
+            <table className="data-table">
               <thead>
                 <tr>
                   <SortableTh
@@ -1168,11 +1139,9 @@ export default function BatchesPage() {
                 <label className="form-label" htmlFor="batch-expiry">
                   Hạn dùng sau chế biến *
                 </label>
-                <input
+                <DatePicker
                   id="batch-expiry"
-                  type="date"
                   min={today}
-                  className="form-input"
                   value={completeForm.expiry}
                   onChange={(e) => setCompleteForm((cur) => ({ ...cur, expiry: e.target.value }))}
                   required

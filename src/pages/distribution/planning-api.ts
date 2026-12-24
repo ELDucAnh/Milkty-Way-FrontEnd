@@ -30,14 +30,14 @@ export const matrix = (dateFrom: string, dateTo: string, filters: Record<string,
 export const cellKey = (store: string, item: string, date: string) => [store, item, date].join("/");
 export const ratioLabel = (qty: number, cups: number, unit: string) =>
   cups ? Number((qty / cups).toFixed(3)) + " " + unit + " / ly" : "—";
-export async function loadPlanning(date: string, days: number, hierarchy: boolean) {
+export async function loadPlanning(dateFrom: string, dateTo: string, hierarchy: boolean) {
   const [warehouses, items, fixed, overrides, plans, cells] = await Promise.all([
     listWarehouses(),
     listManagedInventoryItems(),
     workflowRows<Fixed>("fixed-plans"),
     workflowRows<Override>("plan-overrides"),
     workflowRows<Plan>("plans"),
-    matrix(date, relativeDateISO(days - 1, date)),
+    matrix(dateFrom, dateTo),
   ]);
   const stores = warehouses.filter((w) => w.kind === "COUNTER" && w.isActive);
   const unit = (id: string) => items.find((i) => i.id === id)?.baseUnit ?? "";

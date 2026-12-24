@@ -1,4 +1,5 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import DatePicker from "../../components/common/DatePicker";
 import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
@@ -149,10 +150,10 @@ function History({ id, branches }: { id: string; branches: Branch[] }) {
         </PageFilterSelect>
       </PageFilterField>
       <PageFilterField label="Từ ngày" htmlFor="redemption-from">
-        <input className="form-input" id="redemption-from" name="from" type="date" onChange={event => setFromDate(event.target.value)} />
+        <DatePicker id="redemption-from" name="from" onChange={event => setFromDate(event.target.value)} />
       </PageFilterField>
       <PageFilterField label="Đến ngày" htmlFor="redemption-to">
-        <input className="form-input" id="redemption-to" name="to" type="date" min={fromDate} />
+        <DatePicker id="redemption-to" name="to" min={fromDate} />
       </PageFilterField>
     </PageFilter>
     {query.loading ? <p role="status">Đang tải lịch sử…</p> :
