@@ -159,6 +159,17 @@ assert.equal(report.mismatched, false);
 assert.equal(calls.length, 9);
 vendor.debt = "0";
 assert.equal((await api.purchaseReport(period)).mismatched, true);
+globalThis.fetch = async (url) => {
+  const { pathname, searchParams } = new URL(url);
+  assert.equal(pathname, "/api/v1/inventory/reports/stock");
+  assert.deepEqual(Object.fromEntries(searchParams), {
+    page: "2", pageSize: "15", ...period, groupBy: "LOT", lotId: "lot-1",
+  });
+  return Response.json({ data: [{ lotId: "lot-1", lotCode: "LO-01" }], meta: { total: 16 } });
+};
+const byLot = await api.stockPeriodPage(period, 2, "LOT", "lot-1");
+assert.equal(byLot.data[0].lotCode, "LO-01");
+assert.equal(byLot.meta.total, 16);
 globalThis.fetch = async () =>
   Response.json({ error: { code: "IN_REPORT_RANGE_INVALID", message: "Invalid" } }, { status: 422 });
 await assert.rejects(api.stockPeriod(period), (e) => e.status === 422);

@@ -1,6 +1,8 @@
-import { ApiError, apiBaseUrl, getBackendStaff, staffRequest } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff, staffRequest } from "../../utils/backend-auth";
 import { allOperationRows, operationPage, readOperation, writeOperation } from "../shared/operations-api";
 import type { OrderDetail } from "./order-api";
+import type { ShiftRecord } from "./cash-handover-api";
+export type { ShiftRecord } from "./cash-handover-api";
 
 type Method = OrderDetail["paymentMethod"];
 export type Refund = {
@@ -8,7 +10,7 @@ export type Refund = {
 };
 export type Payment = OrderDetail["payments"][number] & {
   orderId: string; shiftId: string | null; createdAt: string; expiresAt: string | null;
-  failureReason: string | null; checkoutUrl: string | null; qrDataUrl?: string | null;
+  failureReason: string | null;
 };
 export type PaymentHistory = Payment & { refunds: Refund[] };
 export type Reconciliation = {
@@ -19,10 +21,6 @@ export type Reconciliation = {
     netVnd: number; voidedVnd: number; pendingCount: number;
   }[];
 };
-export type ShiftRecord = {
-  id: string; terminalId: string; terminalCode: string; branchId: string; openedById: string;
-  openedAt: string; closedAt: string | null; openingCashVnd: number; closingCashVnd: number | null; note: string | null;
-};
 
 export function canReconcileTerminal(terminalId: string, actor = getBackendStaff()) {
   return !!actor && (actor.role !== "POS_STAFF" ||
@@ -31,20 +29,6 @@ export function canReconcileTerminal(terminalId: string, actor = getBackendStaff
 
 export const cashMethod = (method: Method) => method === "CASH" || method === "COD";
 
-// The BE exposes no feature flag endpoint. Its public mock stylesheet is gated by
-// PAYMENT_MOCK_ENABLED, so check availability before creating a deferred order.
-export async function hasMockCheckout() {
-  const configured = import.meta.env?.VITE_PAYMENT_MOCK_ENABLED;
-  if (configured === "false") return false;
-  if (configured === "true") return true;
-  try {
-    const url = new URL("/payments/mock/style.css", new URL(apiBaseUrl, location.origin));
-    const response = await fetch(url, { method: "HEAD", credentials: "omit", signal: AbortSignal.timeout(4000) });
-    return response.ok && response.headers.get("content-type")?.startsWith("text/css") === true;
-  } catch {
-    return false;
-  }
-}
 export const refundable = (payment: PaymentHistory) =>
   payment.status === "SUCCEEDED" ? payment.amountVnd - payment.refunds.reduce((sum, item) => sum + item.amountVnd, 0) : 0;
 export const listShifts = (branchId: string, status = "") =>

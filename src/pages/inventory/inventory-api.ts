@@ -1,5 +1,6 @@
 import { ApiError, getScopeBranches, staffRequest } from "../../utils/backend-auth";
 import { allOperationRows, operationPage } from "../shared/operations-api";
+import { privateFileError } from "../shared/private-files-api";
 
 export const inventoryDimensions = { MASS: "mass", VOLUME: "volume", COUNT: "count" } as const;
 
@@ -336,6 +337,8 @@ const errorLabels: Record<string, string> = {
 };
 
 export function inventoryError(error: unknown): string {
+  const fileMessage = privateFileError(error);
+  if (fileMessage) return fileMessage;
   if (!(error instanceof ApiError)) return "Không kết nối được máy chủ. Vui lòng thử lại.";
   if (error.status === 401) return "Phiên đã hết hạn. Vui lòng đăng nhập lại.";
   if (error.code === "CA_SELF_APPROVAL_FORBIDDEN") return error.message;

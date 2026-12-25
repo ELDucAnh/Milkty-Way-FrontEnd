@@ -1,5 +1,5 @@
 import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getBackendStaff } from "../../utils/backend-auth";
 import {
@@ -8,9 +8,14 @@ import {
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { canOperate, inBranchScope, listShiftTerminals, loadStaffNames, readOperation, type Terminal } from "../shared/operations-api";
-import { canReconcileTerminal, listShifts, type ShiftRecord } from "./payment-api";
-import { useReconciliation } from "./ShiftPayments";
+import { canOperate, inBranchScope, listShiftTerminals, type Terminal } from "../shared/operations-api";
+import { canReconcileTerminal, listShifts } from "./payment-api";
+import { ShiftPayments, useReconciliation } from "./ShiftPayments";
+import ShiftHandoverForm from "./ShiftHandoverForm";
+import {
+    canReviewHandovers, getTerminalStatus, handoverMode,
+    shiftStatus, shiftStatusLabel, terminalStatusLabel,
+} from "./cash-handover-api";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
@@ -20,19 +25,10 @@ import {
     formatDateTime,
     SalesPageHeader,
 } from "./sales-support";
-import { loadCashShifts } from "../shared/cash-shifts-store";
-import type { CashShift } from "../shared/cash-shifts-store";
 import {
-    CashShiftHandover,
     shiftLabel,
     OpenCashShiftForm,
 } from "./CashShiftActions";
-
-export {
-    loadCashShifts,
-    STORAGE_SHIFTS,
-} from "../shared/cash-shifts-store";
-export type { CashShift } from "../shared/cash-shifts-store";
 
 async function loadShiftSnapshot() {
   const branches = (await (canOperate("branches.manage") ? listManagedBranches() : listScopedBranches())).filter(({ id }) => inBranchScope(id));
@@ -44,53 +40,47 @@ async function loadShiftSnapshot() {
     ]);
     const assignedPrimary = branchTerminal(id, terminals, actor?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
     const branchTerminals = isCashier() ? (assignedPrimary ? [assignedPrimary] : []) : terminals;
+    const terminalStates = await Promise.all(branchTerminals.map(async terminal => ({
+      ...terminal, branchCode: code, branchName: name,
+      liveStatus: await getTerminalStatus(terminal.id).then(state => state.status, () => undefined),
+    })));
     return {
       code,
       name,
-      terminals: branchTerminals.map((t) => ({ ...t, branchCode: code, branchName: name })),
+      terminals: terminalStates,
       shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)),
     };
   }));
-  const names = await loadStaffNames(data.flatMap(({ shifts }) => shifts.map(row => row.openedById)));
   return {
     defaultBranch: branches[0]?.code ?? "",
     branches: data.map(({ code, name }) => ({ code, name })),
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),
     allTerminals: data.flatMap(({ terminals }) => terminals),
-    shifts: data.flatMap(({ code, shifts }) => shifts.map((row): CashShift => ({
-      id: row.id, branchId: code, counterId: row.terminalCode, counterName: row.terminalCode,
-      openedByStaffId: row.openedById, staffName: names.get(row.openedById) ?? "Chưa rõ tên",
-      openedAt: row.openedAt, closedAt: row.closedAt, openingCash: row.openingCashVnd, expectedCash: null,
-      countedCash: row.closingCashVnd, recipientId: null, handoverNote: row.note ?? "", pendingOrders: [],
-      status: row.closedAt ? "closed" : "open",
+    shifts: data.flatMap(({ code, shifts }) => shifts.map(row => ({
+      ...row, branchCode: code, status: shiftStatus(row),
+      staffName: row.openedByName?.trim() || "—",
     }))).sort((left, right) => right.openedAt.localeCompare(left.openedAt)),
   };
 }
+type CashShift = Awaited<ReturnType<typeof loadShiftSnapshot>>["shifts"][number];
+type HandoverFilter = "ALL" | "mine" | CashShift["status"];
+
 export default function ShiftsPage() {
     const toast = useToast();
     const [pageSize, setPageSize] = useState(10);
-    const live = getBackendStaff() !== null;
-    const query = useInventoryQuery(loadShiftSnapshot);
-    const shiftSnapshot = live ? query : {
-        ...query,
-        data: {
-            defaultBranch: "",
-            branches: [] as Array<{ code: string; name: string }>,
-            shifts: loadCashShifts(),
-            terminals: new Map<string, Array<Terminal & { branchCode: string; branchName: string }>>(),
-            allTerminals: [] as Array<Terminal & { branchCode: string; branchName: string }>,
-        },
-        error: "",
-    };
+    const shiftSnapshot = useInventoryQuery(loadShiftSnapshot);
     const [searchParams] = useSearchParams();
     const [selectedId, setSelectedId] = useState(() => searchParams.get("shiftId") ?? "");
-    const [revision, setRevision] = useState(0);
+    const handoverPanel = useRef<HTMLDivElement>(null);
+    const scrollAfterLoad = useRef(!!selectedId);
     const [posBranchFilter, setPosBranchFilter] = useState(() => scopedBranch() || "ALL");
     const [handoverSearch, setHandoverSearch] = useState("");
     const [handoverBranch, setHandoverBranch] = useState(() => scopedBranch() || "ALL");
-    const [handoverStatus, setHandoverStatus] = useState<"ALL" | "open" | "closing-requested" | "closed">("ALL");
+    const [handoverStatus, setHandoverStatus] = useState<HandoverFilter>("ALL");
 
     const staff = currentStaff();
+    const actor = getBackendStaff();
+    const canReview = canReviewHandovers(actor);
 
     const shifts = !staff?.loginRole
         ? []
@@ -101,49 +91,80 @@ export default function ShiftsPage() {
                 staff.loginRole === "manager"
             ) && staff.branchId
                 ? (shiftSnapshot.data?.shifts ?? []).filter(
-                    shift => shift.branchId === staff.branchId,
+                    shift => shift.branchCode === staff.branchId,
                 )
                 : [];
 
+    const isMine = (shift: CashShift) => handoverMode(shift, actor) === "review";
+    const pendingReviews = shifts.filter(isMine);
+    const search = handoverSearch.trim().toLocaleLowerCase("vi-VN");
+    const handoverFilteredShifts = shifts.filter(shift => {
+        if (handoverBranch !== "ALL" && shift.branchCode !== handoverBranch) return false;
+        if (handoverStatus === "mine" ? !isMine(shift) : handoverStatus !== "ALL" && shift.status !== handoverStatus) return false;
+        if (!search) return true;
+        return [shiftLabel(shift), shift.branchCode, shift.terminalCode, shift.staffName, shift.handover?.requesterName]
+            .join(" ").toLocaleLowerCase("vi-VN").includes(search);
+    });
     const selectedShift = selectedId
-        ? shifts.find(shift => shift.id === selectedId)
-        : shifts[0];
+        ? handoverFilteredShifts.find(shift => shift.id === selectedId)
+        : handoverFilteredShifts.find(isMine)
+            ?? handoverFilteredShifts.find(shift => handoverMode(shift, actor) === "sent")
+            ?? handoverFilteredShifts.find(shift => shift.status === "OPEN")
+            ?? handoverFilteredShifts[0];
 
-    const loadSummary = useCallback(() => selectedShift && canOperate("shifts.summary")
-        ? readOperation<ShiftRecord>("/cash-shifts/" + selectedShift.id + "/summary") : Promise.resolve(null), [selectedShift?.id]);
-    const summary = useInventoryQuery(loadSummary);
-    const reconciliation = useReconciliation(live ? selectedShift?.id : undefined);
+    const reconciliation = useReconciliation(selectedShift?.id);
 
-    function refresh() {
-        shiftSnapshot.reload();
-        summary.reload();
-        setRevision(current => current + 1);
+    const scrollToHandover = useCallback(() => {
+        if (!scrollAfterLoad.current) return;
+        scrollAfterLoad.current = false;
+        handoverPanel.current?.scrollIntoView({ block: "start" });
+    }, []);
+
+    useEffect(() => {
+        if (shiftSnapshot.data && !selectedShift) scrollToHandover();
+    }, [shiftSnapshot.data, selectedShift, scrollToHandover]);
+
+    function resetFilters(status: HandoverFilter = "ALL") {
+        setHandoverSearch("");
+        setHandoverBranch(scopedBranch() || "ALL");
+        setHandoverStatus(status);
+        setSelectedId("");
     }
-    function onSaved(message: string) {
-        refresh();
+
+    function onSaved(message: string, shift?: CashShift) {
+        resetFilters();
+        if (shift && (!isMine(shift) || pendingReviews.length === 1)) {
+            setSelectedId(shift.id);
+        }
+        scrollAfterLoad.current = !!shift;
+        shiftSnapshot.reload();
         toast.success(message);
     }
 
-    function selectShift(id: string) {
-        setSelectedId(id);
-        setRevision(current => current + 1);
+    function showHandover(shift?: CashShift) {
+        resetFilters(shift ? "ALL" : "mine");
+        if (shift) {
+            scrollAfterLoad.current = true;
+            setSelectedId(shift.id);
+            if (shift.id === selectedShift?.id) scrollToHandover();
+        } else {
+            reloadHandovers();
+        }
+    }
+
+    function reloadHandovers() {
+        scrollAfterLoad.current = true;
+        shiftSnapshot.reload();
     }
 
     const branchScope = scopedBranch();
     const availableBranches = shiftSnapshot.data?.branches ?? [];
     const targetCounterBranch = branchScope || (posBranchFilter === "ALL" ? "" : posBranchFilter);
-    const terminals: Array<Terminal & { branchCode: string; branchName: string }> = branchScope
+    const terminals: Array<Terminal & { branchCode: string; branchName: string; liveStatus?: keyof typeof terminalStatusLabel }> = branchScope
         ? (shiftSnapshot.data?.terminals.get(branchScope) ?? [])
         : posBranchFilter === "ALL"
             ? (shiftSnapshot.data?.allTerminals ?? [])
             : (shiftSnapshot.data?.terminals.get(posBranchFilter) ?? []);
-    const handoverFilteredShifts = shifts.filter((shift) => {
-        if (handoverBranch !== "ALL" && shift.branchId !== handoverBranch) return false;
-        if (handoverStatus !== "ALL" && shift.status !== handoverStatus) return false;
-        const q = handoverSearch.trim().toLocaleLowerCase("vi-VN");
-        if (!q) return true;
-        return `${shiftLabel(shift)} ${shift.branchId} ${shift.counterName} ${shift.staffName}`.toLocaleLowerCase("vi-VN").includes(q);
-    });
     const totals = reconciliation.data;
     const effectiveExpectedCash = totals?.expectedCashVnd ?? null;
     const cashFromSales = totals ? totals.expectedCashVnd - totals.openingCashVnd : null;
@@ -158,7 +179,7 @@ export default function ShiftsPage() {
                     title={shift.id}
                     aria-label={`Chọn ca ${shiftLabel(shift)}`}
                     aria-pressed={selectedShift?.id === shift.id}
-                    onClick={() => selectShift(shift.id)}
+                    onClick={() => showHandover(shift)}
                 >
                     {shiftLabel(shift)}
                 </button>
@@ -167,7 +188,7 @@ export default function ShiftsPage() {
         {
             id: "counter",
             header: "Chi nhánh / Quầy",
-            render: (shift) => `${shift.branchId} / ${shift.counterName}`,
+            render: (shift) => `${shift.branchCode} / ${shift.terminalCode}`,
         },
         {
             id: "staff",
@@ -194,22 +215,18 @@ export default function ShiftsPage() {
         {
             id: "cash",
             header: "Tiền đầu ca",
-            render: (shift) => formatCurrency(shift.openingCash),
+            render: (shift) => formatCurrency(shift.openingCashVnd),
         },
         {
             id: "status",
             header: "Trạng thái",
             render: (shift) => (
                 <Badge variant={
-                    shift.status === "open"
+                    shift.status === "OPEN"
                         ? "success"
-                        : shift.status === "closing-requested" ? "warning" : "gray"
+                        : shift.status === "HANDOVER_PENDING" ? "warning" : "gray"
                 }>
-                    {shift.status === "open"
-                        ? "Đang mở"
-                        : shift.status === "closing-requested"
-                            ? "Chờ xử lý đóng ca"
-                            : "Đã đóng"}
+                    {isMine(shift) ? "Chờ tôi xác nhận" : shiftStatusLabel[shift.status]}
                 </Badge>
             ),
         },
@@ -222,11 +239,17 @@ export default function ShiftsPage() {
                 breadcrumb="Ca làm việc"
                 parent={{ label: "Bán hàng", to: "/sales" }}
                 description="Theo dõi quầy, nhân viên, tiền mặt và các nội dung cần bàn giao."
-                actions={
-                    can("pos.use") && <Link to="/sales/pos" className="btn btn-secondary">
+                actions={<>
+                    {canReview && shiftSnapshot.data && (
+                        <button type="button" className={pendingReviews.length ? "btn btn-primary" : "btn btn-secondary"}
+                            onClick={() => showHandover()}>
+                            Chờ tôi xác nhận ({pendingReviews.length})
+                        </button>
+                    )}
+                    {can("pos.use") && <Link to="/sales/pos" className="btn btn-secondary">
                         Về POS
-                    </Link>
-                }
+                    </Link>}
+                </>}
             />
 
             {shiftSnapshot.error && (
@@ -235,9 +258,9 @@ export default function ShiftsPage() {
                         {shiftSnapshot.error}
                     </p>
                     <p className="text-sm text-[var(--muted)] mt-2">
-                        Không thể mở hoặc đóng ca cho đến khi dữ liệu được kiểm tra.
-                        Không xóa dữ liệu ca nếu chưa sao lưu.
+                        Không thể mở hoặc đóng ca cho đến khi tải được dữ liệu.
                     </p>
+                    <button type="button" className="btn btn-secondary mt-2" onClick={shiftSnapshot.reload}>Thử lại</button>
                 </div>
             )}
             {!isCashier() && (
@@ -246,9 +269,9 @@ export default function ShiftsPage() {
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Tổng tiền đầu ca ({scopedBranch() || "Chuỗi"})</div>
                             <div className="text-[22px] font-extrabold text-[var(--text)] mt-1">
-                                {formatCurrency(shifts.reduce((sum, s) => sum + s.openingCash, 0))}
+                                {formatCurrency(shifts.reduce((sum, s) => sum + s.openingCashVnd, 0))}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">{shifts.filter(s => s.status === "open").length} ca đang mở</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">{shifts.filter(s => s.status === "OPEN").length} ca đang mở</div>
                         </div>
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Thu ròng tiền mặt ca chọn</div>
@@ -282,9 +305,7 @@ export default function ShiftsPage() {
                                     Quản lý quầy POS {targetCounterBranch ? `tại chi nhánh (${targetCounterBranch})` : "toàn chuỗi"}
                                 </h2>
                                 <p className="text-xs text-[var(--muted)]">
-                                    {scopedBranch()
-                                        ? "Bật/tắt trạng thái vận hành các quầy thu ngân thuộc chi nhánh quản lý."
-                                        : "Theo dõi trạng thái quầy thu ngân của từng chi nhánh hoặc toàn chuỗi."}
+                                    Theo dõi trạng thái quầy và xem ca đang hoạt động.
                                 </p>
                             </div>
                             {!scopedBranch() && availableBranches.length > 0 && (
@@ -311,27 +332,25 @@ export default function ShiftsPage() {
                                 <p className="text-xs text-[var(--muted)] col-span-full">Chưa có quầy POS trong phạm vi đã chọn.</p>
                             ) : terminals.map((terminal) => {
                                 const isDisabled = !terminal.isActive;
-                                const activeShift = shifts.find(s => s.branchId === terminal.branchCode && s.counterId === terminal.code && s.status !== "closed");
+                                const activeShift = shifts.find(s => s.terminalId === terminal.id && s.status !== "CLOSED");
                                 return (
                                     <div key={terminal.id} className="p-3.5 rounded-lg border border-[var(--border)] flex items-center justify-between gap-3">
                                         <div>
                                             <div className="font-bold text-sm flex items-center gap-2 flex-wrap">
                                                 {terminal.code}
-                                                <Badge variant={isDisabled ? "gray" : activeShift ? "success" : "info"}>
-                                                    {isDisabled ? "Tạm ngưng" : activeShift ? `Đang mở (${shiftLabel(activeShift)})` : "Sẵn sàng"}
+                                                <Badge variant={isDisabled ? "gray" : terminal.liveStatus === "HANDOVER_PENDING" ? "warning" : activeShift ? "success" : "info"}>
+                                                    {terminal.liveStatus ? terminalStatusLabel[terminal.liveStatus] : "Chưa đọc được trạng thái"}
                                                 </Badge>
                                             </div>
                                             <div className="text-xs text-[var(--muted)] mt-0.5">
                                                 {terminal.branchCode}{terminal.branchName ? ` · ${terminal.branchName}` : ""}
                                             </div>
                                         </div>
-                                        <button
-                                            type="button"
-                                            className={"btn btn-sm " + (isDisabled ? "btn-primary" : "btn-secondary")}
-                                            onClick={() => toast.warning("Chưa hỗ trợ thay đổi trạng thái quầy.")}
-                                        >
-                                            {isDisabled ? "Kích hoạt" : "Tạm ngưng"}
-                                        </button>
+                                        {activeShift && <button type="button"
+                                            className={isMine(activeShift) ? "btn btn-sm btn-primary" : "btn btn-sm btn-secondary"}
+                                            onClick={() => showHandover(activeShift)}>
+                                            {isMine(activeShift) ? "Duyệt bàn giao" : "Xem ca"}
+                                        </button>}
                                     </div>
                                 );
                             })}
@@ -363,119 +382,112 @@ export default function ShiftsPage() {
                 />
             </section>
 
-            {!shiftSnapshot.error && (
-                <PageFilter
-                    label="Chọn ca để xem và bàn giao"
-                    header={<h2 className="card-title mb-3">Tìm &amp; chọn ca để xem biên bản bàn giao</h2>}
-                    onClear={() => {
-                        setHandoverSearch("");
-                        setHandoverBranch(scopedBranch() || "ALL");
-                        setHandoverStatus("ALL");
-                    }}
-                >
-                    <div>
-                        <label className="form-label" htmlFor="shift-handover-search">
-                            Tìm nhanh ca
-                        </label>
-                        <input
-                            id="shift-handover-search"
-                            type="search"
-                            className="form-input"
-                            placeholder="Mã ca, quầy POS, tên nhân viên..."
-                            value={handoverSearch}
-                            onChange={(e) => setHandoverSearch(e.target.value)}
-                        />
-                    </div>
-                    {!scopedBranch() && availableBranches.length > 0 && (
+            <div ref={handoverPanel} className="scroll-mt-24">
+                {!shiftSnapshot.error && (
+                    <PageFilter
+                        label="Chọn ca để xem và bàn giao"
+                        header={<h2 className="card-title mb-3">{handoverStatus === "mine" ? `Chờ tôi xác nhận (${pendingReviews.length})` : "Chọn ca bàn giao"}</h2>}
+                    >
                         <div>
-                            <label className="form-label" htmlFor="shift-handover-branch">
-                                Chi nhánh
+                            <label className="form-label" htmlFor="shift-handover-search">
+                                Tìm nhanh ca
                             </label>
-                            <PageFilterSelect
-                                id="shift-handover-branch"
-                                value={handoverBranch}
-                                onChange={(e) => setHandoverBranch(e.target.value)}
-                            >
-                                <option value="ALL">Tất cả chi nhánh</option>
-                                {availableBranches.map((b) => (
-                                    <option key={b.code} value={b.code}>
-                                        {b.code} · {b.name}
-                                    </option>
-                                ))}
-                            </PageFilterSelect>
+                            <input
+                                id="shift-handover-search"
+                                type="search"
+                                className="form-input"
+                                placeholder="Mã ca, quầy, nhân viên"
+                                value={handoverSearch}
+                                onChange={(e) => { setHandoverSearch(e.target.value); setSelectedId(""); }}
+                            />
                         </div>
-                    )}
-                    <div>
-                        <label className="form-label" htmlFor="shift-handover-status">
-                            Trạng thái ca
-                        </label>
-                        <PageFilterSelect
-                            id="shift-handover-status"
-                            value={handoverStatus}
-                            onChange={(e) => setHandoverStatus(e.target.value as typeof handoverStatus)}
-                        >
-                            <option value="ALL">Tất cả</option>
-                            <option value="open">Đang mở</option>
-                            <option value="closing-requested">Chờ quản lý duyệt</option>
-                            <option value="closed">Đã đóng</option>
-                        </PageFilterSelect>
-                    </div>
-                    <div>
-                        <label className="form-label" htmlFor="selected-shift">
-                            Ca đang xem ({handoverFilteredShifts.length})
-                        </label>
-                        <PageFilterSelect
-                            id="selected-shift"
-                            value={handoverFilteredShifts.some((s) => s.id === selectedShift?.id) ? (selectedShift?.id ?? "") : ""}
-                            disabled={handoverFilteredShifts.length === 0}
-                            onChange={event => selectShift(event.target.value)}
-                        >
-                            {handoverFilteredShifts.length === 0 ? (
-                                <option value="">Không có ca khớp bộ lọc</option>
-                            ) : (
-                                <>
-                                    {!handoverFilteredShifts.some((s) => s.id === selectedShift?.id) && (
-                                        <option value="">Chọn ca từ kết quả lọc ({handoverFilteredShifts.length})</option>
-                                    )}
-                                    {handoverFilteredShifts.map(shift => (
-                                        <option key={shift.id} value={shift.id}>
-                                            {shiftLabel(shift)} · {shift.branchId} · {shift.staffName} ·{" "}
-                                            {shift.status === "open"
-                                                ? "Đang mở"
-                                                : shift.status === "closing-requested"
-                                                    ? "Chờ duyệt"
-                                                    : "Đã đóng"}
+                        {!scopedBranch() && availableBranches.length > 0 && (
+                            <div>
+                                <label className="form-label" htmlFor="shift-handover-branch">
+                                    Chi nhánh
+                                </label>
+                                <PageFilterSelect
+                                    id="shift-handover-branch"
+                                    value={handoverBranch}
+                                    onChange={(e) => { setHandoverBranch(e.target.value); setSelectedId(""); }}
+                                >
+                                    <option value="ALL">Tất cả chi nhánh</option>
+                                    {availableBranches.map((b) => (
+                                        <option key={b.code} value={b.code}>
+                                            {b.code} · {b.name}
                                         </option>
                                     ))}
-                                </>
-                            )}
-                        </PageFilterSelect>
-                    </div>
-                    <div className="page-filter-actions">
-                        <button type="button" className="btn btn-secondary" onClick={refresh}>
-                            Tải lại dữ liệu
-                        </button>
-                    </div>
-                </PageFilter>
-            )}
+                                </PageFilterSelect>
+                            </div>
+                        )}
+                        <div>
+                            <label className="form-label" htmlFor="shift-handover-status">
+                                Trạng thái ca
+                            </label>
+                            <PageFilterSelect
+                                id="shift-handover-status"
+                                value={handoverStatus}
+                                onChange={(e) => { setHandoverStatus(e.target.value as HandoverFilter); setSelectedId(""); }}
+                            >
+                                <option value="ALL">Tất cả</option>
+                                {canReview && <option value="mine">Chờ tôi xác nhận</option>}
+                                <option value="OPEN">Đang mở</option>
+                                <option value="HANDOVER_PENDING">Chờ quản lý duyệt</option>
+                                <option value="CLOSED">Đã đóng</option>
+                            </PageFilterSelect>
+                        </div>
+                        <div>
+                            <label className="form-label" htmlFor="selected-shift">
+                                Ca đang xem ({handoverFilteredShifts.length})
+                            </label>
+                            <PageFilterSelect
+                                id="selected-shift"
+                                value={selectedShift?.id ?? ""}
+                                disabled={handoverFilteredShifts.length === 0}
+                                onChange={event => setSelectedId(event.target.value)}
+                            >
+                                {handoverFilteredShifts.length === 0 ? (
+                                    <option value="">Không có ca khớp bộ lọc</option>
+                                ) : (
+                                    <>
+                                        {!selectedShift && (
+                                            <option value="">Chọn ca từ kết quả lọc ({handoverFilteredShifts.length})</option>
+                                        )}
+                                        {handoverFilteredShifts.map(shift => (
+                                            <option key={shift.id} value={shift.id}>
+                                                {shift.terminalCode} · {shiftLabel(shift)} · {shift.branchCode} · {shift.staffName} ·{" "}
+                                                {isMine(shift) ? "Chờ tôi xác nhận" : shiftStatusLabel[shift.status]}
+                                            </option>
+                                        ))}
+                                    </>
+                                )}
+                            </PageFilterSelect>
+                        </div>
+                        <div className="page-filter-actions">
+                            <button type="button" className="btn btn-secondary" onClick={reloadHandovers}>
+                                Tải lại
+                            </button>
+                            <button type="button" className="btn btn-secondary" onClick={() => resetFilters()}>Xóa lọc</button>
+                        </div>
+                    </PageFilter>
+                )}
 
-            {!shiftSnapshot.error && selectedId && !selectedShift && (
-                <p role="status">Không tìm thấy biên bản ca trong phạm vi của bạn.</p>
-            )}
-            {!shiftSnapshot.error && selectedShift && (
-                <CashShiftHandover
-                    key={`${staff?.staffId ?? "guest"}:${selectedShift.id}:${revision}`}
-                    shift={{
-                        ...selectedShift, expectedCash: effectiveExpectedCash,
-                        ...(summary.data?.id === selectedShift.id && {
-                            openingCash: summary.data.openingCashVnd, countedCash: summary.data.closingCashVnd,
-                            handoverNote: summary.data.note ?? "",
-                        }),
-                    }}
-                    reconciliation={live && canOperate("payments.read") ? reconciliation : undefined}
-                    onSaved={onSaved}
-                />
-            )}
+                {!shiftSnapshot.error && !selectedShift && (selectedId || shiftSnapshot.data) && (
+                    <p role="status">{selectedId
+                        ? "Không tìm thấy biên bản ca trong phạm vi của bạn."
+                        : handoverStatus === "mine" && !pendingReviews.length
+                            ? "Không có yêu cầu bàn giao chờ bạn xác nhận."
+                            : "Không có ca khớp bộ lọc."}</p>
+                )}
+                {!shiftSnapshot.error && selectedShift && (
+                    <section className="card">
+                        <ShiftHandoverForm key={selectedShift.id} shiftId={selectedShift.id}
+                            showTitle onReady={scrollToHandover} onSaved={message => onSaved(message, selectedShift)} onConflict={reconciliation.reload}>
+                            {canOperate("payments.read") && <ShiftPayments query={reconciliation} />}
+                        </ShiftHandoverForm>
+                    </section>
+                )}
+            </div>
 
         </>
     );

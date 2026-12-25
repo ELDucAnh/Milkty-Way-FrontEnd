@@ -1,12 +1,25 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { getBackendStaff } from "../../utils/backend-auth";
 import { listManagedBranches } from "../inventory/inventory-api";
 import { listWarehouses } from "../inventory/stock-api";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { useSettings } from "./chain-settings";
+import { PrivateImage } from "../../components/shared/PrivateAttachment";
+import { canOperate, writeOperation } from "../shared/operations-api";
+import { imageTypes, withPrivateUpload } from "../shared/private-files-api";
 export default function GeneralSettingsPage() {
-  const { form, setDraft, busy, handleSubmit, reset, fallback } = useSettings("general");
+  const [logo, setLogo] = useState<File | null>(null);
+  const logoInput = useRef<HTMLInputElement>(null);
+  const canUseFiles = canOperate("files.use") && canOperate("settings.manage");
+  const { form, setDraft, busy, handleSubmit, reset, fallback } = useSettings("general", async (input, previous) => {
+    const { logoFileId, ...fields } = input.value;
+    await withPrivateUpload(logo, "CHAIN_SETTINGS", id => writeOperation("/settings/general", "PUT", {
+      ...input,
+      value: { ...fields, ...(id ? { logoFileId: id } : logoFileId !== previous.logoFileId ? { logoFileId } : {}) },
+    }));
+    setLogo(null);
+  });
   const admin = getBackendStaff()?.role === "ADMIN";
   const loadScale = useCallback(async () => {
     if (!admin) return null;
@@ -43,17 +56,23 @@ export default function GeneralSettingsPage() {
           </div>
 
           <div className="flex items-center gap-5 mb-5">
-            <div className="w-[72px] h-[72px] rounded-[18px] bg-gradient-to-br from-[#22B573] to-[#16A34A] flex items-center justify-center text-white text-3xl font-extrabold shrink-0 shadow-md">
-              MW
+            <div className="w-[72px] h-[72px] rounded-[18px] bg-gradient-to-br from-[#22B573] to-[#16A34A] flex items-center justify-center text-white text-3xl font-extrabold shrink-0 shadow-md overflow-hidden">
+              <PrivateImage id={canOperate("files.use") ? form.logoFileId : null} file={canUseFiles ? logo : null} alt="Logo thương hiệu" fallback="MW" />
             </div>
             <div>
               <div className="text-sm font-semibold text-[var(--text)]">Logo Thương Hiệu MilktyWay</div>
-              <div className="text-xs text-[var(--muted)] mt-0.5">Chưa hỗ trợ cập nhật logo.</div>
+              <div className="text-xs text-[var(--muted)] mt-0.5 break-all">{logo?.name ?? "JPG, PNG hoặc WebP"}</div>
+              <input ref={logoInput} type="file" accept={imageTypes.join(",")} aria-label="Chọn logo" hidden onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                if (file) setLogo(file);
+                event.currentTarget.value = "";
+              }} />
               <div className="flex gap-2.5 mt-2">
-                <button type="button" className="btn btn-secondary btn-sm" disabled>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={!canUseFiles || busy} onClick={() => logoInput.current?.click()}>
                   Đổi Logo
                 </button>
-                <button type="button" className="btn btn-ghost btn-sm text-[var(--danger)]" disabled>
+                <button type="button" className="btn btn-ghost btn-sm text-[var(--danger)]" disabled={!canUseFiles || busy || (!logo && !form.logoFileId)}
+                  onClick={() => { setLogo(null); setDraft({ ...form, logoFileId: null }); }}>
                   Mặc Định
                 </button>
               </div>
@@ -242,7 +261,7 @@ export default function GeneralSettingsPage() {
           </div>
         </div>
         <div className="flex justify-end gap-3">
-          <button type="button" className="btn btn-secondary" onClick={reset} disabled={busy}>
+          <button type="button" className="btn btn-secondary" onClick={() => { setLogo(null); reset(); }} disabled={busy}>
             Hủy Bỏ
           </button>
           <button disabled={busy} type="submit" className="btn btn-primary">

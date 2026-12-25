@@ -29,6 +29,7 @@ export type Balance = Position & {
   quarantineLots: number;
 };
 export type Lot = Position & {
+  certificateFileId?: string | null;
   id: string;
   code: string;
   warehouseName: string;
@@ -66,6 +67,12 @@ export type Conversion = ConversionFields & {
   baseUnit: string;
   dimension: InventoryItem["dimension"];
 };
+export type ReceivingWindow = { opensAt: string; closesAt: string };
+type ReceivingSlot = { branchId: string; shift: string };
+export type ReceivingSchedule = {
+  weekly: Array<ReceivingSlot & { weekday: number; window: ReceivingWindow }>;
+  exceptions: Array<ReceivingSlot & { date: string; window: ReceivingWindow | null }>;
+};
 export type Settings = {
   lockVersion: number | null;
   value: {
@@ -81,6 +88,7 @@ export type Settings = {
     requireBatchCertificate: boolean;
     procurementFlow: string;
     deliveryRadiusKm: number;
+    receivingSchedule?: ReceivingSchedule;
   };
 };
 export type ShortageInput = {
@@ -103,6 +111,9 @@ export type Shortage = ShortageInput & {
 
 export function stockError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code?.startsWith("FILE")) return inventoryError(error);
+    if (error.code === "IN_RETURN_SETTLEMENT_INVALID")
+      return "Lập phiếu riêng cho hàng cách ly và chọn “Chỉ trả hàng cách ly”.";
     if (error.code === "IN_FEFO_REQUIRED" || error.code === "IN_INSUFFICIENT_STOCK") return error.message;
     if (error.status === 409)
       return "Dữ liệu đã thay đổi hoặc yêu cầu đã được ghi nhận. Tải lại và kiểm tra trước khi gửi tiếp.";
@@ -139,7 +150,7 @@ export const listLots = (filters: Record<string, string>) => rows<Lot>("lots", f
 export const getLot = (id: string) => read<Lot & { available: string }>("lots/" + encodeURIComponent(id));
 export const setQuality = (
   id: string,
-  input: Pick<Lot, "lockVersion" | "quality" | "isLocked"> & { reason: string },
+  input: Pick<Lot, "lockVersion" | "quality" | "isLocked" | "certificateFileId"> & { reason: string },
 ) => write<Lot>("lots/" + encodeURIComponent(id) + "/quality", "PATCH", input);
 export const getPolicy = (scope: Position) => read<Policy>("stock-policy?" + new URLSearchParams(scope));
 export const savePolicy = (input: Policy) => write<Policy>("stock-policy", "PUT", input);
@@ -159,6 +170,10 @@ export const convert = (conversionId: string, inventoryItemId: string, quantity:
     quantity,
   });
 export const getSettings = () => read<Settings>("settings");
+export const getReceivingWindow = (warehouseId: string, date: string, shift: string) =>
+  read<Settings & { receivingWindow: ReceivingWindow | null; receivingException: boolean }>(
+    "settings?" + new URLSearchParams({ warehouseId, date, shift }),
+  );
 export const saveSettings = (settings: Settings, change: Partial<Settings["value"]>) =>
   write<Settings>("settings", "PUT", {
     lockVersion: settings.lockVersion,

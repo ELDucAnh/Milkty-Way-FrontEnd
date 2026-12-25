@@ -34,6 +34,7 @@ export type BackendStaff = {
     startedAt: string;
   }>;
   permissions: string[];
+  reassignmentBranchId?: string | null;
 };
 
 type Credentials = { accessToken: string; expiresIn: number };
@@ -74,6 +75,22 @@ async function requestResult<T>(path: string, options: RequestInit = {}) {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return (await requestResult<T>(path, options)).data;
+}
+
+export function requestStaffPasswordReset(email: string) {
+  return request<{ expiresIn: number; resendAfterSeconds: number }>("/auth/password-reset/request", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim().toLowerCase() }),
+  });
+}
+
+export async function confirmStaffPasswordReset(email: string, code: string, password: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  await request<void>("/auth/password-reset/confirm", {
+    method: "POST",
+    body: JSON.stringify({ email: normalizedEmail, code, password }),
+  });
+  if (staff?.email.toLowerCase() === normalizedEmail) endRevokedSession(staff.id);
 }
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -137,7 +154,39 @@ function notifyOtherTabs() {
 
 if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
   if (event.key === sessionEventKey) void restoreSession();
+  if (event.key === "milktyway.staff.permissions.changed") void refreshStaffPermissions().catch(() => {});
 });
+
+let permissionsRefresh: Promise<void> | undefined;
+export function refreshStaffPermissions(): Promise<void> {
+  if (permissionsRefresh) return permissionsRefresh;
+  const actor = staff;
+  if (!actor) return Promise.resolve();
+  permissionsRefresh = (async () => {
+    const { data: profile } = await staffRequest<BackendStaff>("/auth/me");
+    if (staff !== actor || profile.id !== actor.id) return;
+    if (profile.role !== actor.role || profile.status !== actor.status ||
+      JSON.stringify(profile.assignments) !== JSON.stringify(actor.assignments) ||
+      JSON.stringify(profile.scopes) !== JSON.stringify(actor.scopes)) {
+      await restoreSession(true);
+      return;
+    }
+    const existing = currentStaff();
+    if (!existing || existing.staffId !== actor.id) return;
+    staff = profile;
+    if (profile.permissions.join() !== actor.permissions.join())
+      setBackendSession({ staff: existing, permissions: profile.permissions });
+  })().finally(() => { permissionsRefresh = undefined; });
+  return permissionsRefresh;
+}
+
+export async function refreshAfterMatrixWrite() {
+  // Wait for any earlier read so it cannot overwrite the permissions after this write.
+  await permissionsRefresh?.catch(() => {});
+  try { localStorage.setItem("milktyway.staff.permissions.changed", crypto.randomUUID()); }
+  catch { /* Focus refresh still works if storage is unavailable. */ }
+  await refreshStaffPermissions();
+}
 
 function clearSession(nextStatus: SessionStatus) {
   clearTimeout(refreshTimer);

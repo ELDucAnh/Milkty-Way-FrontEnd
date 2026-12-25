@@ -3,16 +3,19 @@ import { ConfirmInline } from "../../components/shared/ui-kit";
 import RosterButton from "../users/RosterButton";
 import { can, canVisit, currentStaff, sessionUser, type StaffRecord, type Role } from "../../utils/auth";
 import { getBackendBranchId, endRevokedSession, updateSignedInProfile } from "../../utils/backend-auth";
-import { canOperate, listStaff, readOperation, writeOperation } from "../shared/operations-api";
+import { canOperate, readOperation, writeOperation } from "../shared/operations-api";
+import { type ShiftRecord, shiftStatus } from "../sales/cash-handover-api";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { myProfile, mySessions, type Profile } from "../users/StaffProfile";
 import { staffError, useStaffAction } from "../shared/useStaffAction";
 import { formatDateTime } from "../../utils/format";
 import { formatCurrency } from "../shared/formatters";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
+import { PrivateImage } from "../../components/shared/PrivateAttachment";
+import { imageTypes, withPrivateUpload } from "../shared/private-files-api";
 
 export default function ProfilePage() {
   const staff = currentStaff();
@@ -45,7 +48,11 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
     }, "Đã thu hồi phiên đăng nhập.");
   }
   const [draft, setDraft] = useState<Profile>();
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
   const saved = profile.data;
+  const canUseFiles = canOperate("files.use");
+  const avatarId = (draft ?? saved)?.avatarFileId;
   const fullName = draft?.fullName ?? saved?.fullName ?? staff.name;
   const phone = (draft ?? saved)?.phone ?? "";
   const address = (draft ?? saved)?.address ?? "";
@@ -83,26 +90,19 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
   const loadShifts = useCallback(
     () =>
       branchId && (role === "cashier" || role === "manager")
-        ? readOperation<
-            Array<{ id: string; terminalCode: string; openingCashVnd: number; openedById: string }>
-          >(`/cash-shifts?branchId=${branchId}&status=OPEN&pageSize=100`)
+        ? readOperation<ShiftRecord[]>(`/cash-shifts?branchId=${branchId}&status=OPEN&pageSize=100`)
         : Promise.resolve([]),
     [branchId, role],
   );
   const shifts = useInventoryQuery(loadShifts, staffError);
-  const shift = shifts.data?.find((s) => s.openedById === staff.staffId) ?? shifts.data?.[0];
-  const opener = shift?.openedById;
-  const loadOpener = useCallback(async () => {
-    if (!opener || opener === staff.staffId || !canOperate("users.read")) return null;
-    return (await listStaff()).find((person) => person.id === opener)?.fullName;
-  }, [opener, staff.staffId]);
-  const openerName = useInventoryQuery(loadOpener, staffError);
+  const openShifts = shifts.data?.filter(s => shiftStatus(s) === "OPEN");
+  const shift = openShifts?.find(s => s.openedById === staff.staffId) ?? openShifts?.[0];
   const openBranchShift = shift
     ? {
         id: shift.id,
         counterName: shift.terminalCode,
         openingCash: shift.openingCashVnd,
-        staffName: opener === staff.staffId ? saved?.fullName ?? staff.name : openerName.data,
+        staffName: shift.openedByName?.trim() || "—",
       }
     : null;
 
@@ -110,21 +110,24 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
     e?.preventDefault();
     if (!saved || busy) return;
     if (changingPassword) {
-      if (draft) return toast.error("Vui lòng lưu hồ sơ và đổi mật khẩu trong hai lần riêng biệt.");
+      if (draft || avatar) return toast.error("Vui lòng lưu hồ sơ và đổi mật khẩu trong hai lần riêng biệt.");
       return savePassword();
     }
-    if (!draft) return;
+    if (!draft && !avatar) return;
+    if ((avatar || avatarId !== saved.avatarFileId) && !canUseFiles) return;
     if (fullName.trim().length < 2) return toast.error("Vui lòng nhập đầy đủ họ tên.");
     void run(
       async () => {
-        const updated = await writeOperation<Profile>("/users/me/profile", "PATCH", {
-          profileVersion: draft.profileVersion,
+        const updated = await withPrivateUpload(avatar, "PROFILE", uploadedId => writeOperation<Profile>("/users/me/profile", "PATCH", {
+          profileVersion: draft?.profileVersion ?? saved.profileVersion,
           fullName: fullName.trim(),
           phone: phone.trim() || null,
           address: address.trim(),
-        });
+          ...(uploadedId ? { avatarFileId: uploadedId } : avatarId !== saved.avatarFileId ? { avatarFileId: avatarId } : {}),
+        }));
         updateSignedInProfile(updated);
         setDraft(undefined);
+        setAvatar(null);
         profile.reload();
       },
       "Đã lưu hồ sơ.",
@@ -146,7 +149,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
         <button
           type="submit"
           form="staff-profile"
-          disabled={(!draft && !changingPassword) || busy || !saved}
+          disabled={(!draft && !changingPassword && !avatar) || busy || !saved}
           className="btn btn-primary"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -162,8 +165,8 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Profile Card */}
         <div className="card text-center lg:col-span-1">
-          <div className="w-24 h-24 text-[32px] mx-auto mb-4 bg-emerald-600 text-white rounded-full flex items-center justify-center font-bold shadow-md">
-            {initials}
+          <div className="w-24 h-24 text-[32px] mx-auto mb-4 bg-emerald-600 text-white rounded-full flex items-center justify-center font-bold shadow-md overflow-hidden">
+            <PrivateImage id={canUseFiles ? avatarId : null} file={canUseFiles ? avatar : null} alt="Ảnh đại diện" fallback={initials} />
           </div>
           <h2 className="text-lg font-bold text-[var(--text)]">{fullName}</h2>
           <div className="text-[13px] text-[var(--primary)] font-semibold mt-1">{user.roleLabel}</div>
@@ -174,11 +177,17 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
           </div>
 
           <div className="mt-5 pt-5 border-t border-[var(--border)]">
+            <input ref={avatarInput} type="file" accept={imageTypes.join(",")} aria-label="Chọn ảnh đại diện"
+              hidden onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                if (file) setAvatar(file);
+                event.currentTarget.value = "";
+              }} />
             <button
               type="button"
               className="btn btn-secondary btn-sm w-full justify-center"
-              disabled
-              title="Chưa hỗ trợ tải ảnh đại diện"
+              disabled={!saved || busy || !canUseFiles}
+              onClick={() => avatarInput.current?.click()}
             >
               <svg
                 width="14"
@@ -194,6 +203,10 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
               </svg>
               Đổi Ảnh Đại Diện
             </button>
+            {canUseFiles && (avatar || avatarId) && <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
+              onClick={() => { if (avatar) setAvatar(null); else update({ avatarFileId: null }); }}>
+              {avatar ? "Bỏ ảnh đã chọn" : "Gỡ ảnh đại diện"}
+            </button>}
           </div>
 
           <div className="text-left flex flex-col gap-2.5 mt-5 text-xs text-[var(--muted)]">
@@ -228,7 +241,6 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                 </Badge>
               </div>
               <InventoryError message={shifts.error} retry={shifts.reload} />
-              <InventoryError message={openerName.error} retry={openerName.reload} />
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div className="p-2.5 rounded-lg bg-white border border-emerald-100">
                   <span className="text-[var(--muted)] block">Mã ca hiện tại:</span>

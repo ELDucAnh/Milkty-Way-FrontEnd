@@ -5,8 +5,9 @@ import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { formatCurrency } from "../../utils/format";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
-import { listWarehouses, stockError } from "../inventory/stock-api";
-import { initialPeriod, periodError, stockPeriod, type StockPeriod } from "./inventory-report-api";
+import { listLots, listWarehouses, stockError } from "../inventory/stock-api";
+import { initialPeriod, periodError, stockPeriodPage, type StockPeriod } from "./inventory-report-api";
+import { operationPageSize } from "../shared/operations-api";
 
 const fields: [keyof StockPeriod, string][] = [
   ["opening", "Đầu kỳ"],
@@ -35,15 +36,23 @@ export function PeriodStock() {
 
 function Report({ close }: { close: () => void }) {
   const [period, setPeriod] = useState(initialPeriod);
+  const [groupBy, setGroupBy] = useState<"ITEM" | "LOT">("ITEM");
+  const [lotId, setLotId] = useState("");
+  const [page, setPage] = useState(1);
   const error = periodError(period);
   const warehouses = useInventoryQuery(listWarehouses, stockError);
+  const lots = useInventoryQuery(useCallback(() => groupBy === "LOT"
+    ? listLots({ warehouseId: period.warehouseId }) : Promise.resolve([]), [groupBy, period.warehouseId]), stockError);
   const report = useInventoryQuery(
-    useCallback(() => (error ? Promise.resolve([]) : stockPeriod(period)), [period, error]),
+    useCallback(() => error ? Promise.resolve(null) : stockPeriodPage(period, page, groupBy, lotId),
+      [period, error, page, groupBy, lotId]),
     stockError,
   );
-  const rows = report.data ?? [];
+  const rows = report.data?.data ?? [];
   const change = (field: keyof typeof period, value: string) => {
     setPeriod({ ...period, [field]: value });
+    if (field === "warehouseId") setLotId("");
+    setPage(1);
   };
   return (
     <Modal isOpen size="2xl" title="Nhập xuất tồn theo kỳ" onClose={close}>
@@ -78,9 +87,29 @@ function Report({ close }: { close: () => void }) {
               ))}
             </select>
           </label>
+          <label className="form-label">Gộp theo
+            <select className="form-input form-select" value={groupBy} onChange={e => {
+              setGroupBy(e.target.value === "LOT" ? "LOT" : "ITEM");
+              setLotId("");
+              setPage(1);
+            }}>
+              <option value="ITEM">Nguyên liệu</option>
+              <option value="LOT">Lô hàng</option>
+            </select>
+          </label>
+          {groupBy === "LOT" && <label className="form-label">Lô hàng
+            <select className="form-input form-select" value={lotId} disabled={lots.loading}
+              onChange={e => { setLotId(e.target.value); setPage(1); }}>
+              <option value="">Tất cả lô</option>
+              {lots.data?.map(lot => <option key={lot.id} value={lot.id}>
+                {lot.code} · {lot.itemName} · {lot.warehouseName}
+              </option>)}
+            </select>
+          </label>}
         </div>
         <InventoryError message={warehouses.error} retry={warehouses.reload} />
         <InventoryError message={report.error} retry={report.reload} />
+        {groupBy === "LOT" && <InventoryError message={lots.error} retry={lots.reload} />}
         {error ? (
           <p role="alert">{error}</p>
         ) : report.loading ? (
@@ -92,15 +121,19 @@ function Report({ close }: { close: () => void }) {
             <DataTable<StockPeriod>
               stackOnMobile
               data={rows}
-              pageSize={15}
-              rowKey={(r) => r.warehouseId + r.inventoryItemId}
+              pageSize={operationPageSize}
+              serverPagination={{ page, total: report.data?.meta?.total ?? rows.length, onPageChange: setPage }}
+              rowKey={(r) => r.lotId ?? r.warehouseId + "/" + r.inventoryItemId}
               columns={[
                 {
                   id: "warehouse",
                   header: "Kho",
-                  render: (r) => warehouses.data?.find((w) => w.id === r.warehouseId)?.code ?? r.warehouseId,
+                  render: (r) => r.warehouseName || warehouses.data?.find((w) => w.id === r.warehouseId)?.code || "—",
                 },
-                { id: "item", header: "Nguyên liệu", render: (r) => r.code + " · " + r.name },
+                { id: "item", header: "Nguyên liệu", render: r => <>
+                  {r.code} · {r.name}
+                  {r.lotCode && <div className="text-xs text-[var(--muted)]">Lô {r.lotCode}</div>}
+                </> },
                 { id: "unit", header: "ĐVT", render: (r) => r.baseUnit },
                 ...fields.map(([id, header]) => ({ id, header, render: (r: StockPeriod) => formatQuantity(r[id]) })),
                 {

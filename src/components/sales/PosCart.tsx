@@ -8,7 +8,6 @@ import { MAX_LINE_QUANTITY, type CartLine } from "../../pages/sales/pos-catalog-
 import { MAX_POS_MONEY, appliedPromotionNotice, posOrderResultLabel, promotionNotice, type CartQuote, type PosChannel, type PosPayment, type ResumedDraft } from "../../pages/sales/pos-order-api";
 import { orderDiscountVnd, orderPaymentMethods, type OrderDetail } from "../../pages/sales/order-api";
 import { canOperate } from "../../pages/shared/operations-api";
-import { hasMockCheckout } from "../../pages/sales/payment-api";
 import { getBackendBranchId } from "../../utils/backend-auth";
 import { useInventoryQuery } from "../../pages/inventory/inventory-ui";
 import { availableCounterPromotions, promotionError } from "../../pages/sales/promotions-api";
@@ -59,7 +58,6 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const [clearOpen, setClearOpen] = useState(false);
     const [confirmPayment, setConfirmPayment] = useState<Exclude<PosPayment["method"], "CASH">>();
     const [selectedMethod, setPaymentMethod] = useState<PosPayment["method"]>("CASH");
-    const [qrAvailable, setQrAvailable] = useState(false);
     const [paidInput, setPaidInput] = useState("");
 
     const [memberPhone, setMemberPhone] = useState("");
@@ -78,16 +76,6 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const total = quote?.isValid && !quoteError ? quote.totalVnd : null;
     const freeOrder = total === 0;
     const paymentMethod = freeOrder ? "CASH" : awaitingPayment ?? selectedMethod;
-    const electronic = paymentMethod !== "CASH" && !pending;
-    useEffect(() => {
-        if (!electronic || !canOperate("payments.collect")) {
-            setQrAvailable(false);
-            return;
-        }
-        let active = true;
-        void hasMockCheckout().then(enabled => { if (active) setQrAvailable(enabled); });
-        return () => { active = false; };
-    }, [electronic]);
     const tendered = freeOrder ? 0 : Number(paidInput);
     const validTender = freeOrder || (!!paidInput && Number.isSafeInteger(tendered) && tendered >= 0 && tendered <= MAX_POS_MONEY);
     const canPay = !busy && items.length > 0 && activeShift && !needsPriceReview &&
@@ -309,15 +297,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
             />
         <ConfirmDialog open={!!confirmPayment} title="Xác nhận đã nhận thanh toán"
             message={confirmPayment && total !== null
-                ? <>Xác nhận đã nhận {formatCurrency(total)} bằng {orderPaymentMethods[confirmPayment].toLocaleLowerCase("vi-VN")}.
-                    {qrAvailable &&
-                      <div className="mt-3">
-                        <button type="button" className="btn btn-secondary btn-sm" disabled={!canPay} onClick={() => {
-                          void onCheckout({ method: confirmPayment, defer: true }, note.trim());
-                          setConfirmPayment(undefined);
-                        }}>Tạo QR mô phỏng</button>
-                      </div>}
-                  </> : ""}
+                ? <>Xác nhận đã nhận {formatCurrency(total)} bằng {orderPaymentMethods[confirmPayment].toLocaleLowerCase("vi-VN")}.</> : ""}
             variant="primary" confirmText="Đã nhận tiền"
             onCancel={() => setConfirmPayment(undefined)}
             onConfirm={() => {

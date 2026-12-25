@@ -68,7 +68,7 @@ export function PaymentInbox({ branch, branches }: { branch: string; branches: {
       <select className="form-input form-select !w-auto" aria-label="Ca đối soát" value={shift.id}
         onChange={e => setSelected(e.target.value)}>
         {shifts.data?.map(s => <option key={s.id} value={s.id}>
-          {s.branchCode} · {s.terminalCode} · {formatDateTime(s.openedAt)} · {s.closedAt ? "Đã đóng" : "Đang mở"}
+          {s.branchCode} · {s.terminalCode} · {formatDateTime(s.openedAt)} · {s.closedAt ? "Đã đóng" : s.status === "HANDOVER_PENDING" ? "Chờ xác nhận" : "Đang mở"}
         </option>)}
       </select>
       <Link className="btn btn-secondary btn-sm" to={`/sales/shifts?shiftId=${shift.id}`}>Xem biên bản</Link>

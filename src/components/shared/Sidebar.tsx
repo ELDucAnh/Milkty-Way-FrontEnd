@@ -121,6 +121,7 @@ const SECTIONS: readonly SidebarSection[] = [
         key: "users", label: "Người dùng", icon: icons.users, children: [
           { to: "/users", label: "Tất cả người dùng", page: "users-list" },
           { to: "/users/roles", label: "Vai trò & Quyền hạn", page: "roles" },
+          { to: "/users/audit-logs", label: "Nhật ký thao tác", page: "audit-logs" },
         ]
       },
       {

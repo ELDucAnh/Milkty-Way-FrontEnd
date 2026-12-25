@@ -12,16 +12,14 @@ import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInv
 import { formatCurrency } from "../shared/formatters";
 import { canOperate, inBranchScope, listShiftTerminals, operationPage, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
 import { fieldText, operationDate, OperationsPager, submitForm } from "../shared/operations-ui";
+import ShiftHandoverForm from "./ShiftHandoverForm";
+import { getTerminalStatus, handoverMode, handoverTitles, shiftStatus, shiftStatusLabel, terminalStatusLabel, type ShiftRecord as CashShift } from "./cash-handover-api";
 
-type CashShift = {
-  id: string; branchId: string; terminalId: string; terminalCode: string;
-  status: "OPEN" | "CLOSED"; openingCashVnd: number; closingCashVnd: number | null;
-  openedAt: string; closedAt: string | null; openedById: string; closedById: string | null; note: string | null;
-};
-type Panel = { kind: "terminal" | "open" } | { kind: "close" | "summary"; shift: CashShift };
+type Panel = { kind: "terminal" | "open" } | { kind: "handover" | "summary"; shift: CashShift };
 
 export default function CashOperationsPage() {
-  const isAdmin = getBackendStaff()?.role === "ADMIN";
+  const actor = getBackendStaff();
+  const isAdmin = actor?.role === "ADMIN";
   const branchQuery = useInventoryQuery(isAdmin ? listManagedBranches : listScopedBranches);
   const branches = branchQuery.data?.filter(({ id }) => inBranchScope(id)) ?? [];
   const [selectedBranch, setSelectedBranch] = useState("");
@@ -38,6 +36,10 @@ export default function CashOperationsPage() {
   const terminals = useInventoryQuery(loadTerminals);
   const terminal = branchTerminal(branchId, terminals.data ?? [], getBackendTerminalId());
   const displayedTerminal = terminal ?? terminals.data?.[0];
+  const displayedTerminalId = displayedTerminal?.id;
+  const loadTerminalStatus = useCallback(() => displayedTerminalId
+    ? getTerminalStatus(displayedTerminalId) : Promise.resolve(null), [displayedTerminalId]);
+  const terminalState = useInventoryQuery(loadTerminalStatus);
   const shifts = useInventoryQuery(loadShifts);
   const canOpen = canOperate("shifts.open");
   const canClose = canOperate("shifts.close");
@@ -47,6 +49,7 @@ export default function CashOperationsPage() {
     close();
     if (panel?.kind === "terminal") terminals.reload();
     else shifts.reload();
+    terminalState.reload();
     toast.success(message);
   }
 
@@ -54,7 +57,7 @@ export default function CashOperationsPage() {
     <InventoryHeader title="Quầy và ca bán" subtitle="Ghi nhận ca và số tiền mặt đếm tại quầy.">
       <div className="flex flex-wrap gap-2">
         {canOperate("terminals.create") && <button className="btn btn-secondary" disabled={!branch?.isActive || terminals.data?.length !== 0} onClick={() => setPanel({ kind: "terminal" })}>Thêm quầy</button>}
-        {canOpen && <button className="btn btn-primary" disabled={!branch?.isActive || !terminal} onClick={() => setPanel({ kind: "open" })}>Mở ca</button>}
+        {canOpen && <button className="btn btn-primary" disabled={!branch?.isActive || !terminal || terminalState.data?.status !== "AVAILABLE"} onClick={() => setPanel({ kind: "open" })}>Mở ca</button>}
       </div>
     </InventoryHeader>
     <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
@@ -69,16 +72,19 @@ export default function CashOperationsPage() {
         </PageFilterField>
         <PageFilterField label="Trạng thái ca" htmlFor="cash-list-status">
           <PageFilterSelect id="cash-list-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
-              <option value="">Tất cả</option><option value="OPEN">Đang mở</option><option value="CLOSED">Đã đóng</option>
+              <option value="">Tất cả</option><option value="OPEN">Chưa đóng</option><option value="CLOSED">Đã đóng</option>
             </PageFilterSelect>
         </PageFilterField>
       </PageFilter>
       <section className="card space-y-3 p-4">
         <InventoryError message={terminals.error} retry={terminals.reload} />
+        <InventoryError message={terminalState.error} retry={terminalState.reload} />
         <h2 className="font-semibold">Quầy được phép xem</h2>
         {terminals.loading ? <p role="status">Đang tải quầy…</p> : displayedTerminal ?
           <ul className="flex flex-wrap gap-2"><li>
-            <Badge variant={displayedTerminal.isActive ? "success" : "gray"}>{displayedTerminal.code}{displayedTerminal.isActive ? "" : " · Tạm ngừng"}</Badge>
+            <Badge variant={terminalState.data?.status === "HANDOVER_PENDING" ? "warning" : displayedTerminal.isActive ? "success" : "gray"}>
+              {displayedTerminal.code} · {terminalState.data ? terminalStatusLabel[terminalState.data.status] : "—"}
+            </Badge>
           </li></ul> : <p className="text-sm text-[var(--muted)]">Chưa có quầy.</p>}
       </section>
       <InventoryError message={shifts.error} retry={shifts.reload} />
@@ -88,30 +94,41 @@ export default function CashOperationsPage() {
         </div>
         {!shifts.error && <DataTable<CashShift> data={shifts.data?.data} caption="Lịch sử ca bán" rowKey={(row) => row.id} loading={shifts.loading} pagination={false} columns={[
           { id: "terminal", header: "Quầy", render: (row) => row.terminalCode },
-          { id: "status", header: "Trạng thái", render: (row) => <Badge variant={row.status === "OPEN" ? "success" : "gray"}>{row.status === "OPEN" ? "Đang mở" : "Đã đóng"}</Badge> },
+          { id: "status", header: "Trạng thái", render: (row) => {
+            const state = shiftStatus(row);
+            return <Badge variant={state === "OPEN" ? "success" : state === "HANDOVER_PENDING" ? "warning" : "gray"}>
+              {handoverMode(row, actor) === "review" ? "Chờ tôi xác nhận" : shiftStatusLabel[state]}
+            </Badge>;
+          } },
           { id: "opened", header: "Mở ca", render: (row) => operationDate(row.openedAt) },
           { id: "opening", header: "Tiền đầu ca", render: (row) => formatCurrency(row.openingCashVnd) },
           { id: "closing", header: "Tiền cuối ca", render: (row) => row.closingCashVnd === null ? "—" : formatCurrency(row.closingCashVnd) },
           { id: "actions", header: "Thao tác", render: (row) => <div className="flex flex-wrap gap-2">
             {canSummary && <button className="btn btn-secondary btn-sm" onClick={() => setPanel({ kind: "summary", shift: row })}>Tóm tắt</button>}
-            {canClose && row.status === "OPEN" && <button className="btn btn-secondary btn-sm" onClick={() => setPanel({ kind: "close", shift: row })}>Đóng ca</button>}
+            {(shiftStatus(row) === "HANDOVER_PENDING" || (canClose && shiftStatus(row) === "OPEN")) &&
+              <button className="btn btn-secondary btn-sm" onClick={() => setPanel({ kind: "handover", shift: row })}>
+                {handoverTitles[handoverMode(row, actor)]}
+              </button>}
           </div> },
         ]} />}
         {shifts.data?.meta && <OperationsPager page={page} total={shifts.data.meta.total} onChange={setPage} />}
       </section>
       {panel?.kind === "summary" && <ShiftSummary shiftId={panel.shift.id} onClose={close} />}
-      {panel && panel.kind !== "summary" && <ShiftWriteDialog key={panel.kind} panel={panel} branchId={branchId} terminal={terminal} onClose={close} onSaved={saved} />}
+      {panel?.kind === "handover" && <Modal isOpen title={`${handoverTitles[handoverMode(panel.shift, actor)]} · ${panel.shift.terminalCode}`} onClose={close}>
+        <ShiftHandoverForm shiftId={panel.shift.id} onSaved={saved} />
+      </Modal>}
+      {(panel?.kind === "terminal" || panel?.kind === "open") && <ShiftWriteDialog key={panel.kind} panel={panel} branchId={branchId} terminal={terminal} onClose={close} onSaved={saved} />}
     </>}
   </div>;
 }
 
 function ShiftWriteDialog({ panel, branchId, terminal, onClose, onSaved }: {
-  panel: Exclude<Panel, { kind: "summary" }>;
+  panel: { kind: "terminal" | "open" };
   branchId: string; terminal: Terminal | null; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const { saving, error, run } = useInventorySave();
 const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==false;
-  const title = panel.kind === "terminal" ? "Thêm quầy" : panel.kind === "open" ? "Mở ca" : "Đóng ca";
+  const title = panel.kind === "terminal" ? "Thêm quầy" : "Mở ca";
   return <Modal isOpen title={title} onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => void run(async () => {
       if (panel.kind === "terminal") {
@@ -121,9 +138,6 @@ const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==
         if (!terminal) return;
 await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openingAmount(fieldText(form,"cash"),required)});
         onSaved("Đã mở ca.");
-      } else if ("shift" in panel && panel.kind === "close") {
-        await writeOperation(`/cash-shifts/${panel.shift.id}/close`, "POST", { closingCashVnd: Number(fieldText(form, "cash")), note: fieldText(form, "note") || null });
-        onSaved("Đã đóng ca.");
       }
     }))}>
       <fieldset disabled={saving} className="grid gap-3">
@@ -133,11 +147,9 @@ await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openi
               {terminal && <option value={terminal.id}>{terminal.code}</option>}
             </select>
           </label>}
-          {panel.kind === "close" && <p>Quầy <strong>{panel.shift.terminalCode}</strong></p>}
-          <label className="form-label">{panel.kind === "open" ? "Tiền đếm đầu ca (đ)" : "Tiền đếm cuối ca (đ)"}
-            <input name="cash" type="number" min={0} max={2000000000} required={panel.kind==="close"||required} placeholder={panel.kind==="open"&&!required?"Không bắt buộc":""} className="form-input" />
+          <label className="form-label">Tiền đếm đầu ca (đ)
+            <input name="cash" type="number" min={0} max={2000000000} required={required} placeholder={required ? "" : "Không bắt buộc"} className="form-input" />
           </label>
-          {panel.kind === "close" && <label className="form-label">Ghi chú<input className="form-input" name="note" maxLength={1000} /></label>}
         </>}
       </fieldset>
       <InventoryError message={error} />
@@ -155,10 +167,10 @@ function ShiftSummary({ shiftId, onClose }: { shiftId: string; onClose: () => vo
     {query.loading && <p role="status">Đang tải tóm tắt…</p>}
     {data && <dl className="grid gap-3 sm:grid-cols-2">
       {[
-        ["Quầy", data.terminalCode], ["Trạng thái", data.status === "OPEN" ? "Đang mở" : "Đã đóng"],
+        ["Quầy", data.terminalCode], ["Trạng thái", shiftStatusLabel[shiftStatus(data)]],
         ["Mở ca", operationDate(data.openedAt)], ["Đóng ca", data.closedAt ? operationDate(data.closedAt) : "—"],
         ["Tiền đầu ca", formatCurrency(data.openingCashVnd)], ["Tiền cuối ca", data.closingCashVnd === null ? "—" : formatCurrency(data.closingCashVnd)],
-        ["Mã người mở ca", data.openedById], ["Mã người đóng ca", data.closedById ?? "—"], ["Ghi chú", data.note || "—"],
+        ["Người mở ca", data.openedByName ?? "—"], ["Người đóng ca", data.handover?.reviewerName ?? "—"], ["Ghi chú", data.note || "—"],
       ].map(([label, value]) => <div key={label}><dt className="text-sm text-[var(--muted)]">{label}</dt><dd className="break-words font-medium">{value}</dd></div>)}
     </dl>}
   </Modal>;

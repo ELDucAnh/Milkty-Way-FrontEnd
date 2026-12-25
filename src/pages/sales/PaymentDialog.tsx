@@ -182,10 +182,8 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
             </p>
             {payment.refunds.map(r => <p key={r.id} className="break-words">Đã hoàn {formatCurrency(r.amountVnd)} · {formatDateTime(r.createdAt)} · {r.reason}</p>)}
             {payment.status === "SUCCEEDED" && <p>Còn có thể hoàn {formatCurrency(remaining)}</p>}
-            {waiting && canCollect && payment.qrDataUrl && <img width="200" height="200" className="mx-auto" src={payment.qrDataUrl} alt="Mã QR thanh toán mô phỏng" />}
             {waiting && payment.expiresAt && <p>Phiên hết hạn {formatDateTime(payment.expiresAt)}</p>}
             <div className="flex flex-wrap gap-2">
-              {waiting && payment.checkoutUrl && canCollect && <a className="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href={payment.checkoutUrl}>Mở thanh toán mô phỏng</a>}
               {!refundOnly && waiting && (["confirm", "verify", "cancel"] as const).map(action =>
                 (action === "verify" ? canOperate("payments.verify") : action === "cancel" || canCollect) &&
                 <button type="button" className="btn btn-secondary btn-sm" key={action} disabled={disabled}

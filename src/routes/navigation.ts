@@ -57,6 +57,7 @@ export const navigationItems: readonly NavigationItem[] = [
     // Quản Trị & Cài Đặt
     { path: "/users", label: "Danh sách nhân viên & Trực ca", group: "Quản trị" },
     { path: "/users/roles", label: "Ma trận phân quyền 4 vai trò", group: "Quản trị" },
+    { path: "/users/audit-logs", label: "Nhật ký thao tác", group: "Quản trị" },
     { path: "/settings/general", label: "Cài đặt chung & Thông tin chuỗi MilktyWay", group: "Cài đặt" },
     { path: "/settings/inventory", label: "Cấu hình nguyên tắc kho & Xuất FEFO", group: "Cài đặt" },
     { path: "/settings/sales", label: "Cấu hình bán hàng POS & Kênh trực tuyến", group: "Cài đặt" },

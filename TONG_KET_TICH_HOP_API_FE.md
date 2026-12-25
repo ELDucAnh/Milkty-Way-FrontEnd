@@ -1,10 +1,10 @@
 # MilktyWay · Tổng kết tích hợp API FE nội bộ
 
-**Mốc đối chiếu** · FE `THuong` tại `f427144` kèm thay đổi local sau 8E và các sửa lỗi sau rà soát. BE local tại [`1abcf88`](https://github.com/AnnieEvar/MilktyWay-BE/tree/1abcf88). Phạm vi gồm web nội bộ cho Admin, quản lý chi nhánh, thu ngân và kho. Số liệu của các đợt trước giữ theo mốc nghiệm thu tương ứng.
+**Mốc đối chiếu** · FE `THuong` tại `480cdc0` cùng thay đổi local sau 9A–9F và lượt sửa sau rà soát. BE local tại [`8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/tree/8e3ea25). Phạm vi gồm web nội bộ cho Admin, quản lý chi nhánh, thu ngân và kho. Số liệu của các đợt trước giữ theo mốc nghiệm thu tương ứng.
 
 ## 1. Kết quả và cách đọc
 
-**Đợt 8 đã tích hợp đủ 9/9 API mới** trong [chênh lệch BE từ `287b54f` đến `1abcf88`](https://github.com/AnnieEvar/MilktyWay-BE/compare/287b54f...1abcf88). Cộng theo danh mục kế hoạch nội bộ qua đợt 8, FE đã nối **239/240** cặp. API tùy chọn `POST /catalog/price-quotes` vẫn chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Số 239/240 là phạm vi danh mục, còn bằng chứng kiểm thử được ghi theo từng đợt.
+**Đợt 9 đã tích hợp đủ 14/14 API mới** trong [chênh lệch BE từ `1abcf88` đến `8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/compare/1abcf88...8e3ea25). Cộng theo danh mục kế hoạch nội bộ, FE đã nối **253/254** cặp. API tùy chọn `POST /catalog/price-quotes` chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Kết quả kiểm thử được ghi theo từng đợt.
 
 | Phạm vi | Đã nối / danh mục | Căn cứ |
 |---|---:|---|
@@ -12,13 +12,14 @@
 | Đợt 3A–6 sau bổ sung 7A–7E | 111 / 111 | Lần kiểm tra sau sửa ghi nhận 73 cặp có phản hồi BE local, 38 cặp chỉ có phản hồi giả lập trên Chromium. Mục 7 ghi nguồn cho từng cặp. |
 | Riêng 7A–7E | 35 / 35 | Tập con của 111, cả 35 có phản hồi từ BE local. Không cộng thêm vào tổng. |
 | Đợt 8A–8E | 9 / 9 | 6 API giữ đơn POS và 3 API thay nguyên liệu. Cả 9 có phản hồi từ BE local. Các mở rộng trên route cũ không tăng số đếm. |
-| Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE hiện hành tại mục 4, tách khỏi số 239/240. |
+| Đợt 9A–9F | 14 / 14 | 5 API quầy và bàn giao, 4 API quyền và nhật ký, 2 API OTP và 3 API tệp. Cả 14 có phản hồi thành công từ BE local. |
+| Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE tại mục 4, tách khỏi số 253/254. |
 
 Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1`. Thay đổi ID, tham số lọc hoặc trang không tạo thêm API. Không tính OPTIONS, tài nguyên trang mô phỏng, lời gọi chuẩn bị dữ liệu thử hoặc thao tác chỉ có trên web customer. Bằng chứng một phản hồi thành công chưa bao quát mọi vai trò, trường hợp lỗi và thay đổi trạng thái.
 
 **Tra cứu nhanh** · [Luồng nghiệp vụ](#2-luồng-nghiệp-vụ-đã-tích-hợp) · [Đợt 7](#3-bổ-sung-đợt-7a-đến-7e) · [Giới hạn](#4-giới-hạn-và-phụ-thuộc) · [Chạy và kiểm tra](#5-chạy-và-kiểm-tra) · [120 API nền](#6-danh-mục-120-api-nền) · [111 API mở rộng](#7-đối-chiếu-111-api-mở-rộng)
 
-[Đợt 8A–8E và 9 API mới](#8-tích-hợp-đợt-8a-đến-8e)
+[Đợt 8A–8E](#8-tích-hợp-đợt-8a-đến-8e) · [Đợt 9A–9F và 14 API mới](#9-tích-hợp-đợt-9a-đến-9f)
 
 ## 2. Luồng nghiệp vụ đã tích hợp
 
@@ -104,11 +105,11 @@ Các chứng từ có phiên bản phải dùng phiên bản BE trả về. Khi 
 
 | Khu vực | Hiện trạng và việc còn lại |
 |---|---|
-| POS | Đã nối giữ, tìm, lấy lại, sửa, hủy và chốt giỏ. Khi lấy lại một giỏ có mã rồi bỏ hết mã, BE hiện giữ mã cũ nếu nhận `promotionCodes: []`. FE chặn thao tác giữ lại và giữ nguyên giỏ đang nhập tại quầy. Thanh toán trực tiếp theo báo giá mới vẫn dùng được. Giảm thủ công, VAT và ngăn kéo vật lý còn cần quy tắc hoặc thiết bị. |
-| Nhân sự | Ma trận quyền hiện chỉ phản ánh quy tắc cố định. Chưa cho lưu chính sách toàn vai trò. Quên mật khẩu khi chưa đăng nhập, avatar và logo còn cần hợp đồng phù hợp. Không mở đăng ký nhân viên tự do. |
-| Thu ngân và chứng từ | Chưa có luồng đầy đủ cho tạm ngưng quầy, hai người ký bàn giao, đổi trả theo dòng, nhập lại hàng bán, công nợ, gửi hóa đơn điện tử và in phiếu pha qua thiết bị. |
-| Danh mục và kho | Đã nối ưu tiên, người thao tác và thay nguyên liệu hàng loạt trên công thức. Chứng nhận lô bằng tệp, tên người thao tác ở các nghiệp vụ khác và một số chỉ số giá vốn vẫn cần thêm dữ liệu hoặc quy trình. |
-| Báo cáo và ưu đãi | Danh sách đơn đã dùng doanh thu thuần và lãi gộp theo bộ lọc của BE. Quà SKU riêng và đồng bộ phần quy định viết tay vẫn phụ thuộc hợp đồng. |
+| POS | Giữ, tìm, lấy lại, sửa, hủy và chốt giỏ đã tích hợp. Đợt 9A đã xác nhận giữ lại cùng giỏ sau khi xóa hết mã. Giảm thủ công, VAT và thiết bị quầy còn cần quy tắc hoặc hợp đồng. |
+| Nhân sự | Đã nối ma trận quyền động, nhật ký và OTP. Cần xác nhận SMTP triển khai. |
+| Thu ngân và chứng từ | Đã nối trạng thái quầy và bàn giao hai người. Thu ngân thiếu `users.read` vẫn nhập mã quản lý. Tạm ngưng quầy, đổi trả theo dòng, công nợ, gửi hóa đơn và in qua thiết bị còn phụ thuộc nghiệp vụ. |
+| Danh mục và kho | Đã nối chứng nhận lô, tên người thao tác và báo cáo theo lô. Mẻ `FAILED` đã có bộ lọc và số đếm riêng trong thẻ **Tạm giữ QC**. |
+| Chi phí và ưu đãi | Chi phí vẫn lưu tên tệp. Quà SKU riêng và đồng bộ quy định viết tay còn phụ thuộc hợp đồng. |
 
 Các đề xuất gửi BE nằm trong tài liệu riêng `API_CAN_BE_BO_SUNG.md`. Những đường dẫn đề xuất chưa được tính là API đang chạy.
 
@@ -132,7 +133,7 @@ npm run dev -- --port 1800
 
 Mở [đăng nhập](http://localhost:1800/login). Cấu hình đúng origin FE ở BE. Không ghi thông tin đăng nhập hoặc khóa bí mật vào báo cáo.
 
-- Để thử QR, BE cần migration Payment và quyền truy cập bảng hoàn tiền. Dùng `PAYMENT_MOCK_ENABLED=true` trong môi trường thử, đặt `PAYMENT_PUBLIC_URL` theo origin BE mà thiết bị quét truy cập được. FE kiểm tra tài nguyên mô phỏng hoặc đọc `VITE_PAYMENT_MOCK_ENABLED` nếu được đặt. Đây không phải xác nhận thanh toán tiền thật.
+- FE đã bỏ nút tạo và mở QR mô phỏng từ đợt 9. Xem giao dịch, ghi nhận theo quyền, hoàn tiền và đối soát vẫn gọi BE. FE giữ cảnh báo giao dịch mô phỏng trong môi trường dùng chế độ thử.
 - Khi thử dữ liệu kho hoặc ca, cần chi nhánh, quầy, kho và phân công hợp lệ. Chỉ chạy kịch bản tạo, duyệt, hủy, hoàn hoặc điều chỉnh tồn trên dữ liệu thử riêng.
 - Đường vào thường dùng gồm `/sales/pos`, `/sales`, `/sales/preparation`, `/sales/shifts`, `/sales/returns`, `/invoices`, `/invoices?issued=1`, `/inventory/option-groups`, `/users`, `/reports/sales-report` và `/expenses`. Mục 7 liệt kê thêm các trang đã phát request.
 
@@ -495,7 +496,7 @@ Các route dùng tiền tố `/api/v1`. Bảng ghi phản hồi thành công đ�
 | POS-01 | `POST /pos/drafts` | Giữ giỏ từ POS. Khi mất phản hồi, FE khóa chỉnh sửa và gửi lại cùng nội dung và khóa chống trùng. Hai lần gửi trả cùng ID. | 201, 200 khi gửi lại |
 | POS-02 | `GET /pos/drafts` | Popup Đơn đang giữ, tìm kiếm và phân trang. Bộ đếm dùng tổng của danh sách chưa lọc từ khóa. | 200 |
 | POS-03 | `GET /pos/drafts/:draftId` | Đọc món, mã giảm giá, ghi chú và phiên bản trước khi khôi phục hoặc hủy. | 200 |
-| POS-04 | `PATCH /pos/drafts/:draftId` | Sửa số lượng và giữ lại cùng ID với `lockVersion`. Xóa hết mã giảm giá vẫn vướng hợp đồng BE ở mục 4. | 200 |
+| POS-04 | `PATCH /pos/drafts/:draftId` | Sửa số lượng và giữ lại cùng ID với `lockVersion`. Giới hạn xóa mã của đợt 8 đã được xử lý và kiểm tra lại ở đợt 9A. | 200 |
 | POS-05 | `POST /pos/drafts/:draftId/resume` | Khôi phục giỏ và báo giá, sau đó chốt đơn với ID giỏ. Hai quầy cùng lấy thì quầy còn lại nhận lỗi 409. | 200 |
 | POS-06 | `POST /pos/drafts/:draftId/discard` | Hủy giỏ theo lý do và phiên bản, rồi tải lại danh sách và bộ đếm. | 200 |
 | RCP-01 | `POST /catalog/recipes/substitutions/preview` | Kiểm tra thay nguyên liệu theo danh sách công thức được chọn. Trả lượng, giá vốn nếu có và lỗi theo dòng. FE chặn tiếp tục khi có dòng khác đơn vị. | 201 |
@@ -522,3 +523,42 @@ Mã gọi và điểm vào của màn [POS](src/pages/sales/PosTerminalPage.tsx)
 - `npm run build:react` và 19 tệp `scripts/*.test.mjs` đều đạt.
 - Chromium với BE local đã chạy lại các luồng POS, COD, công thức, thay nguyên liệu, chi phí, danh mục, khuyến mãi, hoàn tiền và CSV. Lỗi mất phản hồi khi giữ đơn được thử bằng request ghi thật, sau đó ngắt phản hồi về Chromium. Ca đóng, giá đổi, món bị khóa và bản xem trước hết hạn gồm các tình huống giả lập phản hồi.
 - Chưa kiểm chứng hết hạn giữ giỏ 15 phút theo thời gian thực, đầy đủ tác động phụ lên kho, điểm, KDS hoặc hành vi trên môi trường triển khai. Thanh toán QR thử vẫn dùng chế độ mô phỏng của BE.
+
+## 9. Tích hợp đợt 9A đến 9F
+
+### 14 API mới
+
+Các route dùng tiền tố `/api/v1`. Mã HTTP bên dưới là phản hồi thành công đã ghi nhận trên BE local với dữ liệu thử.
+
+| Đợt | Phương thức và đường dẫn | Luồng sử dụng | HTTP |
+|---|---|---|---:|
+| 9B | `GET /pos-terminals/:id/status` | Trạng thái quầy trên POS và quản lý ca | 200 |
+| 9B | `GET /cash-shifts/:id/handover-preview` | Xem biên bản, tiền dự kiến và giao dịch chờ | 200 |
+| 9B | `POST /cash-shifts/:id/handover/request` | Gửi bàn giao và chọn người xác nhận | 200 |
+| 9B | `POST /cash-shifts/:id/handover/withdraw` | Rút yêu cầu đang chờ | 200 |
+| 9B | `POST /cash-shifts/:id/handover/confirm` | Quản lý xác nhận và đếm lại khi vượt ngưỡng | 200 |
+| 9C | `GET /permissions/matrix` | Đọc quyền hiện hành, mặc định và ô khóa | 200 |
+| 9C | `PATCH /permissions/matrix` | Lưu ô thay đổi, phát hiện phiên bản cũ | 200 |
+| 9C | `POST /permissions/matrix/reset` | Khôi phục quyền mặc định | 200 |
+| 9C | `GET /audit-logs` | Tra nhật ký theo bộ lọc và phạm vi | 200 |
+| 9D | `POST /auth/password-reset/request` | Gửi và gửi lại OTP qua email nhân viên | 202 |
+| 9D | `POST /auth/password-reset/confirm` | Đặt mật khẩu mới bằng OTP | 204 |
+| 9E | `POST /files` | Tải avatar, logo, chứng từ nhập và chứng nhận lô | 201 |
+| 9E | `GET /files/:id` | Xem ảnh và tải tệp theo quyền | 200 |
+| 9E | `DELETE /files/:id` | Dọn tệp tạm khi BE từ chối lưu hồ sơ | 204 |
+
+### Hoàn thiện luồng và giao diện
+
+- **9A** · Giữ lại cùng giỏ sau khi xóa hết mã giảm giá bằng `promotionCodes: []`. Chốt quyền quản lý PO cho Admin, giữ quyền nhận hàng theo phân công và áp dụng `RETURN_ONLY` cho lô cách ly trả NCC. Trang Lô sản xuất đếm **Không đạt QC** theo trạng thái `FAILED` từ toàn bộ các trang của `GET /inventory/batches` trong phạm vi tài khoản. Bộ lọc và tìm kiếm chỉ thay đổi danh sách. Mẻ lỗi được tính riêng với mẻ tạm giữ và mẻ đạt.
+- **9B** · FE kiểm tra lại biên bản trước khi gửi bàn giao. Nếu tiền, trạng thái hoặc giao dịch chờ thay đổi, FE dừng gửi và tải lại số liệu. Đã bỏ nút tạo và mở QR mô phỏng cùng các nút đổi trạng thái quầy chưa có API.
+  - Người gửi có thể rút yêu cầu đang chờ. Quản lý có quyền xác nhận thấy **Chờ tôi xác nhận** và được ưu tiên mở ca được giao theo ID tài khoản. Chỉ quản lý được chỉ định có thể **Xác nhận và đóng ca**. Khi lệch trên 20.000 đ phải xác nhận đã đếm lại.
+  - Thu ngân thiếu `users.read` dán mã do quản lý cung cấp từ mục **Mã xác nhận của tôi**. Quy tắc một quầy mỗi chi nhánh, danh sách quản lý theo ca và trả phiếu đếm lại được ghi ở [mục 2 của danh sách gửi BE](API_CAN_BE_BO_SUNG.md#2-p0--quầy-và-bàn-giao-ca).
+- **9C** · Đồng bộ quyền hiệu lực cho menu, URL và nút. Đã sửa sidebar Cài đặt. Chung, Bán hàng và Thông báo chỉ hiện với Admin có quyền. Kho và Thu mua cần quyền đọc cài đặt và kho. Đã tách quyền duyệt kiểm kê, đối soát và quản lý kế hoạch phân phối khỏi quyền quản lý PO.
+- **9D–9E** · Đặt lại mật khẩu bằng OTP có đếm ngược gửi lại và thông báo lỗi. Giới hạn tệp FE là 5 MB theo mặc định BE. Lỗi upload 413 hiển thị hướng dẫn chọn tệp nhỏ hơn. Chi phí vẫn lưu tên tệp, chờ hợp đồng liên kết tệp.
+- **9F** · Tra lịch nhận theo kho, ngày, ca và ngoại lệ ngay cả khi chỉ có quyền đọc. Điều chuyển hiển thị lượng thiếu, người giao, nhận và xử lý chênh lệch, kèm kiểm tra phiên bản. Màn ca, mẻ, kiểm kê, đối soát và điều chuyển lấy tên người thao tác từ BE. Báo cáo tồn theo kỳ hỗ trợ gộp theo lô qua `groupBy=LOT`.
+
+### Kiểm thử và giới hạn
+
+- Build và **23/23 tệp test** đạt sau sửa. Chromium kiểm tra các nhóm 9A–9F, ghi nhận đủ 14 API, đối chiếu tồn theo mặt hàng và lô, thử bố cục ở 1366 và 390 px. Lượt bàn giao có giao dịch mới 39.000 đ đã xác nhận FE chặn số cũ và gửi thành công sau khi nhập lại.
+- Quản lý đã duyệt kiểm kê độc lập trên Chromium. Lượt đối soát và phân phối bổ sung gặp dữ liệu ca trùng, sau đó bị hệ thống duyệt tự động chặn lần chạy lại vì workspace hết credit. Điều kiện hiển thị, quyền và nội dung request đã được kiểm tra bằng Node. Hai thao tác ghi này chưa được xác nhận lại từ đầu đến cuối trên trình duyệt.
+- OTP dùng hộp thư phát triển, với phản hồi giả lập cho hết hạn và giới hạn xác nhận. Tệp đã thử với dịch vụ lưu trữ cục bộ. BE local chính trả `503 FILES_UNAVAILABLE`. SMTP ngoài và R2 thật chưa được xác nhận.

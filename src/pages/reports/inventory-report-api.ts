@@ -15,6 +15,9 @@ export function periodError({ dateFrom, dateTo }: Period) {
 
 export type StockPeriod = {
   warehouseId: string;
+  warehouseName?: string;
+  lotId?: string | null;
+  lotCode?: string | null;
   inventoryItemId: string;
   code: string;
   name: string;
@@ -74,6 +77,8 @@ function pages<T>(path: string, period: Period) {
   return allOperationRows<T>((page, size) => operationPage("/inventory/" + path, page, period, size));
 }
 export const stockPeriod = (period: Period) => pages<StockPeriod>("reports/stock", period);
+export const stockPeriodPage = (period: Period, page: number, groupBy: "ITEM" | "LOT", lotId = "") =>
+  operationPage<StockPeriod>("/inventory/reports/stock", page, { ...period, groupBy, lotId });
 export const supplierScores = (period: Period) => pages<Scorecard>("reports/suppliers", period);
 export async function purchaseReport(period: Period) {
   const [totals, receipts, orders] = await Promise.all([

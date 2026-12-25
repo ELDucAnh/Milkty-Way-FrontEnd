@@ -2,7 +2,12 @@ import { formatQuantity } from "../shared/formatters";
 import DataTable from "../../components/common/DataTable";
 import { useCallback, useState } from "react";
 import { formatDateTime } from "../../utils/format";
-import { operationPage } from "../shared/operations-api";
+import DatePicker from "../../components/common/DatePicker";
+import { Link } from "react-router-dom";
+import { canVisit } from "../../utils/auth";
+import { canOperate, operationPage } from "../shared/operations-api";
+import { AttachmentDownload, AttachmentInput } from "../../components/shared/PrivateAttachment";
+import { withPrivateUpload } from "../shared/private-files-api";
 import { vietnamToday } from "../reports/report-api";
 import { postInventory, purchaseRights, validQty } from "../purchases/purchase-api";
 import { InventoryError, useInventoryQuery } from "./inventory-ui";
@@ -10,6 +15,11 @@ import { getLot, setQuality, stockError, type Lot } from "./stock-api";
 import { useStockSave } from "./useStockSave";
 
 type Movement = {
+  warehouseId?: string;
+  lotCode?: string;
+  baseUnit?: string;
+  shift?: string | null;
+  cashShiftId?: string | null;
   id: string;
   createdAt: string;
   kind: string;
@@ -24,6 +34,8 @@ const types: Record<string, string> = {
   TRANSFER_IN: "Nhập chuyển",
   TRANSFER_OUT: "Xuất chuyển",
   PRODUCTION: "Sản xuất",
+  PRODUCTION_OUTPUT: "Nhập thành phẩm",
+  COUNT: "Kiểm kê",
   ADJUSTMENT: "Điều chỉnh",
   RETURN: "Trả hàng",
 };
@@ -34,15 +46,28 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
     stockError,
   );
   const [page, setPage] = useState(1);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const validDates = !dateFrom || !dateTo || dateFrom <= dateTo;
   const history = useInventoryQuery(
-    useCallback(() => operationPage<Movement>("/inventory/movements", page, { lotId: id }, 10), [id, page]),
+    useCallback(() => validDates
+      ? operationPage<Movement>("/inventory/movements", page, { lotId: id, dateFrom, dateTo }, 10)
+      : Promise.resolve(null), [id, page, dateFrom, dateTo, validDates]),
     stockError,
   );
   const lot = detail.data;
   const [mode, setMode] = useState("");
+  const [certificate, setCertificate] = useState<File | null>(null);
+  const [removeCertificate, setRemoveCertificate] = useState(false);
+  const canUseFiles = canOperate("files.use");
   const save = useStockSave();
-  const refresh = () => {
+  function closeForm() {
     setMode("");
+    setCertificate(null);
+    setRemoveCertificate(false);
+  }
+  const refresh = () => {
+    closeForm();
     setPage(1);
     detail.reload();
     history.reload();
@@ -65,6 +90,8 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
           <p>
             Khả dụng {formatQuantity(lot.available)} {lot.baseUnit} · Giữ chỗ {formatQuantity(lot.reservedQuantity)} {lot.baseUnit}
           </p>
+          {canUseFiles && lot.certificateFileId && <AttachmentDownload
+            id={lot.certificateFileId} name={lot.code} label="Tải chứng nhận lô" />}
           {purchaseRights().receive &&
             (!mode ? (
               <div className="flex flex-wrap gap-2">
@@ -101,12 +128,14 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
                   void save.run(
                     () =>
                       quality
-                        ? setQuality(id, {
+                        ? withPrivateUpload(certificate, "LOT_CERTIFICATE", uploadedId => setQuality(id, {
                             lockVersion,
                             reason,
                             quality: state,
                             isLocked: data.has("locked"),
-                          })
+                            ...(uploadedId ? { certificateFileId: uploadedId } :
+                              removeCertificate ? { certificateFileId: null } : {}),
+                          }))
                         : postInventory("issues", { lotId: id, lockVersion, reason, kind: mode, quantity }),
                     refresh,
                   );
@@ -131,6 +160,15 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
                       <label>
                         <input type="checkbox" name="locked" defaultChecked={lot.isLocked} /> Khóa lô
                       </label>
+                      {canUseFiles && <>
+                        <AttachmentInput label="Tệp chứng nhận lô" file={certificate} onChange={file => {
+                          setCertificate(file);
+                          if (file) setRemoveCertificate(false);
+                        }} />
+                        {lot.certificateFileId && !certificate && <label className="form-label">
+                          <input type="checkbox" checked={removeCertificate} onChange={e => setRemoveCertificate(e.target.checked)} /> Gỡ chứng nhận khỏi lô
+                        </label>}
+                      </>}
                     </>
                   ) : (
                     <label className="form-label">
@@ -151,7 +189,7 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
                     <input name="reason" required pattern=".*\S.*" maxLength={1000} className="form-input" />
                   </label>
                   <div className="flex justify-end gap-2">
-                    <button type="button" className="btn btn-secondary" onClick={() => setMode("")}>
+                    <button type="button" className="btn btn-secondary" onClick={closeForm}>
                       Đóng
                     </button>
                     <button className={mode === "WASTE" ? "btn btn-danger" : "btn btn-primary"}>
@@ -169,7 +207,16 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
       )}
       <h3 className="font-semibold">Lịch sử biến động</h3>
       <InventoryError message={history.error} retry={history.reload} />
-      <DataTable<Movement>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label className="form-label">Biến động từ ngày
+          <DatePicker value={dateFrom} max={dateTo || undefined} onChange={e => { setDateFrom(e.target.value); setPage(1); }} />
+        </label>
+        <label className="form-label">Biến động đến ngày
+          <DatePicker value={dateTo} min={dateFrom || undefined} onChange={e => { setDateTo(e.target.value); setPage(1); }} />
+        </label>
+      </div>
+      {!validDates && <p role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
+      {validDates && <DataTable<Movement>
         stackOnMobile
         data={history.data?.data}
         rowKey={(m) => m.id}
@@ -184,11 +231,17 @@ export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => voi
         columns={[
           { id: "time", header: "Thời điểm", render: (m) => formatDateTime(m.createdAt) },
           { id: "type", header: "Loại", render: (m) => types[m.kind] ?? m.kind },
-          { id: "quantity", header: "Số lượng", render: (m) => formatQuantity(m.quantity) },
+          { id: "quantity", header: "Số lượng", render: (m) => `${formatQuantity(m.quantity)} ${m.baseUnit ?? lot?.baseUnit ?? ""}` },
           { id: "balance", header: "Tồn sau", render: (m) => formatQuantity(m.balanceAfter) },
-          { id: "reference", header: "Tham chiếu", render: (m) => m.referenceId },
+          { id: "reference", header: "Tham chiếu", render: m => <>
+            {m.lotCode && <div>{lot?.warehouseName ?? "—"} · {m.lotCode}</div>}
+            {m.cashShiftId && canVisit("/sales/shifts")
+              ? <Link className="underline" to={`/sales/shifts?shiftId=${m.cashShiftId}`}>{m.shift || "Xem ca bán"}</Link>
+              : <span>{m.shift ?? "—"}</span>}
+            <div className="text-xs break-all text-[var(--muted)]">{m.referenceId}</div>
+          </> },
         ]}
-      />
+      />}
     </section>
   );
 }

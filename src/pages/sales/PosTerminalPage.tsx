@@ -10,7 +10,7 @@ import { canAtBranch, checkLogin, currentStaff } from "../../utils/auth";
 import { ApiError, getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
 import { counterLabel } from "../../utils/counters";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { allOperationRows, operationPage } from "../shared/operations-api";
+import { getTerminalStatus, terminalStatusLabel } from "./cash-handover-api";
 import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
@@ -88,7 +88,6 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   const [note, setNote] = useState(recovery.pending?.note ?? "");
   const [holding, setHolding] = useState(false);
   const [retryHold, setRetryHold] = useState<CheckoutAttempt | null>(null);
-  const [draftHadCodes, setDraftHadCodes] = useState(false);
   const loadDrafts = useCallback(() => listDrafts(branchId), [branchId]);
   const drafts = useInventoryQuery(loadDrafts, posOrderError, true);
   useEffect(() => {
@@ -101,7 +100,6 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     setNote("");
     setChannel(POS_CHANNEL);
     setRetryHold(null);
-    setDraftHadCodes(false);
   }
 
   const [priceReview, setPriceReview] = useState(false);
@@ -114,10 +112,18 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   const [quoting, setQuoting] = useState(false);
   const quoteInFlight = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const loadShift = useCallback(() => allOperationRows<{ id: string; terminalId: string }>((page, size) =>
-    operationPage("/cash-shifts", page, { branchId, status: "OPEN" }, size)), [branchId]);
-  const shifts = useInventoryQuery(loadShift);
-  const activeShift = shifts.data?.find((shift) => shift.terminalId === terminalId);
+  const loadShift = useCallback(() => terminalId ? getTerminalStatus(terminalId) : Promise.resolve(null), [terminalId]);
+  const shifts = useInventoryQuery(loadShift, undefined, true);
+  const terminalState = shifts.data?.status;
+  const activeShift = terminalState === "OPEN" ? shifts.data?.shift : null;
+  const reloadShift = shifts.reload;
+  useEffect(() => {
+    if (!terminalId) return;
+    const refresh = () => { if (!document.hidden) reloadShift(); };
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [terminalId, reloadShift]);
   const needsPriceReview = priceReview || Boolean(cart.quote?.lines.some(line => line.priceChanged));
   const promotionError = promotionRejection(cart.quote);
   const cartLocked = Boolean(pending || retryHold) || checkingOut || holding;
@@ -187,11 +193,6 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
 
   async function holdCart() {
     if (pending || checkingOut || holding || !cart.items.length || recovery.error || checkoutInFlight.current || quoteInFlight.current) return;
-    // PATCH currently treats [] as "keep existing codes".
-    if (draft && draftHadCodes && !promotionCodes.length) {
-      toast.warning("Máy chủ chưa hỗ trợ xóa hết mã khi giữ lại đơn. Giỏ vẫn ở quầy. Hãy thanh toán trực tiếp hoặc chọn mã khác.");
-      return;
-    }
     checkoutInFlight.current = true;
     setHolding(true);
     let attempt = retryHold;
@@ -231,7 +232,6 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     const { draft: saved, quote } = result;
     setCart({ items: restoredLines(result), quote });
     setDraft({ id: saved.id, lockVersion: saved.lockVersion });
-    setDraftHadCodes(saved.promotionCodes.length > 0);
     setChannel(saved.channel);
     setNote(saved.note);
     setCustomerPhone(saved.customerPhone ?? "");
@@ -319,6 +319,22 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       if (quote.totalVnd === 0 && (payment.method !== "CASH" || payment.tenderedVnd !== 0)) return;
       if (quote.totalVnd > MAX_POS_MONEY || (payment.method === "CASH" &&
         (!Number.isSafeInteger(payment.tenderedVnd) || payment.tenderedVnd < quote.totalVnd || payment.tenderedVnd > MAX_POS_MONEY))) return;
+      checkoutInFlight.current = true;
+      setCheckingOut(true);
+      try {
+        const current = await getTerminalStatus(terminalId);
+        if (current.status !== "OPEN" || current.shift?.id !== activeShift.id) {
+          reloadShift();
+          setCheckoutError("Ca đã thay đổi. Kiểm tra trạng thái quầy trước khi thanh toán.");
+          return;
+        }
+      } catch (error) {
+        setCheckoutError(posOrderError(error));
+        return;
+      } finally {
+        checkoutInFlight.current = false;
+        setCheckingOut(false);
+      }
       try {
         attempt = {
           ...preparePosCheckout({ terminalId, channel, draft, lines: items, customerPhone, promotionCodes, note, payment, expectedTotalVnd: quote.totalVnd }),
@@ -405,7 +421,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
           <h1 className="page-title mb-0">Bán hàng tại quầy (POS)</h1>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            {counterLabel(counterId)}{activeShift ? " đang hoạt động" : ""}
+            {counterLabel(counterId)}{terminalState ? " · " + terminalStatusLabel[terminalState] : ""}
           </span>
         </div>
       </div>
@@ -416,7 +432,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6" /></svg>
           Danh sách đơn
         </Link>
-        <Link to="/sales/shifts" className="btn btn-secondary">{checkLogin() === "cashier" ? "Chốt ca" : "Quản lý ca"}</Link>
+        <Link to="/sales/shifts" className="btn btn-secondary">{checkLogin() === "cashier" ? "Bàn giao ca" : "Quản lý ca"}</Link>
         <button className="btn btn-secondary" onClick={() => toast.info("Chưa kết nối thiết bị ngăn kéo tiền.")}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="4" width="20" height="16" rx="2" /><line x1="6" y1="12" x2="18" y2="12" /><circle cx="12" cy="16" r="1" /></svg>
           Mở ngăn kéo tiền
@@ -430,7 +446,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
         <div>
           <span className="badge badge-gray">{menu ? "Đã kết nối" : menuError ? "Mất kết nối" : "Chưa xác định kết nối"}</span>
           <span className="text-sm text-[var(--muted)]">
-            {branchCode} · {counterLabel(counterId)} · {activeShift?.id ?? (shifts.loading || shifts.error ? "—" : "Chưa mở ca")}
+            {branchCode} · {counterLabel(counterId)} · {terminalState ? terminalStatusLabel[terminalState] : "—"}
           </span>
         </div>
       </div>

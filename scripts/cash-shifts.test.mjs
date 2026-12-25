@@ -71,7 +71,9 @@ const render = (component,url) => renderToStaticMarkup(React.createElement(Memor
 login(manager.email);
 const receiptUrl = render(Inbox,'/stores/shift-reconciliation').match(/href="([^"]*shiftId=[^"]+)"/)?.[1];
 assert.equal(receiptUrl, '/sales/shifts?shiftId=' + shift.id);
-assert(render(Shifts,receiptUrl).includes('ĐÃ CHỐT CA'));
+// A legacy local receipt must never appear as a server shift, even in the same branch.
+assert(!render(Shifts,receiptUrl).includes('ĐÃ CHỐT CA'));
+assert(render(Shifts,receiptUrl).includes('Không tìm thấy biên bản'));
 login('ha.tt@milktyway.vn');
 assert(!render(Inbox,'/stores/shift-reconciliation').includes(receiptUrl));
 assert(render(Shifts,receiptUrl).includes('Không tìm thấy biên bản'));

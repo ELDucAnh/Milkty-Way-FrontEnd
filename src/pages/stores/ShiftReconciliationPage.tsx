@@ -30,6 +30,7 @@ import { isCashier, isWarehouse, scopedBranch } from "../../utils/auth";
 import { purchaseRights, validQty, difference } from "../purchases/purchase-api";
 import { vietnamToday } from "../reports/report-api";
 import {
+  canApproveCount,
   loadCounting,
   getRecord,
   changeRecord,
@@ -38,7 +39,7 @@ import {
   type Count,
   type Entry,
 } from "../inventory/count-api";
-import { useFlowAction, staffName } from "../inventory/workflow-api";
+import { useFlowAction } from "../inventory/workflow-api";
 import { formatCurrency, formatDate, sumBy } from "../shared/formatters";
 type ReconciliationStatus = Lowercase<Reconciliation["status"]>;
 type ReconciliationLine = Entry & { theoretical: string | null; stale: boolean };
@@ -163,8 +164,12 @@ export default function ShiftReconciliationPage() {
       (w) => w.kind === "COUNTER" && w.isActive && (!branchScope || branchCode(w.id) === branchScope),
     ) ?? [];
   const firstCounter = counters.find((w) => activeBranch === "ALL" || branchCode(w.id) === activeBranch);
-  const canOperateBranch = !!firstCounter && rights.read && !isCashier();
-  const staffLabel = (id: string) => signers.find((u) => u.id === id)?.fullName ?? staffName(id);
+  const canReconcile = rights.read && canOperate("inventory.reconcile");
+  const canApprove = !!data && canApproveCount(rights, data.countApproval);
+  const canOperateBranch = !!firstCounter && canReconcile && !isCashier();
+  const openerLabel = editingRec && form.opener === editingRec.openerId
+    ? editingRec.openerName?.trim() || "—"
+    : signers.find((u) => u.id === form.opener)?.fullName || "—";
   const selectedWarehouse = counters.find((w) => w.id === form.storeId);
   const formStaff = [
     ...new Map(
@@ -183,7 +188,7 @@ export default function ShiftReconciliationPage() {
         .map((u) => [u.id, { id: u.id, name: u.fullName, role: staffRoleLabels[u.role] }]),
     ).values(),
   ];
-  const owns = (row: Reconciliation) => rights.admin || row.countedBy === manager?.id;
+  const owns = (row: Reconciliation) => canReconcile && (rights.admin || row.countedBy === manager?.id);
   const scopedReconciliations = (data?.records ?? [])
     .filter((row) => activeBranch === "ALL" || branchCode(row.warehouseId) === activeBranch)
     .map((row) => {
@@ -200,9 +205,9 @@ export default function ShiftReconciliationPage() {
         shift: row.shift,
         note: row.note,
         status: row.status.toLowerCase() as ReconciliationStatus,
-        opener: staffLabel(row.openerId),
-        counter: staffLabel(row.countedBy),
-        approver: row.approvedBy ? staffLabel(row.approvedBy) : "Chưa duyệt",
+        opener: row.openerName?.trim() || "—",
+        counter: row.countedByName?.trim() || "—",
+        approver: row.approvedBy ? row.approvedByName?.trim() || "—" : "Chưa duyệt",
         handoverMismatchReason: row.handoverReason,
         lines,
         hidden,
@@ -289,7 +294,7 @@ export default function ShiftReconciliationPage() {
   }
   const isFormMismatch = form.opener !== form.counter || (!readOnlyView && form.opener !== manager?.id);
   function saveRecord(status: "draft" | "pending") {
-    if (readOnlyView || !manager || !selectedWarehouse) return;
+    if (readOnlyView || !canReconcile || !manager || !selectedWarehouse) return;
     if (!form.opener || (isFormMismatch && !form.handoverMismatchReason.trim()))
       return toast.error("Kiểm tra người mở ca và lý do bàn giao.");
     if (form.lines.some((l) => l.stale && !l.counted))
@@ -328,6 +333,7 @@ export default function ShiftReconciliationPage() {
     );
   }
   function act(row: Reconciliation, action: "approve" | "withdraw" | "delete") {
+    if (action === "approve" ? !canApprove : !owns(row)) return;
     void run(
       () => changeRecord(row, action),
       {
@@ -689,7 +695,7 @@ export default function ShiftReconciliationPage() {
                                 )}
                               {rec.status === "pending" &&
                                 !rec.stale &&
-                                data?.canApprove &&
+                                canApprove &&
                                 rec.row.countedBy !== manager?.id &&
                                 rec.lines.every((c) => c.countedBy !== manager?.id) && (
                                   <ConfirmInline
@@ -856,12 +862,12 @@ export default function ShiftReconciliationPage() {
               >
                 {!formStaff.some((s) => s.id === form.opener) && (
                   <option value={form.opener} disabled>
-                    {staffLabel(form.opener)}
+                    {openerLabel}
                   </option>
                 )}
                 {formStaff.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.role})
+                    {editingRec?.openerId === s.id ? openerLabel : `${s.name} (${s.role})`}
                   </option>
                 ))}
               </select>
@@ -872,7 +878,9 @@ export default function ShiftReconciliationPage() {
                 Người đóng / Kiểm kê *
               </label>
               <select id="rec-counter" className="form-input form-select" disabled value={form.counter}>
-                <option value={form.counter}>{staffLabel(form.counter)}</option>
+                <option value={form.counter}>
+                  {editingRec ? editingRec.countedByName?.trim() || "—" : manager?.fullName || "—"}
+                </option>
               </select>
             </div>
 
@@ -882,7 +890,7 @@ export default function ShiftReconciliationPage() {
               </label>
               <select id="rec-approver" className="form-input form-select" disabled value={form.approver}>
                 <option value={form.approver}>
-                  {form.approver ? staffLabel(form.approver) : "Chưa duyệt"}
+                  {form.approver ? editingRec?.approvedByName?.trim() || "—" : "Chưa duyệt"}
                 </option>
               </select>
             </div>
@@ -892,7 +900,7 @@ export default function ShiftReconciliationPage() {
           {isFormMismatch && (
             <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/20 p-3 space-y-2">
               <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
-                Người mở ca ({staffLabel(form.opener)}) khác người kiểm kê hoặc người cập nhật. Vui lòng ghi
+                Người mở ca ({openerLabel}) khác người kiểm kê hoặc người cập nhật. Vui lòng ghi
                 lý do bàn giao.
               </div>
               {!readOnlyView && (

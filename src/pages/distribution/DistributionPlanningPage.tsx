@@ -71,7 +71,8 @@ const PLAN_STATUS_TONE: Record<DistributionPlan["status"], PillTone> = {
 
 export default function DistributionPlanningPage() {
   const toast = useToast();
-  const { actor, manage, read } = purchaseRights();
+  const { actor, read } = purchaseRights();
+  const canManagePlans = read && (actor?.role === "ADMIN" || actor?.role === "BRANCH_MANAGER");
 
   const today = getTodayISO();
 
@@ -347,9 +348,11 @@ export default function DistributionPlanningPage() {
     );
   }
   function handlePromoteToFixed(ov: TemporaryPlanOverride) {
+    if (!canManagePlans) return;
     void run(() => transition("plan-overrides", ov, "promote"), "Đã chuyển thành định mức cố định");
   }
   function handleExpireOverride(ov: TemporaryPlanOverride) {
+    if (!canManagePlans) return;
     void run(() => transition("plan-overrides", ov, "expire"), "Đã kết thúc điều chỉnh");
   }
   function editFixed(storeId: string, ingredientId: string) {
@@ -364,6 +367,7 @@ export default function DistributionPlanningPage() {
   }
   function handleSaveFixedPlan(e: FormEvent) {
     e.preventDefault();
+    if (!canManagePlans) return;
     const { storeId, ingredientId, fixedCupsPerDay, fixedQuantity, lockVersion } = fixedForm;
     if (!validTarget(storeId, ingredientId) || !validCups(fixedCupsPerDay) || !validQty(fixedQuantity))
       return toast.error("Kiểm tra kho, nguyên liệu và định mức.");
@@ -408,7 +412,7 @@ export default function DistributionPlanningPage() {
     void run(() => transition("plans", plan, "submit"), "Đã gửi duyệt");
   }
   function handleApproveShiftPlan(plan: DistributionPlan) {
-    if (!manage || plan.createdBy === actor?.id || busy) return;
+    if (!canManagePlans || plan.createdBy === actor?.id || busy) return;
     const lines = plan.lines.map(line => ({ id: line.id, approvedQuantity: String(line.quantity) }));
     if (!lines.every(line => validQty(line.approvedQuantity))) return toast.error("Số lượng đề xuất không hợp lệ.");
     void run(() => transition("plans", plan, "approve", { lines }), "Đã phê duyệt kế hoạch");
@@ -505,7 +509,7 @@ export default function DistributionPlanningPage() {
           {read && actor?.role !== "POS_STAFF" && <ShortageInbox ingredients={data.ingredients} />}
           {canEditPlans && (
             <>
-              {manage && (
+              {canManagePlans && (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -681,7 +685,7 @@ export default function DistributionPlanningPage() {
                           </strong>{" "}
                           ({formatDate(ov.startDate)} → {formatDate(ov.endDate)}) · Lý do: “{ov.reason}”
                         </span>
-                        {manage && (
+                        {canManagePlans && (
                           <ConfirmInline
                             triggerLabel="Biến thành cố định"
                             confirmText={`Cộng +${formatNumber(ov.extraQuantity)} vào định mức ngày?`}
@@ -689,7 +693,7 @@ export default function DistributionPlanningPage() {
                             onConfirm={() => handlePromoteToFixed(ov)}
                           />
                         )}
-                        {manage && (
+                        {canManagePlans && (
                           <ConfirmInline
                             triggerLabel="Kết thúc sớm"
                             confirmText="Hủy phần tăng tạm thời?"
@@ -1182,7 +1186,7 @@ export default function DistributionPlanningPage() {
                             Gửi duyệt
                           </button>
                         )}
-                        {plan.status === "pending" && manage && plan.createdBy !== actor?.id && (
+                        {plan.status === "pending" && canManagePlans && plan.createdBy !== actor?.id && (
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"

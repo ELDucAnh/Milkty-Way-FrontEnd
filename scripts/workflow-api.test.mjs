@@ -123,6 +123,13 @@ assert.deepEqual((await api.loadHistory()).map((x) => x.actionType).sort(), [
 ]);
 await api.saveFlow("fixed-plans", { lockVersion: null }, "PUT");
 assert.deepEqual(calls.at(-1), ["fixed-plans", "PUT", { lockVersion: null }]);
+for (const action of ["promote", "expire"]) {
+  await api.transition("plan-overrides", { id: "override", lockVersion: 4 }, action);
+  assert.deepEqual(calls.at(-1), ["plan-overrides/override/" + action, "POST", { lockVersion: 4 }]);
+}
+const lines = [{ id: "item", approvedQuantity: "3.25" }];
+await api.transition("plans", { id: "shift", lockVersion: 3 }, "approve", { lines });
+assert.deepEqual(calls.at(-1), ["plans/shift/approve", "POST", { lockVersion: 3, lines }]);
 await api.transition("transfers", ticket, "receive", {
   lines: [{ id: "line", receivedQuantity: "0" }],
   reason: "short",

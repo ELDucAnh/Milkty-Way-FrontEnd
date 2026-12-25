@@ -30,7 +30,7 @@ const titles = {
   refunds: "Ghi nhận tiền hoàn",
   return: "Lập phiếu trả",
 };
-const settlements = { CREDIT: "Giảm trừ", REPLACEMENT: "Đổi hàng" };
+const settlements = { CREDIT: "Giảm trừ", REPLACEMENT: "Đổi hàng", RETURN_ONLY: "Chỉ trả hàng cách ly" };
 const states = { DRAFT: "Bản nháp", CONFIRMED: "Đã xác nhận", CANCELLED: "Đã hủy" };
 const sourceName = (s: Source) =>
   [s.receipt, s.lot?.itemName, s.lot?.code, s.qualityAtReceipt === "QUARANTINE" ? "Cách ly" : ""]
@@ -55,7 +55,7 @@ export default function PurchaseDetails({
     useCallback(async () => (view.returnId ? getReturn(view.returnId) : null), [view.returnId]),
     stockError,
   );
-  const { actor, admin, manage, receive } = purchaseRights();
+  const { actor, admin, manage, read } = purchaseRights();
   const reload = () => {
     setView({});
     detail.reload();
@@ -85,7 +85,7 @@ export default function PurchaseDetails({
   const canCancel = manage && order && ["DRAFT", "PLACED"].includes(order.status) && Number(order.paid) === 0;
   const canPay = manage && active && Number(order.debtVnd) > 0;
   const canRefund = manage && active && Number(order.refundDueVnd) > 0;
-  const canReturn = (manage || receive) && active && available.length > 0;
+  const canReturn = read && active && available.length > 0;
   const { min: minPaid, max: maxPaid } = order ? paymentLimits(order) : { min: 0, max: 0 };
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,18 +112,21 @@ export default function PurchaseDetails({
       write(path, { ...common, code, amount }, "Đã ghi nhận tiền hoàn.");
     }
     if (action === "return" && canReturn) {
-      const lines = [];
+      const settlement = field("settlement");
+      if (!(settlement in settlements)) return toast.warning("Chọn phương án trả hàng.");
+      const lines: { receiptLineId: string; quantity: string }[] = [];
       for (const s of available) {
         const quantity = field(s.id);
         if (!quantity) continue;
         if (!validQty(quantity) || Number(quantity) <= 0 || Number(quantity) > s.available)
           return toast.warning("Kiểm tra lượng trả của lô " + s.lot?.code + ".");
+        if ((s.qualityAtReceipt === "QUARANTINE") !== (settlement === "RETURN_ONLY"))
+          return toast.warning("Chọn “Chỉ trả hàng cách ly” cho lô cách ly. Lập phiếu riêng cho hàng đạt.");
         lines.push({ receiptLineId: s.id, quantity });
       }
       if (!lines.length || lines.length > 100) return toast.warning("Chọn từ 1 đến 100 dòng để trả.");
-      write(
-        "supplier-returns",
-        { purchaseOrderId: id, code, reason, settlement: field("settlement"), lines },
+      void run(
+        () => postInventory("supplier-returns", { purchaseOrderId: id, code, reason, settlement, lines }),
         "Đã tạo phiếu trả nháp.",
       );
     }
@@ -200,6 +203,7 @@ export default function PurchaseDetails({
                         <option value="">Chọn phương án</option>
                         <option value="CREDIT">Giảm trừ</option>
                         <option value="REPLACEMENT">Đổi hàng</option>
+                        <option value="RETURN_ONLY">Chỉ trả hàng cách ly</option>
                       </select>
                     </label>
                     <p>Nhập lượng trả ở những dòng cần trả. Lô cách ly chỉ giảm tồn kho.</p>
@@ -272,10 +276,9 @@ export default function PurchaseDetails({
                   {doc.status === "DRAFT" && (
                     <p>
                       Xác nhận sẽ trừ hàng khỏi kho.{" "}
-                      {doc.settlement === "CREDIT"
-                        ? "Hàng đạt sẽ được giảm trừ vào giá trị đơn."
-                        : "Hàng đạt sẽ được mở lại để nhận bù."}{" "}
-                      Hàng cách ly chỉ giảm tồn.
+                      {doc.settlement === "CREDIT" && "Giá trị hàng trả được giảm trừ vào đơn mua."}
+                      {doc.settlement === "REPLACEMENT" && "Lượng hàng đạt đã trả sẽ được mở lại để nhận bù."}
+                      {doc.settlement === "RETURN_ONLY" && "Công nợ và lượng cần nhận của đơn mua giữ nguyên."}
                     </p>
                   )}
                   {doc.status === "DRAFT" && !busy && (

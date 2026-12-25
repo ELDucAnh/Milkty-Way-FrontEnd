@@ -20,6 +20,8 @@ export type Count = {
   note: string;
   countedBy: string;
   approvedBy: string | null;
+  countedByName?: string | null;
+  approvedByName?: string | null;
   status: "PENDING" | "APPROVED";
 };
 export type Reconciliation = {
@@ -30,6 +32,9 @@ export type Reconciliation = {
   openerId: string;
   countedBy: string;
   approvedBy: string | null;
+  openerName?: string | null;
+  countedByName?: string | null;
+  approvedByName?: string | null;
   status: "DRAFT" | "PENDING" | "APPROVED";
   note: string;
   handoverReason: string;
@@ -46,8 +51,13 @@ export type Movement = {
   createdAt: string;
   actorId: string;
 };
+export function canApproveCount({ read, actor }: ReturnType<typeof purchaseRights>, policy?: string) {
+  return read && !!actor?.permissions.includes("inventory.approveCount") &&
+    (actor.role === "ADMIN" || (actor.role === "BRANCH_MANAGER" && policy === "MANAGER"));
+}
+
 export async function loadCounting() {
-  const { read, admin, manage, actor } = purchaseRights();
+  const { read } = purchaseRights();
   if (!read) return null;
   const [warehouses, sheet, counts, records, settings] = await Promise.all([
     listWarehouses(),
@@ -67,9 +77,7 @@ export async function loadCounting() {
     records,
     standalone: counts.filter((c) => !linked.has(c.id)),
     blind: settings.value.countMode !== "OPEN" || sheet.some((l) => l.quantity == null),
-    canApprove:
-      !!actor?.permissions.includes("inventory.approveCount") &&
-      (admin || (manage && settings.value.countApproval === "MANAGER")),
+    countApproval: settings.value.countApproval,
     fefo: settings.value.fefo,
   };
 }

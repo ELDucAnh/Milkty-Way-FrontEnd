@@ -1,0 +1,84 @@
+import { ApiError, type BackendStaff } from "../../utils/backend-auth";
+import { inventoryError } from "../inventory/inventory-api";
+import { readOperation, writeOperation, type Terminal } from "../shared/operations-api";
+
+export type HandoverCount = { lotId: string; countedQuantity: string };
+export type Handover = {
+  id: string; requesterId: string; requesterName: string; requestedAt: string;
+  reviewerId: string; reviewerName: string; confirmedAt: string | null;
+  closingCashVnd: number; expectedCashVnd: number; note: string | null; inventory: HandoverCount[];
+};
+export const shiftStatusLabel = { OPEN: "Đang mở", HANDOVER_PENDING: "Chờ xác nhận", CLOSED: "Đã đóng" };
+export type ShiftRecord = {
+  id: string; terminalId: string; terminalCode: string; branchId: string; openedById: string;
+  openedByName?: string; closedById?: string | null; status?: keyof typeof shiftStatusLabel;
+  openedAt: string; closedAt: string | null; openingCashVnd: number; closingCashVnd: number | null;
+  note: string | null; handover?: Handover | null;
+};
+export const shiftStatus = (shift: ShiftRecord) =>
+  shift.status ?? (shift.closedAt ? "CLOSED" : shift.handover ? "HANDOVER_PENDING" : "OPEN");
+
+export const canReviewHandovers = (actor: BackendStaff | null) =>
+  actor?.role === "BRANCH_MANAGER" && actor.permissions.includes("shifts.verifyHandover");
+
+export function handoverMode(shift: ShiftRecord, actor: BackendStaff | null) {
+  const status = shiftStatus(shift);
+  if (status === "OPEN" && actor?.permissions.includes("shifts.close")) return "send";
+  if (status === "HANDOVER_PENDING" && shift.handover && actor) {
+    if (shift.handover.requesterId === actor.id) return "sent";
+    if (canReviewHandovers(actor) && shift.handover.reviewerId === actor.id) return "review";
+  }
+  return "view";
+}
+
+export const handoverTitles = {
+  send: "Gửi bàn giao",
+  sent: "Bàn giao đã gửi",
+  review: "Duyệt bàn giao",
+  view: "Biên bản bàn giao",
+};
+
+export const terminalStatusLabel = {
+  AVAILABLE: "Sẵn sàng", OPEN: "Đang mở", HANDOVER_PENDING: "Chờ xác nhận", INACTIVE: "Tạm ngưng",
+};
+type TerminalState = { terminal: Terminal; status: keyof typeof terminalStatusLabel; shift: ShiftRecord | null };
+type HandoverPreview = {
+  shift: ShiftRecord; expectedCashVnd: number; cashReceivedVnd: number;
+  cashRefundedVnd: number; pendingCount: number;
+};
+const shiftPath = (id: string) => "/cash-shifts/" + encodeURIComponent(id);
+export const getTerminalStatus = (id: string) =>
+  readOperation<TerminalState>("/pos-terminals/" + encodeURIComponent(id) + "/status");
+export const getHandoverPreview = (id: string) =>
+  readOperation<HandoverPreview>(shiftPath(id) + "/handover-preview");
+export async function requestHandover(preview: HandoverPreview, body: {
+  closingCashVnd: number; reviewerId: string; note: string | null; inventory: HandoverCount[];
+}) {
+  const { id } = preview.shift;
+  const current = await getHandoverPreview(id);
+  if (current.shift.id !== id || shiftStatus(current.shift) !== "OPEN" || current.pendingCount !== 0 ||
+      current.shift.openingCashVnd !== preview.shift.openingCashVnd ||
+      current.cashReceivedVnd !== preview.cashReceivedVnd || current.cashRefundedVnd !== preview.cashRefundedVnd ||
+      current.expectedCashVnd !== preview.expectedCashVnd) {
+    throw new ApiError(409, "BR_HANDOVER_CONFLICT");
+  }
+  return writeOperation<ShiftRecord>(shiftPath(id) + "/handover/request", "POST", body);
+}
+export const confirmHandover = (id: string, handoverId: string, confirmRecount: boolean) =>
+  writeOperation<ShiftRecord>(shiftPath(id) + "/handover/confirm", "POST",
+    { handoverId, confirmCash: true, confirmInventory: true, confirmRecount });
+export const withdrawHandover = (id: string, handoverId: string) =>
+  writeOperation<ShiftRecord>(shiftPath(id) + "/handover/withdraw", "POST", { handoverId });
+
+export function handoverError(error: unknown) {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "BR_HANDOVER_CONFLICT": return "Dữ liệu ca đã thay đổi hoặc còn giao dịch chờ. Kiểm tra lại trước khi tiếp tục.";
+      case "BR_INVALID_REVIEWER": return "Chọn quản lý đang làm việc và được phân công tại chi nhánh này.";
+      case "BR_HANDOVER_REASON_REQUIRED": return "Nhập lý do khi đóng thay người mở ca.";
+      case "BR_INVALID_HANDOVER_LOTS": return "Kiểm tra lại các lô kiểm đếm của chi nhánh.";
+      case "BR_HANDOVER_RECOUNT_REQUIRED": return "Xác nhận đã đếm lại tiền trước khi chốt ca.";
+    }
+  }
+  return inventoryError(error);
+}
