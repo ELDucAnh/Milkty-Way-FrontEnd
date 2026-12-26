@@ -1,8 +1,10 @@
 # MilktyWay · Tổng kết tích hợp API FE nội bộ
 
-**Mốc đối chiếu** · FE `THuong` tại `480cdc0` cùng thay đổi local sau 9A–9F và lượt sửa sau rà soát. BE local tại [`8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/tree/8e3ea25). Phạm vi gồm web nội bộ cho Admin, quản lý chi nhánh, thu ngân và kho. Số liệu của các đợt trước giữ theo mốc nghiệm thu tương ứng.
+**Mốc đối chiếu** · Đợt 10A–10E kiểm tra FE `THuong` với BE [`871b632`](https://github.com/AnnieEvar/MilktyWay-BE/tree/871b632). Phạm vi gồm web nội bộ cho Admin, quản lý chi nhánh, thu ngân và kho. Số liệu của các đợt trước giữ theo mốc nghiệm thu tương ứng.
 
 ## 1. Kết quả và cách đọc
+
+**Sau đợt 10E**, cả 24 cặp phương thức và đường dẫn trong phạm vi đợt 10 đã có phản hồi thành công trên BE local. FE đã xử lý 4 lỗi về giữ đơn và hiển thị quầy. Hai việc còn cần BE là kiểm tra đúng ca khi chốt đơn và thống nhất quyền Payment cho thu ngân chỉ được phân công chi nhánh.
 
 **Đợt 9 đã tích hợp đủ 14/14 API mới** trong [chênh lệch BE từ `1abcf88` đến `8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/compare/1abcf88...8e3ea25). Cộng theo danh mục kế hoạch nội bộ, FE đã nối **253/254** cặp. API tùy chọn `POST /catalog/price-quotes` chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Kết quả kiểm thử được ghi theo từng đợt.
 
@@ -13,13 +15,14 @@
 | Riêng 7A–7E | 35 / 35 | Tập con của 111, cả 35 có phản hồi từ BE local. Không cộng thêm vào tổng. |
 | Đợt 8A–8E | 9 / 9 | 6 API giữ đơn POS và 3 API thay nguyên liệu. Cả 9 có phản hồi từ BE local. Các mở rộng trên route cũ không tăng số đếm. |
 | Đợt 9A–9F | 14 / 14 | 5 API quầy và bàn giao, 4 API quyền và nhật ký, 2 API OTP và 3 API tệp. Cả 14 có phản hồi thành công từ BE local. |
+| Đợt 10A–10E | 0 endpoint mới | Đã kiểm thử 24/24 API hiện có gồm 7 ở 10A, 8 ở 10B và 9 ở 10C. Tổng danh mục vẫn là 253 / 254. |
 | Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE tại mục 4, tách khỏi số 253/254. |
 
 Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1`. Thay đổi ID, tham số lọc hoặc trang không tạo thêm API. Không tính OPTIONS, tài nguyên trang mô phỏng, lời gọi chuẩn bị dữ liệu thử hoặc thao tác chỉ có trên web customer. Bằng chứng một phản hồi thành công chưa bao quát mọi vai trò, trường hợp lỗi và thay đổi trạng thái.
 
 **Tra cứu nhanh** · [Luồng nghiệp vụ](#2-luồng-nghiệp-vụ-đã-tích-hợp) · [Đợt 7](#3-bổ-sung-đợt-7a-đến-7e) · [Giới hạn](#4-giới-hạn-và-phụ-thuộc) · [Chạy và kiểm tra](#5-chạy-và-kiểm-tra) · [120 API nền](#6-danh-mục-120-api-nền) · [111 API mở rộng](#7-đối-chiếu-111-api-mở-rộng)
 
-[Đợt 8A–8E](#8-tích-hợp-đợt-8a-đến-8e) · [Đợt 9A–9F và 14 API mới](#9-tích-hợp-đợt-9a-đến-9f)
+[Đợt 8A–8E](#8-tích-hợp-đợt-8a-đến-8e) · [Đợt 9A–9F và 14 API mới](#9-tích-hợp-đợt-9a-đến-9f) · [Đợt 10A–10E](#10-tích-hợp-đợt-10a-đến-10e)
 
 ## 2. Luồng nghiệp vụ đã tích hợp
 
@@ -552,7 +555,7 @@ Các route dùng tiền tố `/api/v1`. Mã HTTP bên dưới là phản hồi t
 - **9A** · Giữ lại cùng giỏ sau khi xóa hết mã giảm giá bằng `promotionCodes: []`. Chốt quyền quản lý PO cho Admin, giữ quyền nhận hàng theo phân công và áp dụng `RETURN_ONLY` cho lô cách ly trả NCC. Trang Lô sản xuất đếm **Không đạt QC** theo trạng thái `FAILED` từ toàn bộ các trang của `GET /inventory/batches` trong phạm vi tài khoản. Bộ lọc và tìm kiếm chỉ thay đổi danh sách. Mẻ lỗi được tính riêng với mẻ tạm giữ và mẻ đạt.
 - **9B** · FE kiểm tra lại biên bản trước khi gửi bàn giao. Nếu tiền, trạng thái hoặc giao dịch chờ thay đổi, FE dừng gửi và tải lại số liệu. Đã bỏ nút tạo và mở QR mô phỏng cùng các nút đổi trạng thái quầy chưa có API.
   - Người gửi có thể rút yêu cầu đang chờ. Quản lý có quyền xác nhận thấy **Chờ tôi xác nhận** và được ưu tiên mở ca được giao theo ID tài khoản. Chỉ quản lý được chỉ định có thể **Xác nhận và đóng ca**. Khi lệch trên 20.000 đ phải xác nhận đã đếm lại.
-  - Thu ngân thiếu `users.read` dán mã do quản lý cung cấp từ mục **Mã xác nhận của tôi**. Quy tắc một quầy mỗi chi nhánh, danh sách quản lý theo ca và trả phiếu đếm lại được ghi ở [mục 2 của danh sách gửi BE](API_CAN_BE_BO_SUNG.md#2-p0--quầy-và-bàn-giao-ca).
+  - Thu ngân thiếu `users.read` dán mã do quản lý cung cấp từ mục **Mã xác nhận của tôi**. Quy tắc tối đa một quầy hiện hành mỗi chi nhánh, danh sách quản lý theo ca và trả phiếu đếm lại được ghi ở [mục 2 của danh sách gửi BE](API_CAN_BE_BO_SUNG.md#2-p0--quầy-và-bàn-giao-ca).
 - **9C** · Đồng bộ quyền hiệu lực cho menu, URL và nút. Đã sửa sidebar Cài đặt. Chung, Bán hàng và Thông báo chỉ hiện với Admin có quyền. Kho và Thu mua cần quyền đọc cài đặt và kho. Đã tách quyền duyệt kiểm kê, đối soát và quản lý kế hoạch phân phối khỏi quyền quản lý PO.
 - **9D–9E** · Đặt lại mật khẩu bằng OTP có đếm ngược gửi lại và thông báo lỗi. Giới hạn tệp FE là 5 MB theo mặc định BE. Lỗi upload 413 hiển thị hướng dẫn chọn tệp nhỏ hơn. Chi phí vẫn lưu tên tệp, chờ hợp đồng liên kết tệp.
 - **9F** · Tra lịch nhận theo kho, ngày, ca và ngoại lệ ngay cả khi chỉ có quyền đọc. Điều chuyển hiển thị lượng thiếu, người giao, nhận và xử lý chênh lệch, kèm kiểm tra phiên bản. Màn ca, mẻ, kiểm kê, đối soát và điều chuyển lấy tên người thao tác từ BE. Báo cáo tồn theo kỳ hỗ trợ gộp theo lô qua `groupBy=LOT`.
@@ -562,3 +565,41 @@ Các route dùng tiền tố `/api/v1`. Mã HTTP bên dưới là phản hồi t
 - Build và **23/23 tệp test** đạt sau sửa. Chromium kiểm tra các nhóm 9A–9F, ghi nhận đủ 14 API, đối chiếu tồn theo mặt hàng và lô, thử bố cục ở 1366 và 390 px. Lượt bàn giao có giao dịch mới 39.000 đ đã xác nhận FE chặn số cũ và gửi thành công sau khi nhập lại.
 - Quản lý đã duyệt kiểm kê độc lập trên Chromium. Lượt đối soát và phân phối bổ sung gặp dữ liệu ca trùng, sau đó bị hệ thống duyệt tự động chặn lần chạy lại vì workspace hết credit. Điều kiện hiển thị, quyền và nội dung request đã được kiểm tra bằng Node. Hai thao tác ghi này chưa được xác nhận lại từ đầu đến cuối trên trình duyệt.
 - OTP dùng hộp thư phát triển, với phản hồi giả lập cho hết hạn và giới hạn xác nhận. Tệp đã thử với dịch vụ lưu trữ cục bộ. BE local chính trả `503 FILES_UNAVAILABLE`. SMTP ngoài và R2 thật chưa được xác nhận.
+
+## 10. Tích hợp đợt 10A đến 10E
+
+BE giữ tối đa một quầy hiện hành mỗi chi nhánh sau migration `202612250004_one_pos_terminal_per_branch`. FE hiển thị mã do BE trả về và chọn theo `branchId` và `terminalId`. Nhiều chi nhánh có thể dùng cùng mã `Q1`. [Thay đổi trong PR #19](https://github.com/AnnieEvar/MilktyWay-BE/pull/19)
+
+| Đợt | API tái sử dụng | Hành vi đã tích hợp |
+|---|---|---|
+| 10A · Chi nhánh và quầy | `GET /auth/me`, `GET /branches`, `GET/POST /pos-terminals`, `GET /users/creation-options`, `POST /users`, `POST /staff-assignments` | Đồng bộ phân công khi tải phiên, kiểm tra lại quầy trước khi lưu nhân viên và tải lại danh sách sau lỗi `BR_TERMINAL_ALREADY_EXISTS`. |
+| 10B · Ca và bàn giao | `GET /pos-terminals/:id/status`, `GET /cash-shifts`, `POST /cash-shifts/open`, `GET /cash-shifts/:id/handover-preview`, `POST /cash-shifts/:id/handover/{request,withdraw,confirm}`, `GET /cash-shifts/:id/reconciliation` | Kiểm tra quầy còn sẵn sàng trước khi mở ca. Hiển thị ca theo phạm vi BE trả về. Việc có thể xem và bàn giao ca được tách khỏi quyền gọi đối soát theo phương thức. Lịch sử giữ mã quầy gốc. |
+| 10C · POS và thanh toán | `GET/POST /pos/drafts`, `GET/PATCH /pos/drafts/:draftId`, `POST /pos/drafts/:draftId/resume`, `POST /pos/orders`, `POST /orders/:id/payments`, `POST /payments/:id/refunds`, `POST /orders/:orderId/progress` | Giữ và khôi phục giỏ tại quầy hiện hành. Chốt đơn, thu tiền, hoàn tiền mặt và COD kiểm tra ca còn mở. Các lần gửi lại yêu cầu chưa rõ kết quả giữ nguyên mã chống trùng. |
+
+### Kiểm thử đợt 10D
+
+| Nhóm | Kết quả |
+|---|---|
+| Build và tự động | `npm run build:react` thành công, `node --test scripts/*.test.mjs` đạt 23/23 tệp. |
+| Dữ liệu trước và sau migration | CN01 giữ Q2 đang có ca mở và lưu trữ Q1. CN02 và CN03 cùng dùng Q1 với ID riêng. Đối chiếu DB xác nhận giữ liên kết quầy và ca gốc của các đơn, ca và chuyển phân công còn hiệu lực khỏi quầy lưu trữ. |
+| Quầy và nhân sự | API thật trả một 201 và một 409 khi tạo đồng thời tại chi nhánh chưa có quầy. Quầy tạm ngưng vẫn chiếm vị trí quầy hiện hành. Tạo quầy ngoài phạm vi trả 403. Chromium thử phiên còn ID cũ, làm mới phiên, tạo trùng, đổi quầy giữa lúc lập hồ sơ và lưu phân công. Ghi nhân sự được chặn hoặc giả lập. |
+| Ca và bàn giao | Chromium kiểm tra hai điểm mở ca, xung đột khi quầy vừa có ca, gửi và rút bàn giao với thu ngân chỉ được phân công chi nhánh, duyệt và đếm lại, cập nhật trạng thái quầy và đối soát lịch sử của Q1. Đọc dữ liệu qua BE local và giả lập trạng thái hoặc phản hồi ghi cho các tình huống thử. |
+| Giỏ giữ, thanh toán và COD | Ghi thật trên bản sao DB riêng. Chromium khôi phục giỏ có quầy gốc đã lưu trữ, giữ lại rồi chuyển thành đơn đã thanh toán tại Q2. Hoàn tiền mặt và COD ghi đúng ca Q2. Kiểm tra giỏ đang do người khác xử lý và quầy lưu trữ qua BE thật. Kiểm tra chặn COD khi màn hình nhận ca đang chờ bàn giao bằng phản hồi đọc mô phỏng. |
+
+### Kết quả đợt 10E
+
+FE giữ nguyên bố cục. Dữ liệu đơn và ca lấy từ BE. [Màn POS](src/pages/sales/PosTerminalPage.tsx) lưu yêu cầu chưa rõ kết quả trong `sessionStorage` theo tài khoản và quầy. Có thể khôi phục sau F5 trong cùng tab. Không bảo đảm khôi phục sau khi đóng tab hoặc xóa dữ liệu trình duyệt.
+
+| Tình huống | Hành vi đã kiểm thử |
+|---|---|
+| Giữ mới, mất kết nối trước hoặc sau khi BE lưu | Bấm **Giữ đơn** sau F5 gửi lại cùng nội dung và `Idempotency-Key` cho `POST /pos/drafts`. Chỉ có một giỏ được tạo. |
+| Giữ lại giỏ đã khôi phục, mất phản hồi `PATCH` | [FE đọc lại giỏ](src/pages/sales/pos-order-api.ts) bằng `GET /pos/drafts/:draftId`. Chỉ coi là đã lưu nếu đúng giỏ, người giữ, trạng thái `HELD`, phiên bản tăng một và nội dung khớp. Nếu BE đã lưu thì không ghi lại. Nếu phiên bản còn nguyên thì có thể thử lại. Khi dữ liệu khác, FE giữ phần chỉnh sửa tại quầy và báo xung đột. |
+| Thu ngân khác đã nhận và lưu giỏ | Khi gửi lại yêu cầu tạo giỏ và nhận `409 OR_IDEMPOTENCY_CONFLICT`, FE dừng gửi lại, báo cho thu ngân, giải phóng giỏ tại quầy và tải lại danh sách. Thu ngân có thể bán đơn tiếp theo. |
+| Quầy tạm ngưng | [Form mở ca](src/pages/sales/CashShiftActions.tsx) hiển thị tên quầy kèm “Tạm ngưng” và khóa nút mở ca. “Chưa có quầy” dành cho trường hợp không có quầy trong phạm vi xem. |
+
+**Kiểm thử hồi quy** · `npm run build:react` thành công và `node --test scripts/*.test.mjs` đạt 23/23 tệp, gồm [kiểm thử khôi phục giỏ](scripts/pos-drafts.test.mjs). Nhật ký BE trên DB riêng ghi nhận phản hồi 2xx cho 24/24 cặp ở bảng trên, gồm cả thao tác gọi trực tiếp và qua Chromium.
+
+- Đã ghi thật trên DB thử nghiệm khi tạo và chuyển nhân viên giữa CN02 và CN03, gửi, rút, gửi lại bàn giao, xác nhận đếm lại, đóng ca và mở ca mới.
+- Đã khôi phục giỏ quầy cũ, chốt đơn, thử lại thanh toán sau F5, tạo và hủy phiên thu tiền, xác nhận thu, hoàn tiền mặt và thu COD. Thanh toán điện tử dùng chế độ mô phỏng của BE. Kiểm thử chủ động ngắt mạng và giả lập một số trạng thái như ca chờ bàn giao khi thu COD.
+
+**Giới hạn còn lại** · FE kiểm tra ca trước khi gửi đơn. Nếu ca đổi ngay sau đó, BE vẫn có thể ghi nhận tiền vào ca mới. FE chưa gửi `expectedShiftId` vì schema hiện tại chưa hỗ trợ. Thu ngân chỉ có phân công chi nhánh vẫn gặp `403` khi tạo phiên thu và xem đối soát chi tiết. Xem [POS-TERM-02 và POS-TERM-04](API_CAN_BE_BO_SUNG.md#2-p0--quầy-và-bàn-giao-ca).

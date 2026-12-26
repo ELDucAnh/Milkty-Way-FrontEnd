@@ -14,6 +14,10 @@ const { outputFiles } = await build({
             return globalThis.preview;
           };
           export const writeOperation = (path, method, body) => globalThis.handoverCalls.push([method, path, body]);
+          export const listTerminals = branchId => {
+            globalThis.handoverCalls.push(["GET", "/pos-terminals", branchId]);
+            return globalThis.terminals;
+          };
           export const allOperationRows = () => { throw new Error("Unexpected inventory request"); };
           export const operationPage = allOperationRows;
         `,
@@ -68,4 +72,29 @@ assert.equal(api.handoverMode(pending, { ...manager, permissions: [] }), "view")
 assert.equal(api.handoverMode(pending, { ...manager, role: "ADMIN" }), "view");
 assert.equal(api.handoverMode({ ...pending, status: "CLOSED" }, manager), "view");
 assert.equal(api.handoverMode({ ...pending, handover: { requesterId: "m", reviewerId: "m" } }, manager), "sent");
-console.log("PASS 9B terminal status, handover routes and state transitions");
+
+const current = { id: "q2", branchId: "cn01", code: "Q2", isActive: true };
+globalThis.terminals = [current];
+globalThis.preview = { terminal: current, status: "AVAILABLE", shift: null };
+globalThis.handoverCalls = [];
+await api.openCashShift(current, null, { openingCashVnd: 200000 });
+assert.deepEqual(globalThis.handoverCalls, [
+  ["GET", "/pos-terminals", "cn01"],
+  ["GET", "/pos-terminals/q2/status"],
+  ["POST", "/cash-shifts/open", { terminalId: "q2", openingCashVnd: 200000 }],
+]);
+for (const status of ["OPEN", "HANDOVER_PENDING", "INACTIVE"]) {
+  globalThis.handoverCalls = [];
+  globalThis.preview = { terminal: current, status };
+  await assert.rejects(api.openCashShift(current, null, {}), { code: "BR_SHIFT_TERMINAL_CHANGED" });
+  assert.equal(globalThis.handoverCalls.length, 2);
+  assert(globalThis.handoverCalls.every(([method]) => method === "GET"));
+}
+globalThis.handoverCalls = [];
+await assert.rejects(api.openCashShift({ ...current, id: "archived" }, null, {}), { code: "BR_SHIFT_TERMINAL_CHANGED" });
+await assert.rejects(api.openCashShift(current, "archived", {}), { code: "BR_SHIFT_TERMINAL_CHANGED" });
+assert.deepEqual(globalThis.handoverCalls, [
+  ["GET", "/pos-terminals", "cn01"],
+  ["GET", "/pos-terminals", "cn01"],
+]);
+console.log("PASS terminal status, opening only at an available current terminal, and handover transitions");

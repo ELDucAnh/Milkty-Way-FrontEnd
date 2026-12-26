@@ -1,7 +1,8 @@
 import { ApiError, getBackendStaff, staffRequest } from "../../utils/backend-auth";
-import { allOperationRows, operationPage, readOperation, writeOperation } from "../shared/operations-api";
+import { allOperationRows, listTerminals, operationPage, readOperation, writeOperation } from "../shared/operations-api";
 import type { OrderDetail } from "./order-api";
 import type { ShiftRecord } from "./cash-handover-api";
+import { getTerminalStatus, shiftStatus } from "./cash-handover-api";
 export type { ShiftRecord } from "./cash-handover-api";
 
 type Method = OrderDetail["paymentMethod"];
@@ -33,6 +34,20 @@ export const refundable = (payment: PaymentHistory) =>
   payment.status === "SUCCEEDED" ? payment.amountVnd - payment.refunds.reduce((sum, item) => sum + item.amountVnd, 0) : 0;
 export const listShifts = (branchId: string, status = "") =>
   allOperationRows<ShiftRecord>((page, size) => operationPage("/cash-shifts", page, { branchId, status }, size));
+
+export async function listCurrentOpenShifts(branchId: string) {
+  const [terminals, shifts] = await Promise.all([listTerminals(branchId), listShifts(branchId, "OPEN")]);
+  const currentIds = new Set(terminals.filter(terminal => terminal.branchId === branchId && terminal.isActive).map(terminal => terminal.id));
+  return shifts.filter(shift => shift.branchId === branchId && currentIds.has(shift.terminalId) && shiftStatus(shift) === "OPEN");
+}
+
+export async function checkPaymentShift(shift: ShiftRecord) {
+  const current = await getTerminalStatus(shift.terminalId);
+  if (current.terminal.branchId !== shift.branchId || current.terminal.id !== shift.terminalId ||
+      current.status !== "OPEN" || current.shift?.id !== shift.id) {
+    throw new ApiError(409, "PA_SHIFT_CLOSED", "Ca đã thay đổi. Chọn lại ca đang mở tại quầy hiện hành.");
+  }
+}
 export const reconcileShift = (id: string) => readOperation<Reconciliation>(`/cash-shifts/${id}/reconciliation`);
 export async function listPayments(orderId: string) {
   const path = `/orders/${orderId}/payments`;

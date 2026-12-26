@@ -14,7 +14,7 @@ import { getTerminalStatus, terminalStatusLabel } from "./cash-handover-api";
 import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
-  listDrafts, prepareHold, saveDraft, restoredLines, type CheckoutAttempt, type ResumedDraft, type DraftRef, type PosChannel,
+  checkPosTerminal, listDrafts, prepareHold, readPendingHold, saveDraft, uncertainHold, restoredLines, type PendingHold, type ResumedDraft, type DraftRef, type PosChannel,
   type CartQuote, type PosPayment } from "./pos-order-api";
 import { getOrder, type OrderDetail } from "./order-api";
 import PaymentDialog from "./PaymentDialog";
@@ -71,23 +71,31 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   const [customizer, setCustomizer] = useState<MenuProduct>();
   const shortage = useShortage();
   const [helpOpen, setHelpOpen] = useState(false);
+  const holdKey = checkoutKey + ":hold";
   const [recovery] = useState(() => {
-    try { return { pending: readPosAttempt(checkoutKey), error: "" }; }
-    catch { return { pending: null, error: "Không đọc được yêu cầu thanh toán đã lưu. Kiểm tra đơn hàng trước khi thanh toán lại." }; }
+    try {
+      const pending = readPosAttempt(checkoutKey);
+      const hold = readPendingHold(holdKey, terminalId);
+      if (hold && pending) throw new Error();
+      return { pending, hold, error: "" };
+    } catch {
+      return { pending: null, hold: null, error: "Không đọc được yêu cầu POS đã lưu. Kiểm tra đơn bán và đơn giữ trước khi tiếp tục." };
+    }
   });
+  const recoveredCart = recovery.pending ?? recovery.hold;
   const [pending, setPending] = useState(recovery.pending);
   const [checkoutError, setCheckoutError] = useState(recovery.error || (recovery.pending ? unresolvedMessage : ""));
   const [cart, setCart] = useState<{ items: CartLine[]; quote: CartQuote | null }>(() => ({
-    items: recovery.pending?.items ?? [], quote: recovery.pending?.quote ?? null,
+    items: recoveredCart?.items ?? [], quote: recovery.pending?.quote ?? null,
   }));
-  const [customerPhone, setCustomerPhone] = useState(recovery.pending?.customerPhone ?? "");
+  const [customerPhone, setCustomerPhone] = useState(recoveredCart?.customerPhone ?? "");
   const [promotionCodes, setPromotionCodes] = useState<string[]>(() =>
-    recovery.pending?.quote.promotions?.map(item => item.code) ?? []);
-  const [draft, setDraft] = useState<DraftRef | undefined>(recovery.pending?.draft);
-  const [channel, setChannel] = useState<PosChannel>(recovery.pending?.channel ?? POS_CHANNEL);
-  const [note, setNote] = useState(recovery.pending?.note ?? "");
+    recovery.hold?.promotionCodes ?? recovery.pending?.quote.promotions?.map(item => item.code) ?? []);
+  const [draft, setDraft] = useState<DraftRef | undefined>(recoveredCart?.draft);
+  const [channel, setChannel] = useState<PosChannel>(recoveredCart?.channel ?? POS_CHANNEL);
+  const [note, setNote] = useState(recoveredCart?.note ?? "");
   const [holding, setHolding] = useState(false);
-  const [retryHold, setRetryHold] = useState<CheckoutAttempt | null>(null);
+  const [retryHold, setRetryHold] = useState<PendingHold | null>(recovery.hold);
   const loadDrafts = useCallback(() => listDrafts(branchId), [branchId]);
   const drafts = useInventoryQuery(loadDrafts, posOrderError, true);
   useEffect(() => {
@@ -195,16 +203,36 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     if (pending || checkingOut || holding || !cart.items.length || recovery.error || checkoutInFlight.current || quoteInFlight.current) return;
     checkoutInFlight.current = true;
     setHolding(true);
-    let attempt = retryHold;
     try {
-      attempt ??= {
-        body: prepareHold({ terminalId, channel, note: note.trim(), customerPhone, promotionCodes, items: cart.items, draft }),
-        key: crypto.randomUUID(),
-      };
-      const saved = await saveDraft(attempt, draft);
-      setRetryHold(null);
-      if (saved.status !== "HELD") {
-        toast.warning("Đơn giữ đã đổi trạng thái. Vui lòng kiểm tra danh sách đơn giữ.");
+      let attempt = retryHold;
+      if (!attempt || attempt.draft) await checkPosTerminal(branchId, terminalId);
+      if (!attempt) {
+        const input = { terminalId, channel, note: note.trim(), customerPhone, promotionCodes, items: cart.items, draft };
+        attempt = { ...input, body: prepareHold(input), key: crypto.randomUUID() };
+        try { sessionStorage.setItem(holdKey, JSON.stringify(attempt)); }
+        catch {
+          setCheckoutError("Không lưu được yêu cầu giữ đơn trên trình duyệt. Chưa gửi đơn đến máy chủ.");
+          return;
+        }
+      }
+      let saved;
+      try {
+        saved = await saveDraft(attempt, !!retryHold);
+      } catch (error) {
+        if (uncertainHold(error) || (retryHold && error instanceof ApiError && [401, 403, 429].includes(error.status))) {
+          setRetryHold(attempt);
+          toast.warning(posOrderError(error));
+          return;
+        }
+        sessionStorage.removeItem(holdKey);
+        setRetryHold(null);
+        if (!cart.quote) setQuoteError("Cần lấy lại báo giá cho giỏ này.");
+        throw error;
+      }
+      try { sessionStorage.removeItem(holdKey); }
+      catch {
+        setRetryHold(attempt);
+        toast.warning("Không xóa được yêu cầu đã lưu trên trình duyệt. Thử lại cùng yêu cầu.");
         return;
       }
       resetDraft();
@@ -215,11 +243,9 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       setQuoteError("");
       setCheckoutError("");
       setPriceReview(false);
-      toast.success("Đã giữ đơn " + saved.code);
+      if (saved?.status === "HELD") toast.success("Đã giữ đơn " + saved.code);
+      else toast.warning("Đơn đã được giữ và chuyển sang người khác hoặc đã đổi trạng thái. Kiểm tra danh sách đơn giữ.");
     } catch (error) {
-      if (!draft && attempt && (!(error instanceof ApiError) || error.status < 400 || error.status >= 500 || error.status === 408)) {
-        setRetryHold(attempt);
-      }
       toast.warning(posOrderError(error));
     } finally {
       drafts.reload();
@@ -322,13 +348,14 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       checkoutInFlight.current = true;
       setCheckingOut(true);
       try {
-        const current = await getTerminalStatus(terminalId);
+        const current = await checkPosTerminal(branchId, terminalId);
         if (current.status !== "OPEN" || current.shift?.id !== activeShift.id) {
           reloadShift();
           setCheckoutError("Ca đã thay đổi. Kiểm tra trạng thái quầy trước khi thanh toán.");
           return;
         }
       } catch (error) {
+        reloadShift();
         setCheckoutError(posOrderError(error));
         return;
       } finally {

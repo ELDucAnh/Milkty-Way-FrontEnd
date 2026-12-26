@@ -1,12 +1,13 @@
 import { getSales, openingAmount } from "../settings/chain-settings";
+import { inventoryError } from "../inventory/inventory-api";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { counterLabel } from "../../utils/counters";
-import { getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
+import { ApiError, getBackendBranchId, getBackendStaff } from "../../utils/backend-auth";
 import { branchTerminal } from "../../utils/branch-terminal";
-import { writeOperation, type Terminal } from "../shared/operations-api";
+import type { Terminal } from "../shared/operations-api";
 import { useState, type FormEvent } from "react";
 import { canAtBranch, currentStaff, displayName } from "../../utils/auth";
-import type { terminalStatusLabel } from "./cash-handover-api";
+import { openCashShift, type terminalStatusLabel } from "./cash-handover-api";
 
 export function shiftLabel(shift: { id: string }) {
   return `CA-${shift.id.slice(0, 8).toUpperCase()}`;
@@ -16,17 +17,18 @@ interface ActionProps {
   onSaved: (message: string) => void;
 }
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Không thực hiện được thao tác.";
-}
-
-export function OpenCashShiftForm({ onSaved, terminals }: ActionProps & {
+export function OpenCashShiftForm({ onSaved, onConflict, terminals }: ActionProps & {
+  onConflict: () => void;
   terminals: Array<Terminal & { liveStatus?: keyof typeof terminalStatusLabel }>;
 }) {
-const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==false;
-  const [branchId] = useState(() => currentStaff()?.branchId ?? "");
-  const terminal = branchTerminal(getBackendBranchId(), terminals, getBackendTerminalId());
-  const available = terminals.find(row => row.id === terminal?.id)?.liveStatus === "AVAILABLE";
+  const required = useInventoryQuery(getSales).data?.value.requireCashDeclaration !== false;
+  const branchId = currentStaff()?.branchId ?? "";
+  const backendBranchId = getBackendBranchId();
+  const grantedId = getBackendStaff()?.assignments.find(item => item.branchId === backendBranchId)?.terminalId;
+  const terminal = branchTerminal(backendBranchId, terminals, grantedId);
+  const displayed = terminal ?? terminals.find(row => row.branchId === backendBranchId && (!grantedId || row.id === grantedId));
+  const inactive = displayed && (!displayed.isActive || displayed.liveStatus === "INACTIVE");
+  const available = terminal?.liveStatus === "AVAILABLE";
   const [saving, setSaving] = useState(false);
   const [openingCash, setOpeningCash] = useState("");
   const [error, setError] = useState("");
@@ -38,9 +40,12 @@ const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==
     if (saving || !terminal || !available) return;
     setSaving(true);
     try {
-await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openingAmount(openingCash,required)});
+      await openCashShift(terminal, grantedId, openingAmount(openingCash, required));
       setOpeningCash(""); setError(""); onSaved("Đã mở ca tại quầy.");
-    } catch (error) { setError(message(error)); }
+    } catch (error) {
+      setError(inventoryError(error));
+      if (error instanceof ApiError && [403, 404, 409].includes(error.status)) onConflict();
+    }
     finally { setSaving(false); }
   }
   return (
@@ -56,7 +61,9 @@ await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openi
 
           <label className="form-label">
             Quầy
-            <select id="cash-shift-terminal" className="form-input form-select" value={terminal?.code ?? ""} disabled>{terminal ? <option value={terminal.code}>{counterLabel(terminal.code)}</option> : <option value="">Chưa có quầy</option>}</select>
+            <select id="cash-shift-terminal" className="form-input form-select" value={displayed?.code ?? ""} disabled>
+              <option value={displayed?.code ?? ""}>{displayed ? counterLabel(displayed.code) : "Chưa có quầy"}{inactive && " · Tạm ngưng"}</option>
+            </select>
           </label>
 
           <label className="form-label">

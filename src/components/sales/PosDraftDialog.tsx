@@ -46,7 +46,7 @@ export default function PosDraftDialog({ branchId, terminalId, cartOccupied, act
     try {
       if (reason === null) {
         if (cartOccupied || !isPos) return;
-        onRestore(await resumeDraft(draft, terminalId));
+        onRestore(await resumeDraft(draft, branchId, terminalId));
         onClose();
       } else {
         if (!reason.trim() || draft.id === activeDraftId) return;

@@ -4,6 +4,7 @@ import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
 import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 import PaymentDialog from "./PaymentDialog";
+import { checkPaymentShift, listCurrentOpenShifts } from "./payment-api";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate } from "../shared/operations-api";
 import { acceptOnlineOrder, cancelOrder, getOrder, orderCancelReasons, orderChannels, orderPaymentMethods, orderPaymentStatuses,
@@ -98,6 +99,30 @@ return ()=>clearTimeout(timer);
         setNote("");
         if (action === "cancel" && reasons.length) setReason(reasons[0]);
         setEditor({ action, status: order.status, requestId });
+    }
+
+    async function completeOrder(row: OrderDetail) {
+        if (row.paymentMethod !== "COD" || row.paymentStatus !== "UNPAID" || row.totalVnd === 0) {
+            return progressOrder(row.id, "COMPLETE", row.status);
+        }
+        const open = await listCurrentOpenShifts(row.branch.id);
+        const assignment = getBackendStaff()?.assignments.find(item => item.branchId === row.branch.id);
+        const selected = codShiftId ? open.find(shift => shift.id === codShiftId)
+            : open.find(shift => shift.terminalId === assignment?.terminalId) ?? (open.length === 1 ? open[0] : undefined);
+        if (!selected) {
+            if (!codShiftId && open.length > 1) {
+                throw new ApiError(409, "OR_SHIFT_REQUIRED", "Chọn ca đang mở để ghi nhận tiền COD.", { shifts: open });
+            }
+            throw new ApiError(409, "OR_SHIFT_NOT_OPEN", "Ca nhận tiền COD không còn mở tại quầy hiện hành.");
+        }
+        try { await checkPaymentShift(selected); }
+        catch (error) {
+            if (error instanceof ApiError && error.code === "PA_SHIFT_CLOSED") {
+                throw new ApiError(409, "OR_SHIFT_NOT_OPEN", error.message);
+            }
+            throw error;
+        }
+        return progressOrder(row.id, "COMPLETE", row.status, selected.id);
     }
 
     async function changeOrder(run: () => Promise<OrderDetail>, success?: string) {
@@ -217,7 +242,7 @@ return ()=>clearTimeout(timer);
                     <div className="flex flex-wrap gap-2">
                         <button className="btn btn-secondary btn-sm" type="button" disabled={saving} onClick={() => { setEditor(undefined); setActionError(""); }}>Quay lại</button>
                         <button className="btn btn-primary btn-sm" type="button" disabled={disabled || (codShifts.length > 0 && !codShiftId)}
-                            onClick={() => void changeOrder(() => progressOrder(order.id, "COMPLETE", order.status, codShiftId || undefined))}>
+                            onClick={() => void changeOrder(() => completeOrder(order))}>
                             {collectCod ? "Đã giao và thu tiền" : "Hoàn tất giao hàng"}
                         </button>
                     </div>
