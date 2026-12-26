@@ -1,10 +1,17 @@
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { InventoryError } from "../inventory/inventory-ui";
 import { useStockSettings } from "./useStockSettings";
+import { useState } from "react";
+import type { ReceivingSchedule as Schedule } from "../inventory/stock-api";
+import { ReceivingSchedule } from "./ReceivingSchedule";
+import { receivingScheduleError } from "./receiving-schedule";
 
 export default function PurchasesSettingsPage() {
   const settings = useStockSettings();
   const value = settings.value;
+  const [draft, setDraft] = useState<{ version: number | null; schedule: Schedule }>();
+  const [scheduleError, setScheduleError] = useState("");
+  const changed = draft && draft.version === settings.data?.lockVersion ? draft.schedule : undefined;
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -20,15 +27,20 @@ export default function PurchasesSettingsPage() {
 
       <InventoryError message={settings.error} retry={settings.reload} />
       {settings.loading && <p role="status">Đang tải cấu hình…</p>}
-      {value && <form onSubmit={settings.submit} className="max-w-4xl">
-        <fieldset disabled={settings.saving || settings.readOnly} className="space-y-6">
+      {value && <form onSubmit={event => {
+        event.preventDefault();
+        const error = changed ? receivingScheduleError(changed) : "";
+        setScheduleError(error);
+        if (!error) void settings.submit(event, changed ? { receivingSchedule: changed } : undefined);
+      }} onReset={() => { setDraft(undefined); setScheduleError(""); }} className="max-w-4xl">
+        <fieldset disabled={settings.saving} className="space-y-6">
         {/* Nghiệm thu đầu vào & HSD tối thiểu */}
         <div className="card">
           <div className="card-header mb-4 pb-3 border-b border-[var(--border)]">
             <h3 className="card-title">Tiêu Chuẩn Nghiệm Thu Nguyên Liệu Đầu Vào (ATVSTP &amp; HSD)</h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <fieldset disabled={settings.readOnly} className="min-w-0 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="form-label">
                 Hạn Dùng Tối Thiểu Khi Nhận Nguyên Liệu Khô / Bột Sữa / Trà
@@ -68,11 +80,11 @@ export default function PurchasesSettingsPage() {
                   htmlFor="require-batch-cert"
                   className="text-xs text-[var(--text)] cursor-pointer"
                 >
-                Yêu cầu chứng nhận lô hàng khi kiểm nhận (chưa hỗ trợ tải ảnh).
+                Yêu cầu chứng nhận lô hàng khi kiểm nhận.
                 </label>
               </div>
             </div>
-          </div>
+          </fieldset>
         </div>
 
         {/* Điều Chuyển Kho Cấp Cứu Giữa 12 Chi Nhánh */}
@@ -81,7 +93,7 @@ export default function PurchasesSettingsPage() {
             <h3 className="card-title">Quy Chuẩn Điều Chuyển Nguyên Liệu Khẩn Cấp (Stock Transfers)</h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <fieldset disabled={settings.readOnly} className="min-w-0 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="form-label">Quy trình mua hàng</label>
               <select className="form-input form-select" name="procurementFlow" required defaultValue={value.procurementFlow}>
@@ -100,12 +112,19 @@ export default function PurchasesSettingsPage() {
                 {![5,10].includes(value.deliveryRadiusKm) && <option value={value.deliveryRadiusKm}>{value.deliveryRadiusKm} km</option>}
               </select>
             </div>
-          </div>
+          </fieldset>
+          <ReceivingSchedule value={changed ?? value.receivingSchedule ?? { weekly: [], exceptions: [] }}
+            readOnly={settings.readOnly} onChange={schedule => {
+              setDraft({ version: settings.data?.lockVersion ?? null, schedule });
+              setScheduleError("");
+            }} />
+          {scheduleError && <InventoryError message={scheduleError} />}
         </div>
 
         <div className="flex justify-end gap-3">
           <button
             type="reset"
+            disabled={settings.readOnly}
             className="btn btn-secondary"
           >
             Hủy Bỏ

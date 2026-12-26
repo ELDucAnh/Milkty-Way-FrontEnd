@@ -67,6 +67,7 @@ const STATUS_LABEL: Record<BatchStatus, string> = {
   cancelled: "Đã hủy",
   processing: "Đang chế biến",
   completed: "Đã hoàn thành",
+  failed: "Không đạt QC",
   held: "Tạm giữ QC",
 };
 
@@ -74,6 +75,7 @@ const STATUS_TONE: Record<BatchStatus, PillTone> = {
   cancelled: "neutral",
   processing: "warning",
   completed: "success",
+  failed: "danger",
   held: "danger",
 };
 
@@ -96,9 +98,10 @@ export default function BatchesPage() {
     sources: [],
     warehouses: [],
   };
-  const { actor, receive: canProduce } = purchaseRights();
+  const { actor, read } = purchaseRights();
+  const canProduce = read && !!actor?.permissions.includes("inventory.production");
   const currentUser = { name: actor?.fullName ?? "" };
-  const canDistribute = canProduce && data.stores.length > 0;
+  const canDistribute = canProduce && !!actor?.permissions.includes("inventory.transferDispatch") && data.stores.length > 0;
   const branchScope = null;
   const [sourceId, setSourceId] = useState("");
   const [kitchenId, setKitchenId] = useState("");
@@ -228,10 +231,12 @@ export default function BatchesPage() {
     let readyToDistribute = 0;
     let fullyDistributed = 0;
     let held = 0;
+    let failed = 0;
     for (const batch of data.batches) {
       const m = batchMetricsMap.get(batch.id);
       if (batch.status === "processing") processing++;
       if (batch.status === "held") held += 1;
+      if (batch.status === "failed") failed += 1;
       if (batch.status === "completed" && batch.quality === "pass") {
         if ((m?.remainingKitchen ?? 0) > 0) readyToDistribute += 1;
         else if (m && m.distributedTotal >= m.totalOutput) fullyDistributed++;
@@ -243,6 +248,7 @@ export default function BatchesPage() {
       readyToDistribute,
       fullyDistributed,
       held,
+      failed,
     };
   }, [data.batches, batchMetricsMap]);
 
@@ -594,7 +600,7 @@ export default function BatchesPage() {
             key: "held",
             label: "Tạm giữ QC",
             value: String(kpiCounts.held),
-            subLabel: "Khóa phân phối chờ xử lý",
+            subLabel: query.data ? `${STATUS_LABEL.failed} · ${kpiCounts.failed} mẻ` : "Khóa phân phối chờ xử lý",
             icon: "warning",
             tone: kpiCounts.held > 0 ? "danger" : "success",
             valueTone: kpiCounts.held > 0 ? "danger" : "default",
@@ -633,6 +639,7 @@ export default function BatchesPage() {
               <option value="processing">Đang chế biến</option>
             <option value="cancelled">Đã hủy</option>
               <option value="completed">Đã hoàn thành</option>
+              <option value="failed">Không đạt QC</option>
               <option value="held">Tạm giữ QC</option>
             </PageFilterSelect>
           </PageFilterField>

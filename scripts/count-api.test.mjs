@@ -75,7 +75,16 @@ globalThis.fetch = async (url, opts) => {
 };
 const data = await api.loadCounting();
 assert.equal(data.blind, true);
-assert.equal(data.canApprove, false);
+const approver = { read: true, actor: { role: "BRANCH_MANAGER", permissions: ["inventory.approveCount"] } };
+assert.equal(api.canApproveCount(approver, data.countApproval), true);
+assert.equal(api.canApproveCount(approver, "ADMIN"), false);
+assert.equal(api.canApproveCount({ ...approver, read: false }, data.countApproval), false);
+approver.actor.role = "ADMIN";
+assert.equal(api.canApproveCount(approver, "ADMIN"), true);
+approver.actor.permissions = [];
+assert.equal(api.canApproveCount(approver, data.countApproval), false);
+approver.actor.role = "INVENTORY_STAFF";
+assert.equal(api.canApproveCount(approver, data.countApproval), false);
 assert.equal(data.lots.size, 2);
 assert.deepEqual(data.standalone, [{ id: "free" }]);
 const line = { lotId: "lot", lotVersion: 2, counted: "0", reason: "OK" };
@@ -124,6 +133,8 @@ for (const action of ["submit", "withdraw", "delete"]) {
   );
 }
 await assert.rejects(api.changeRecord(rec, "approve"), (err) => err.status === 409);
+await api.changeRecord({ id: "other", lockVersion: 4 }, "approve");
+assert.deepEqual(calls.at(-1), ["reconciliations/other/approve", "POST", { lockVersion: 4 }]);
 console.log(
   "PASS 5B: scoped sheets, blind mode, FEFO, reserved stock, linked counts, drafts and transitions",
 );

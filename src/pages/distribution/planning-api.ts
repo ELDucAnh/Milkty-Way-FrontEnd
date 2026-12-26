@@ -1,5 +1,4 @@
 import { listLots, listWarehouses } from "../inventory/stock-api";
-import { loadStaffNames } from "../shared/operations-api";
 import { listManagedInventoryItems } from "../inventory/inventory-api";
 import { workflowRows, planView, transferView, type Plan, type Transfer } from "../inventory/workflow-api";
 import { approvedRecipes, menuLinks, recipeView } from "../production/recipe-links";
@@ -89,11 +88,10 @@ export async function loadHistory() {
     ),
   ]);
   const tickets = sets.flat();
-  const names = await loadStaffNames(tickets.map(t => t.senderId));
   return tickets
     .sort((a, b) => (b.sentAt ?? b.date).localeCompare(a.sentAt ?? a.date))
     .flatMap((t) => {
-      const ticket = transferView(t, lots, names);
+      const ticket = transferView(t, lots);
       return ticket.lines.map((l) => ({
         id: l.id,
         date: t.date,

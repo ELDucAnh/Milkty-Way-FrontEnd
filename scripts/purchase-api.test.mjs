@@ -35,11 +35,14 @@ const api = await import(
 );
 for (const [role, admin, manage, receive] of [
   ["ADMIN", true, true, true],
-  ["BRANCH_MANAGER", false, true, false],
+  ["BRANCH_MANAGER", false, false, false],
   ["INVENTORY_STAFF", false, false, true],
+  ["POS_STAFF", false, false, false],
 ]) {
-  actor = { id: "a", role, permissions: ["inventory.read"] };
+  actor = { id: "a", role, permissions: ["inventory.read", ...(manage ? ["inventory.purchaseManage"] : []), ...(receive ? ["inventory.receive"] : [])] };
   assert.deepEqual(api.purchaseRights(), { actor, read: true, admin, manage, receive });
+  actor.permissions = ["inventory.read"];
+  assert.deepEqual(api.purchaseRights(), { actor, read: true, admin, manage: false, receive: false });
   actor.permissions = [];
   assert.deepEqual(api.purchaseRights(), { actor, read: false, admin: false, manage: false, receive: false });
 }
@@ -122,6 +125,7 @@ actor = { id: "a", fullName: "Staff" };
 const view = await api.loadReceiving();
 assert.deepEqual(pages, ["1", "2"]);
 assert.equal(view.purchaseOrders[0].supplier, "Tea");
+assert.equal(view.purchaseOrders[0].lines[0].remainingQuantity, 1);
 assert.equal(view.central.length, 1);
 assert.equal(view.receipts[0].purchaseOrderId, "p");
 assert.equal(view.receipts[0].receiver, "Staff");

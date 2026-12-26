@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useToast } from "../../components/common/useToast";
-import { staffRequest, getBackendStaff, ApiError } from "../../utils/backend-auth";
-import { loadStaffNames, operationPage, readOperation } from "../shared/operations-api";
+import { staffRequest, ApiError } from "../../utils/backend-auth";
+import { operationPage, readOperation } from "../shared/operations-api";
 import { listManagedInventoryItems, type InventoryItem } from "./inventory-api";
 import { listLots, listWarehouses, stockError, type Lot, type Warehouse } from "./stock-api";
 import { vietnamToday } from "../reports/report-api";
@@ -25,6 +25,11 @@ export type Transfer = Document & {
   receiverId: string | null;
   sentAt: string | null;
   discrepancyReason: string;
+  discrepancyResolution?: string | null;
+  resolvedAt?: string | null;
+  senderName?: string | null;
+  receiverName?: string | null;
+  resolverName?: string | null;
   status: "DRAFT" | "PENDING_DISPATCH" | "IN_TRANSIT" | "RECEIVED" | "DISCREPANCY";
   lines: {
     id: string;
@@ -33,6 +38,7 @@ export type Transfer = Document & {
     proposedQuantity: string;
     sentQuantity: string;
     receivedQuantity: string | null;
+    shortQuantity?: string | null;
   }[];
 };
 export const transferStatus = {
@@ -59,11 +65,6 @@ export function availableLotQuantity(lot: Lot, today = vietnamToday()) {
   return lot.quality === "PASS" && !lot.isLocked && (!lot.expiryDate || lot.expiryDate > today)
     ? Math.max(0, milli(lot.quantity) - milli(lot.reservedQuantity)) / 1000
     : 0;
-}
-export function staffName(id: string | null, names?: ReadonlyMap<string, string>) {
-  if (!id) return "—";
-  const actor = getBackendStaff();
-  return actor?.id === id ? actor.fullName : names?.get(id) ?? "Chưa rõ tên";
 }
 export async function workflowRows<T>(resource: string, filters: Record<string, string> = {}) {
   const page = (n: number) => operationPage<T>("/inventory/" + resource, n, filters, 100);
@@ -133,12 +134,13 @@ export function planView(plan: Plan, ingredients: InventoryItem[]) {
   };
 }
 export type DistributionPlan = ReturnType<typeof planView>;
-export function transferView(ticket: Transfer, lots: Lot[], names?: ReadonlyMap<string, string>) {
+export function transferView(ticket: Transfer, lots: Lot[]) {
   return {
     ...ticket,
     storeId: ticket.destinationId,
-    sender: staffName(ticket.senderId, names),
-    receiver: staffName(ticket.receiverId, names),
+    sender: ticket.senderName?.trim() || "—",
+    receiver: ticket.receiverName?.trim() || "—",
+    resolver: ticket.resolverName?.trim() || "—",
     status: transferStatus[ticket.status],
     lines: ticket.lines.map((l) => {
       const lot = lots.find((x) => x.id === l.lotId) ?? lots.find((x) => x.id === l.destinationLotId);
@@ -149,6 +151,7 @@ export function transferView(ticket: Transfer, lots: Lot[], names?: ReadonlyMap<
         unit: lot?.baseUnit ?? "",
         sentQuantity: Number(l.sentQuantity),
         receivedQuantity: l.receivedQuantity === null ? null : Number(l.receivedQuantity),
+        shortQuantity: l.shortQuantity == null ? null : Number(l.shortQuantity),
       };
     }),
   };
@@ -163,14 +166,13 @@ export async function loadTransfers() {
     workflowRows<Plan>("plans", { status: "APPROVED" }),
     workflowRows<Transfer>("transfers"),
   ]);
-  const names = await loadStaffNames(tickets.flatMap(t => [t.senderId, t.receiverId]));
   return {
     ingredients,
     sources: sources.filter((w) => w.isActive),
     stores: stores.filter((w) => w.isActive),
     lots: lots.map((l) => ({ ...l, ingredientId: l.inventoryItemId, lotCode: l.code })),
     plans: plans.map((p) => planView(p, ingredients)),
-    allocations: tickets.map((t) => transferView(t, lots, names)),
+    allocations: tickets.map((t) => transferView(t, lots)),
   };
 }
 export function remainingPlan(plan: DistributionPlan, tickets: AllocationTicket[]) {

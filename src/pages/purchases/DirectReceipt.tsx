@@ -1,6 +1,9 @@
 import { useState } from "react";
 import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
+import { AttachmentInput } from "../../components/shared/PrivateAttachment";
+import { withPrivateUpload } from "../shared/private-files-api";
+import { canOperate } from "../shared/operations-api";
 import { vietnamToday } from "../reports/report-api";
 import {
   documentCode,
@@ -25,6 +28,7 @@ export function DirectReceipt({
   const [code] = useState(() => documentCode("PN"));
   const [ids, setIds] = useState([0]);
   const [error, setError] = useState("");
+  const [attachment, setAttachment] = useState<File | null>(null);
   const { run, busy } = usePurchaseAction(reload);
   const today = vietnamToday();
   const ingredients = data.ingredients.filter((i) => i.isActive);
@@ -70,12 +74,13 @@ export function DirectReceipt({
           }
           void run(
             async () => {
-              await postInventory("receipts", {
+              await withPrivateUpload(attachment, "RECEIPT", id => postInventory("receipts", {
                 code: field("code"),
                 document: field("document"),
                 warehouseId: field("warehouse"),
                 lines,
-              });
+                ...(id ? { attachmentFileId: id } : {}),
+              }));
               close();
             },
             "Đã nhập hàng vào kho tổng.",
@@ -125,6 +130,7 @@ export function DirectReceipt({
             Chứng từ *
             <input name="document" className="form-input" maxLength={160} required />
           </label>
+          {canOperate("files.use") && <AttachmentInput label="Tệp chứng từ" file={attachment} onChange={setAttachment} />}
           {ids.map((id) => (
             <Line
               key={id}

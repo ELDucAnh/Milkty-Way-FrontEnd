@@ -4,6 +4,7 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { readOperation, writeOperation } from "../shared/operations-api";
 import { staffError, useStaffAction } from "../shared/useStaffAction";
 interface GeneralSettingsState {
+  logoFileId?: string | null;
   companyName: string;
   taxVat: string;
   supportEmail: string;
@@ -44,7 +45,10 @@ export function openingAmount(raw: string, required: boolean) {
     throw new Error("Tiền đầu ca không hợp lệ.");
   return { openingCashVnd: Number(raw) };
 }
-export function useSettings<K extends keyof Settings>(group: K) {
+export function useSettings<K extends keyof Settings>(
+  group: K,
+  persist?: (input: RecordOf<K> & { reason: string }, previous: Settings[K]) => Promise<unknown>,
+) {
   const admin = getBackendStaff()?.role === "ADMIN";
   const load = useCallback(
     () => (admin ? readOperation<RecordOf<K>>("/settings/" + group) : Promise.resolve(null)),
@@ -66,11 +70,9 @@ export function useSettings<K extends keyof Settings>(group: K) {
     const lockVersion = query.data.lockVersion;
     void run(
       async () => {
-        await writeOperation("/settings/" + group, "PUT", {
-          value: form,
-          lockVersion,
-          reason,
-        });
+        const input = { value: form, lockVersion, reason };
+        if (persist) await persist(input, previous);
+        else await writeOperation("/settings/" + group, "PUT", input);
         reset();
         query.reload();
       },

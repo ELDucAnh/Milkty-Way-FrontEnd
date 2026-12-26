@@ -10,7 +10,7 @@ export function useStockSettings() {
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const readOnly = getBackendStaff()?.role !== "ADMIN";
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>, extra?: Partial<Settings["value"]>) {
     event.preventDefault();
     if (!query.data || readOnly || pending.current) return;
     const changes: Partial<Settings["value"]> = {};
@@ -26,7 +26,7 @@ export function useStockSettings() {
     pending.current = true;
     setSaving(true);
     try {
-      await saveSettings(query.data, changes);
+      await saveSettings(query.data, { ...changes, ...extra });
       toast.success("Đã lưu cấu hình.");
       query.reload();
     } catch (error) {

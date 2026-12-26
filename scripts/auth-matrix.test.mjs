@@ -125,6 +125,7 @@ const ROUTES = {
   "/users": "OM",
   "/users/users": "OM",
   "/users/roles": "OM",
+  "/users/audit-logs": "",
   "/users/operations": "OM",
   "/reports": "OM",
   "/reports/sales-report": "OM",
@@ -670,6 +671,18 @@ for (const file of [
   );
 }
 
+for (const role of ["cashier", "manager", "warehouse", "owner"]) {
+  const permissions = role === "cashier" ? ["settings.read"] : ["settings.read", "inventory.read"];
+  auth.setBackendSession({ staff: { loginRole: role, branchId: "CN01" }, permissions });
+  for (const page of ["", "/general", "/sales", "/notifications"]) {
+    check(auth.canVisit("/settings" + page, role) === (role === "owner"), role + " settings" + page);
+  }
+  for (const page of ["/inventory", "/purchases"]) {
+    check(auth.canVisit("/settings" + page, role) === (role !== "cashier"), role + " settings" + page);
+  }
+  auth.setBackendSession({ staff: { loginRole: role, branchId: "CN01" }, permissions: ["inventory.read"] });
+  check(!auth.canVisit("/settings/purchases", role), role + " missing settings.read");
+}
 console.log(
   `\nauth-matrix: ${passed} kiểm tra đạt, ${failures.length} lỗi`,
 );

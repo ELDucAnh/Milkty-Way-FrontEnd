@@ -5,6 +5,7 @@ import { inventoryError } from "../inventory/inventory-api";
 
 export function staffError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code?.startsWith("FILE")) return inventoryError(error);
     if (error.status === 429) return "Quá nhiều lần thử. Vui lòng thử lại sau.";
     if (error.code?.startsWith("SO_") && error.message) return error.message;
     if (error.status === 409) return "Dữ liệu đã thay đổi. Vui lòng kiểm tra lại.";

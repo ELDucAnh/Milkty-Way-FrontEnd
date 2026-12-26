@@ -1,11 +1,9 @@
 import { listLots, listWarehouses, type Lot } from "../inventory/stock-api";
 import { listManagedInventoryItems, type InventoryItem } from "../inventory/inventory-api";
-import { loadStaffNames } from "../shared/operations-api";
 import {
   readFlow,
   workflowRows,
   destinations,
-  staffName,
   availableLotQuantity,
   milli,
   type Transfer,
@@ -27,27 +25,29 @@ type Batch = {
   recipeSnapshot: { code: string; outputItemId: string };
   operatorId: string;
   approverId: string | null;
+  operatorName?: string | null;
+  approverName?: string | null;
   plannedQuantity: string;
   actualQuantity: string | null;
   wasteQuantity: string | null;
   startedAt: string;
   expiryDate: string | null;
   outputLotId: string | null;
-  status: "PROCESSING" | "HELD" | "CANCELLED" | "COMPLETED";
+  status: "PROCESSING" | "HELD" | "CANCELLED" | "COMPLETED" | "FAILED";
   quality: "UNCHECKED" | "PASS" | "FAIL";
   inputs: { id: string; lotId: string; actualQuantity: string | null; plannedQuantity: string }[];
 };
 type Trace = { inputLots: Lot[]; outputLot: Lot | null; transfers: Transfer[] };
-function batchView(b: Batch, lots: Lot[], ingredients: InventoryItem[], names: ReadonlyMap<string, string>) {
+function batchView(b: Batch, lots: Lot[], ingredients: InventoryItem[]) {
   const unit = (id: string) => ingredients.find((i) => i.id === id)?.baseUnit ?? "";
   const qty = (n: string | null) => (n === null ? null : Number(n));
   return {
     ...b,
     unit: unit(b.recipeSnapshot.outputItemId),
-    operator: staffName(b.operatorId, names),
-    approver: staffName(b.approverId, names),
+    operator: b.operatorName?.trim() || "—",
+    approver: b.approverName?.trim() || "—",
     status: (
-      { PROCESSING: "processing", HELD: "held", COMPLETED: "completed", CANCELLED: "cancelled" } as const
+      { PROCESSING: "processing", HELD: "held", COMPLETED: "completed", CANCELLED: "cancelled", FAILED: "failed" } as const
     )[b.status],
     quality: b.quality.toLowerCase(),
     plannedQuantity: Number(b.plannedQuantity),
@@ -100,7 +100,6 @@ export async function loadBatches() {
     approvedRecipes("INVENTORY_ITEM"),
   ]);
   const active = warehouses.filter((w) => w.isActive);
-  const names = await loadStaffNames(records.flatMap(b => [b.operatorId, b.approverId]));
   return {
     ingredients,
     warehouses: active,
@@ -109,7 +108,7 @@ export async function loadBatches() {
     sources: active.filter((w) => w.kind !== "COUNTER"),
     lots,
     transfers,
-    batches: records.map((b) => batchView(b, lots, ingredients, names)),
+    batches: records.map((b) => batchView(b, lots, ingredients)),
     recipes: recipes
       .filter((r) => ingredients.some((i) => i.id === r.outputItemId && i.isActive && i.kind === "PREPARED"))
       .map((r) => recipeView(r, ingredients)),
@@ -124,8 +123,7 @@ export async function loadTrace(id: string, ingredients: InventoryItem[], lots: 
     listSuppliers(),
     menuLinks(ingredients),
   ]);
-  const names = await loadStaffNames([raw.operatorId, raw.approverId]);
-  const batch = batchView(raw, trace.inputLots, ingredients, names);
+  const batch = batchView(raw, trace.inputLots, ingredients);
   const step1Inputs = batch.inputs.map((line) => {
     const lot = trace.inputLots.find((l) => l.id === line.lotId);
     const receipt = receipts.find((r) => r.lines.some((l) => l.lot?.id === line.lotId));

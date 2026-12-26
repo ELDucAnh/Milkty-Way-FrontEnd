@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import { ReceivingWindowHint } from "../settings/ReceivingSchedule";
 import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
@@ -65,6 +66,9 @@ export default function StockTransfersPage() {
     allocations: [],
   };
   const { actor, read } = purchaseRights();
+  const canDispatch = read && !!actor?.permissions.includes("inventory.transferDispatch");
+  const canReceive = read && !!actor?.permissions.includes("inventory.transferReceive");
+  const canResolve = canReceive && (actor?.role === "ADMIN" || actor?.role === "BRANCH_MANAGER");
   const { busy, run } = useFlowAction(query.reload, () => {
     setCreateOpen(false);
     setReceiveTicket(null);
@@ -165,7 +169,7 @@ export default function StockTransfersPage() {
   function submitAllocation(event: FormEvent) {
     event.preventDefault();
     if (
-      !inScope(sourceId) ||
+      !canDispatch || !inScope(sourceId) ||
       !targets.some((w) => w.id === form.storeId) ||
       !form.date ||
       !draftLines.length ||
@@ -207,16 +211,20 @@ export default function StockTransfersPage() {
     );
   }
   function dispatch(ticket: AllocationTicket) {
+    if (!canDispatch || !inScope(ticket.sourceId)) return;
     void run(() => transition("transfers", ticket, "dispatch"), "Đã xuất giao");
   }
   function requestDispatch(ticket: AllocationTicket) {
+    if (!canDispatch || !inScope(ticket.sourceId)) return;
     void run(() => transition("transfers", ticket, "request-dispatch"), "Đã gửi chờ xuất");
   }
   function openReceive(ticket: AllocationTicket) {
+    const resolving = ticket.status === "discrepancy";
+    if (!(resolving ? canResolve : canReceive) || !inScope(ticket.storeId)) return;
     void run(async () => {
       const latest = await readFlow<Transfer>("transfers/" + ticket.id);
-      if (latest.status !== "IN_TRANSIT" || !inScope(latest.destinationId)) {
-        toast.error("Phiếu không còn chờ nhận tại kho này.");
+      if (latest.status !== (resolving ? "DISCREPANCY" : "IN_TRANSIT") || !inScope(latest.destinationId)) {
+        toast.error("Trạng thái phiếu đã thay đổi. Kiểm tra lại trước khi tiếp tục.");
         query.reload();
         return;
       }
@@ -228,7 +236,18 @@ export default function StockTransfersPage() {
   }
   function confirmReceive(event: FormEvent) {
     event.preventDefault();
-    if (!receiveTicket) return;
+    if (!receiveTicket || !canReceive || !inScope(receiveTicket.storeId)) return;
+    if (receiveTicket.status === "discrepancy") {
+      const resolution = receiveReason.trim();
+      if (!canResolve) return;
+      if (!resolution || resolution.length > 1000) {
+        setReceiveError("Nhập nội dung xử lý chênh lệch, tối đa 1.000 ký tự.");
+        return;
+      }
+      void run(() => transition("transfers", receiveTicket, "receive", { resolution }),
+        "Đã xử lý chênh lệch.", () => setReceiveTicket(null));
+      return;
+    }
     if (receiveTicket.status !== "in-transit") return;
     const updatedLines = receiveTicket.lines.map((line) => ({
       ...line,
@@ -273,7 +292,7 @@ export default function StockTransfersPage() {
         </div>
         <div className="page-header-actions">
           <button
-            disabled={busy || !read || !data.sources.length || !data.stores.length}
+            disabled={busy || !canDispatch || !data.sources.length || !data.stores.length}
             className="btn btn-primary"
             onClick={() => {
               setCreateError("");
@@ -462,12 +481,9 @@ export default function StockTransfersPage() {
                       <div key={line.id}>
                         {line.receivedQuantity == null ? "—" : `${line.receivedQuantity} ${line.unit}`}
 
-                        {ticket.status === "discrepancy" &&
-                          line.receivedQuantity != null &&
-                          line.receivedQuantity < line.sentQuantity && (
+                        {line.shortQuantity != null && line.shortQuantity > 0 && (
                             <div className="text-xs text-[var(--danger)]">
-                              Chưa xác minh:{" "}
-                              {(milli(line.sentQuantity) - milli(line.receivedQuantity)) / 1000} {line.unit}
+                              Thiếu {line.shortQuantity} {line.unit}
                             </div>
                           )}
                       </div>
@@ -476,15 +492,19 @@ export default function StockTransfersPage() {
                   <td className="px-3 py-3">
                     Giao: {ticket.sender}
                     <div>Nhận: {ticket.receiver}</div>
+                    {ticket.resolvedAt && <div>Xử lý: {ticket.resolver}</div>}
                   </td>
                   <td className="px-3 py-3">
                     <Badge variant={STATUS_VARIANT[ticket.status]}>{STATUS_LABEL[ticket.status]}</Badge>
                     {ticket.discrepancyReason && (
                       <div className="text-xs text-[var(--danger)]">{ticket.discrepancyReason}</div>
                     )}
+                    {ticket.discrepancyResolution && (
+                      <div className="text-xs text-[var(--muted)]">Đã xử lý · {ticket.discrepancyResolution}</div>
+                    )}
                   </td>
                   <td className="px-3 py-3">
-                    {ticket.status === "draft" && inScope(ticket.sourceId) && (
+                    {ticket.status === "draft" && canDispatch && inScope(ticket.sourceId) && (
                       <button
                         disabled={busy}
                         className="btn btn-secondary"
@@ -493,14 +513,19 @@ export default function StockTransfersPage() {
                         Gửi chờ xuất
                       </button>
                     )}
-                    {ticket.status === "pending-dispatch" && inScope(ticket.sourceId) && (
+                    {ticket.status === "pending-dispatch" && canDispatch && inScope(ticket.sourceId) && (
                       <button disabled={busy} className="btn btn-primary" onClick={() => dispatch(ticket)}>
                         Xuất giao
                       </button>
                     )}
-                    {ticket.status === "in-transit" && inScope(ticket.storeId) && (
+                    {ticket.status === "in-transit" && canReceive && inScope(ticket.storeId) && (
                       <button disabled={busy} className="btn btn-primary" onClick={() => openReceive(ticket)}>
                         Xác nhận nhận
+                      </button>
+                    )}
+                    {ticket.status === "discrepancy" && canResolve && inScope(ticket.storeId) && (
+                      <button disabled={busy} className="btn btn-primary" onClick={() => openReceive(ticket)}>
+                        Xử lý chênh lệch
                       </button>
                     )}
                   </td>
@@ -746,6 +771,7 @@ export default function StockTransfersPage() {
               {createError}
             </p>
           )}
+          {inScope(form.storeId) && <ReceivingWindowHint warehouseId={form.storeId} date={form.date} shift={form.shift} />}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)}>
               Hủy
@@ -758,15 +784,21 @@ export default function StockTransfersPage() {
       </Modal>
       <Modal
         isOpen={!!receiveTicket}
-        title={`Xác nhận nhận · ${receiveTicket?.code ?? ""}`}
+        title={`${receiveTicket?.status === "discrepancy" ? "Xử lý chênh lệch" : "Xác nhận nhận"} · ${receiveTicket?.code ?? ""}`}
         size="lg"
         onClose={() => setReceiveTicket(null)}
       >
         {receiveTicket && (
           <form className="space-y-3" onSubmit={confirmReceive}>
             <p className="text-sm text-[var(--muted)]">
-              Chỉ số lượng thực nhận dưới đây mới được cộng vào tồn vận hành tại quầy.
+              {receiveTicket.status === "discrepancy"
+                ? "Tồn kho đã ghi nhận theo lần kiểm nhận. Xác nhận này chỉ lưu cách xử lý chênh lệch."
+                : "Chỉ số lượng thực nhận dưới đây mới được cộng vào tồn vận hành tại quầy."}
             </p>
+            <ReceivingWindowHint warehouseId={receiveTicket.storeId} date={receiveTicket.date} shift={receiveTicket.shift} />
+            {receiveTicket.status === "discrepancy" && receiveTicket.discrepancyReason && <p className="text-sm">
+              Lý do kiểm nhận · {receiveTicket.discrepancyReason}
+            </p>}
             {receiveTicket.lines.map((line) => (
               <div key={line.id}>
                 <label className="form-label" htmlFor={`received-${line.id}`}>
@@ -780,7 +812,8 @@ export default function StockTransfersPage() {
                   max={line.sentQuantity}
                   step="0.001"
                   className="form-input"
-                  value={receiveLines[line.id] ?? "0"}
+                  value={receiveTicket.status === "discrepancy" ? line.receivedQuantity ?? 0 : receiveLines[line.id] ?? "0"}
+                  readOnly={receiveTicket.status === "discrepancy"}
                   onChange={(event) =>
                     setReceiveLines((current) => ({
                       ...current,
@@ -793,11 +826,13 @@ export default function StockTransfersPage() {
             ))}
             <div>
               <label className="form-label" htmlFor="allocation-discrepancy">
-                Lý do chênh lệch / từ chối
+                {receiveTicket.status === "discrepancy" ? "Nội dung xử lý chênh lệch" : "Lý do chênh lệch / từ chối"}
               </label>
               <textarea
                 id="allocation-discrepancy"
                 rows={2}
+                maxLength={1000}
+                required={receiveTicket.status === "discrepancy"}
                 className="form-input form-textarea"
                 value={receiveReason}
                 onChange={(event) => setReceiveReason(event.target.value)}
@@ -813,7 +848,7 @@ export default function StockTransfersPage() {
                 Hủy
               </button>
               <button type="submit" disabled={busy} className="btn btn-primary">
-                Chốt thực nhận
+                {receiveTicket.status === "discrepancy" ? "Xác nhận xử lý" : "Chốt thực nhận"}
               </button>
             </div>
           </form>

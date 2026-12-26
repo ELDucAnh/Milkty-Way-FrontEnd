@@ -76,6 +76,8 @@ const cases = [
   ["GET", "threshold-mutes", api.listMutes, page],
   ["PUT", "threshold-mutes", () => api.saveMute(mute), mute],
   ["GET", "settings", api.getSettings],
+  ["GET", "settings", () => api.getReceivingWindow("w", "2026-12-25", "Ca sáng"),
+    { warehouseId: "w", date: "2026-12-25", shift: "Ca sáng" }],
   [
     "PUT",
     "settings",

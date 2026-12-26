@@ -10,9 +10,8 @@ import { formatCurrency } from "../shared/formatters";
 import { documentCode, purchaseRights, validQty } from "../purchases/purchase-api";
 import { vietnamToday } from "../reports/report-api";
 import { InventoryError, useInventoryQuery } from "./inventory-ui";
-import { loadCounting } from "./count-api";
-import { loadStaffNames } from "../shared/operations-api";
-import { saveFlow, staffName, useFlowAction } from "./workflow-api";
+import { canApproveCount, loadCounting } from "./count-api";
+import { saveFlow, useFlowAction } from "./workflow-api";
 const POSITION_LABEL = {
   CENTRAL: "Kho tổng",
   KITCHEN: "Khu chế biến tập trung",
@@ -28,17 +27,11 @@ const REASONS = [
   "Khác",
 ];
 
-async function loadAdjustment() {
-  const data = await loadCounting();
-  if (!data) return null;
-  const names = await loadStaffNames(data.standalone.flatMap(c => [c.countedBy, c.approvedBy]));
-  return { ...data, names };
-}
-
 export default function StockAdjustmentPage() {
-  const query = useInventoryQuery(loadAdjustment);
+  const query = useInventoryQuery(loadCounting);
   const data = query.data;
   const rights = purchaseRights();
+  const canCount = rights.read && !!rights.actor?.permissions.includes("inventory.count");
   const counter = rights.actor?.fullName ?? "";
   const date = vietnamToday();
   const warehouses = data?.warehouses.filter((w) => w.isActive) ?? [];
@@ -69,7 +62,7 @@ export default function StockAdjustmentPage() {
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!selectedLot || !validQty(counted) || !rights.read || date !== vietnamToday()) return;
+    if (!selectedLot || !validQty(counted) || !canCount || date !== vietnamToday()) return;
     void run(
       () =>
         saveFlow("counts", {
@@ -156,7 +149,7 @@ export default function StockAdjustmentPage() {
         </p>
       </section>
 
-      {rights.read && (
+      {canCount && (
         <form className="card mb-6" onSubmit={submit}>
           <h2 className="font-bold mb-4">Ghi nhận số đếm thực tế</h2>
           {!selectedLot && <p role="status">Không có lô để kiểm kê tại vị trí này.</p>}
@@ -408,9 +401,9 @@ export default function StockAdjustmentPage() {
                     </td>
                     <td className="px-3 py-3">{record.reason}</td>
                     <td className="px-3 py-3">
-                      {staffName(record.countedBy, data?.names)}
+                      {record.countedByName?.trim() || "—"}
                       <div className="text-xs text-[var(--muted)]">
-                        {record.approvedBy ? staffName(record.approvedBy, data?.names) : "Chưa duyệt"}
+                        {record.approvedBy ? record.approvedByName?.trim() || "—" : "Chưa duyệt"}
                       </div>
                     </td>
                     <td className="px-3 py-3">
@@ -421,7 +414,7 @@ export default function StockAdjustmentPage() {
                     <td className="px-3 py-3">
                       {record.status === "PENDING" &&
                       !stale &&
-                      data.canApprove &&
+                      canApproveCount(rights, data.countApproval) &&
                       record.countedBy !== rights.actor?.id ? (
                         <button
                           className="btn btn-secondary"

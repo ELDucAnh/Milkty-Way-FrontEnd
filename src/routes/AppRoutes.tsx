@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { canVisit, checkLogin, currentStaff, STAFF_SESSION_CHANGED } from "../utils/auth";
-import { getSessionStatus, logoutStaff, restoreSession } from "../utils/backend-auth";
+import { getSessionStatus, logoutStaff, refreshStaffPermissions, restoreSession } from "../utils/backend-auth";
 import { useNavigate, useLocation, Navigate, Route, Routes } from "react-router-dom";
 import MainLayout from "../layouts/MainLayout";
 import AuthLayout from "../layouts/AuthLayout";
@@ -58,6 +58,7 @@ import SuppliersPage from "../pages/suppliers/SuppliersPage";
 import StaffOperationsPage from "../pages/users/StaffOperationsPage";
 import UsersPage from "../pages/users/UsersPage";
 import RolesPage from "../pages/users/RolesPage";
+import AuditLogsPage from "../pages/users/AuditLogsPage";
 
 // Settings (Người 3)
 import GeneralSettingsPage from "../pages/settings/GeneralSettingsPage";
@@ -108,9 +109,14 @@ export default function AppRoutes() {
   const [, refresh] = useState(0);
   useEffect(() => {
     const update = () => refresh(n => n + 1);
+    const refreshPermissions = () => void refreshStaffPermissions().catch(() => {});
     window.addEventListener(STAFF_SESSION_CHANGED, update);
+    window.addEventListener("focus", refreshPermissions);
     void restoreSession();
-    return () => { window.removeEventListener(STAFF_SESSION_CHANGED, update); };
+    return () => {
+      window.removeEventListener(STAFF_SESSION_CHANGED, update);
+      window.removeEventListener("focus", refreshPermissions);
+    };
   }, []);
   const role = checkLogin();
   const { pathname } = useLocation();
@@ -212,6 +218,7 @@ export default function AppRoutes() {
         <Route path="/users" element={<UsersPage />} />
         <Route path="/users/users" element={<UsersPage />} />
         <Route path="/users/roles" element={<RolesPage />} />
+        <Route path="/users/audit-logs" element={<AuditLogsPage />} />
         <Route path="/users/operations" element={<StaffOperationsPage />} />
 
         {/* Báo Cáo & Phân Tích */}

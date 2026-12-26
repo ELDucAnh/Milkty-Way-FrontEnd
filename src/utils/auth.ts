@@ -307,7 +307,7 @@ const backendPagePermissions: Array<[RegExp, string]> = [
   [/^\/sales\/pos$/, "orders.pos"],
   [/^\/sales\/preparation$/, "orders.kitchen"],
   [/^\/sales(?:\/returns)?$|^\/invoices(?:\/|$)/, "orders.read"],
-  [/^\/inventory\/(?:ingredients|stock-adjustment|units)$|^\/stores(?:\/|$)/, "inventory.read"],
+  [/^\/inventory\/(?:ingredients|stock-adjustment|units)$|^\/(?:stores|purchases|suppliers|distribution)(?:\/|$)|^\/production\/batches$/, "inventory.read"],
   [/^\/reports\/inventory-report$/, "reports.inventory"],
   [/^\/expenses(?:\/expenses)?$/, "reports.read"],
   [/^\/dashboard$|^\/reports(?:\/|$)/, "reports.read"],
@@ -321,15 +321,28 @@ export function canVisit(
 
   if (backendSession && role === backendSession.staff.loginRole) {
     if (["/", "/profile", "/pages/profile", "/logout"].includes(normalized)) return true;
+    if (normalized === "/users/roles") return role === "owner";
+    if (normalized === "/users/audit-logs") return (role === "owner" || (role === "manager" && !!backendSession.staff.branchId)) &&
+      backendSession.permissions.includes("audit.read");
     if ((role === "cashier" || role === "manager") && !backendSession.staff.branchId) {
       return false;
     }
+    if (normalized === "/settings" || normalized.startsWith("/settings/")) {
+      const inventory = normalized === "/settings/inventory" || normalized === "/settings/purchases";
+      return backendSession.permissions.includes("settings.read") &&
+        (inventory ? backendSession.permissions.includes("inventory.read") : role === "owner");
+    }
     if (normalized === "/sales/shifts" || normalized === "/sales/shifts/operations") {
-      return ["shifts.summary", "shifts.open", "shifts.close"].some((permission) => backendSession?.permissions.includes(permission));
+      return ["shifts.summary", "shifts.open", "shifts.close", "shifts.verifyHandover"].some((permission) => backendSession?.permissions.includes(permission));
+    }
+    if (normalized === "/purchases/new" || normalized === "/purchases/add-purchase") {
+      return role === "owner" && backendSession.permissions.includes("inventory.read") &&
+        backendSession.permissions.includes("inventory.purchaseManage");
     }
     const requirement = backendPagePermissions.find(([pattern]) => pattern.test(normalized));
     if (requirement) return backendSession.permissions.includes(requirement[1]);
   }
+  if (normalized === "/users/audit-logs") return false;
 
   if (role === "cashier") {
     return (
@@ -424,6 +437,8 @@ const backendActionPermissions: Partial<Record<Action, string>> = {
   "ingredient.manage": "inventory.manageItems",
   "stock.approveAdjustment": "inventory.approveCount",
   "purchase.receive": "inventory.receive",
+  "batch.manage": "inventory.production",
+  "stock.count": "inventory.count",
   "pos.use": "orders.pos",
   "order.create": "orders.pos",
   "order.reportShortage": "inventory.reportShortage",
@@ -442,7 +457,10 @@ export function can(
   if (backendSession && role === backendSession.staff.loginRole) {
     const permission = backendActionPermissions[action];
     if (permission) return backendSession.permissions.includes(permission);
-    if (action === "shift.verifySecondParty") return false;
+    if (action === "purchase.create") return canVisit("/purchases/new", role);
+    if (action === "shift.verifySecondParty") return role === "manager" && backendSession.permissions.includes("shifts.verifyHandover");
+    if (action === "transfer.manage") return backendSession.permissions.includes("inventory.transferDispatch") ||
+      backendSession.permissions.includes("inventory.transferReceive");
   }
   // Phải kiểm tra trước nhánh mặc định của owner.
   if (shiftActions.has(action)) {

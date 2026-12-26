@@ -49,6 +49,7 @@ export type Purchase = DocumentRow & {
     inventoryItemId: string;
     orderedQuantity: string;
     receivedQuantity: string;
+    remainingQuantity?: string;
     unitPrice: string;
   }[];
 };
@@ -56,6 +57,7 @@ type Receipt = {
   id: string;
   code: string;
   document: string;
+  attachmentFileId?: string | null;
   receivedBy: string;
   receivedAt: string;
   purchaseOrderId?: string | null;
@@ -74,7 +76,7 @@ export type SupplierReturn = DocumentRow & {
   status: "DRAFT" | "CONFIRMED" | "CANCELLED";
   reason: string;
   creditVnd: string;
-  settlement: "CREDIT" | "REPLACEMENT";
+  settlement: "CREDIT" | "REPLACEMENT" | "RETURN_ONLY";
   lines: { receiptLineId: string; quantity: string; creditVnd: string }[];
 };
 type Refund = { id: string; purchaseOrderId: string; code: string; amount: string; reason: string; createdAt: string };
@@ -86,8 +88,8 @@ export function purchaseRights() {
     read,
     admin,
     actor,
-    manage: admin || (read && actor?.role === "BRANCH_MANAGER"),
-    receive: admin || (read && actor?.role === "INVENTORY_STAFF"),
+    manage: admin && actor.permissions.includes("inventory.purchaseManage"),
+    receive: read && (actor?.permissions.includes("inventory.receive") ?? false),
   };
 }
 export const documentCode = (prefix: string) =>
@@ -183,6 +185,9 @@ export function orderView(order: Purchase, ingredients: InventoryItem[], supplie
       unit: ingredients.find((i) => i.id === l.inventoryItemId)?.baseUnit ?? "",
       orderedQuantity: Number(l.orderedQuantity),
       receivedQuantity: Number(l.receivedQuantity),
+      remainingQuantity: l.remainingQuantity == null
+        ? difference(l.orderedQuantity, l.receivedQuantity)
+        : Number(l.remainingQuantity),
       unitPrice: Number(l.unitPrice),
     })),
   };

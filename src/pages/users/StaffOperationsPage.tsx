@@ -11,6 +11,7 @@ import { listScopedBranches, listManagedBranches, type Branch } from "../invento
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { canOperate, inBranchScope, listTerminals, operationPage, staffRoleLabels, writeOperation, type StaffRow } from "../shared/operations-api";
 import { fieldText, OperationsPager, submitForm, uuidPattern } from "../shared/operations-ui";
+import { inManagedStaffScope } from "./StaffProfile";
 
 type Panel = { kind: "details" | "access" | "assignment"; user: StaffRow };
 const subordinate = (role: StaffRow["role"]) => role === "POS_STAFF" || role === "INVENTORY_STAFF";
@@ -45,7 +46,7 @@ export default function StaffOperationsPage() {
     query.reload();
     toast.success(message);
   }
-  const canManage = (record: StaffRow) => actor?.id !== record.id && (admin || subordinate(record.role));
+  const canManage = (record: StaffRow) => !!actor && actor.id !== record.id && inManagedStaffScope(actor, record);
 
   return <div className="space-y-5">
     <InventoryHeader title="Nhân viên" subtitle="Xem tài khoản, cập nhật quyền truy cập và phân công theo phạm vi quản lý.">
@@ -63,7 +64,7 @@ export default function StaffOperationsPage() {
         { id: "role", header: "Vai trò", render: (row) => staffRoleLabels[row.role] },
         { id: "branch", header: "Phạm vi", render: (row) => row.role === "ADMIN" ? "Toàn chuỗi" : row.assignments.map(
           (assignment) => assignment.branchId ? branchName(assignment.branchId) : "Kho được phân công",
-        ).join(", ") || "Chưa phân công" },
+        ).join(", ") || (row.reassignmentBranchId ? `Chờ phân công · ${branchName(row.reassignmentBranchId)}` : "Chưa phân công") },
         { id: "status", header: "Trạng thái", render: (row) => <Badge variant={row.status === "ACTIVE" ? "success" : "warning"}>{row.status === "ACTIVE" ? "Hoạt động" : "Đã khóa"}</Badge> },
         { id: "actions", header: "Thao tác", render: (row) => canManage(row) && <div className="flex flex-wrap gap-2">
           {canOperate("users.updateAccess") && <button className="btn btn-secondary btn-sm" onClick={() => setPanel({ kind: "access", user: row })}>Đổi quyền / Khóa</button>}
@@ -86,13 +87,13 @@ export default function StaffOperationsPage() {
         </ul> : <p>{panel.user.role === "ADMIN" ? "Toàn chuỗi" : "Chưa được phân công."}</p>}
       </div>
     </Modal>}
-    {panel?.kind === "access" && <AccessDialog user={panel.user} admin={admin} onClose={close} onSaved={updated => {
+    {panel?.kind === "access" && canManage(panel.user) && canOperate("users.updateAccess") && <AccessDialog user={panel.user} admin={admin} onClose={close} onSaved={updated => {
       saved("Đã cập nhật quyền truy cập.");
-      if (admin && updated.role !== panel.user.role && updated.role !== "ADMIN" && canOperate("staffAssignments.create")) {
+      if (updated.role !== panel.user.role && updated.role !== "ADMIN" && canManage(updated) && canOperate("staffAssignments.create")) {
         setPanel({ kind: "assignment", user: updated });
       }
     }} />}
-    {panel?.kind === "assignment" && <AssignmentDialog user={panel.user} branches={destinations} branchError={branchQuery.error} retryBranches={branchQuery.reload}
+    {panel?.kind === "assignment" && canManage(panel.user) && canOperate("staffAssignments.create") && <AssignmentDialog user={panel.user} branches={destinations} branchError={branchQuery.error} retryBranches={branchQuery.reload}
       mustChooseBranch={!admin} onClose={close} onSaved={() => saved("Đã ghi nhận phân công.")} />}
   </div>;
 }
@@ -106,8 +107,7 @@ function AccessDialog({ user, admin, onClose, onSaved }: Omit<DialogProps, "onSa
   const roles = (Object.keys(staffRoleLabels) as Array<StaffRow["role"]>).filter((value) =>
     admin ? value !== "ADMIN" || user.role === "ADMIN" : subordinate(value),
   );
-  // A role change ends assignments. Only an admin can then reach the unassigned account.
-  const canSave = roles.includes(role) && (admin || role === user.role) && (role !== user.role || status !== user.status);
+  const canSave = roles.includes(role) && (role !== user.role || status !== user.status);
   return <Modal isOpen title="Cập nhật quyền truy cập" onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => {
       if (!canSave) return;
@@ -121,8 +121,8 @@ function AccessDialog({ user, admin, onClose, onSaved }: Omit<DialogProps, "onSa
       <p className="text-sm">{user.fullName} · {user.employeeCode}</p>
       <fieldset className="space-y-3" disabled={saving}>
         <label className="form-label">Vai trò
-          <select className="form-input form-select" aria-label="Vai trò" value={role} disabled={!admin}
-            title={admin ? undefined : "Cần Admin đổi vai trò và phân công lại."} onChange={(event) => setRole(event.target.value as StaffRow["role"])}>
+          <select className="form-input form-select" aria-label="Vai trò" value={role}
+            onChange={(event) => setRole(event.target.value as StaffRow["role"])}>
             {roles.map((value) => <option key={value} value={value}>{staffRoleLabels[value]}</option>)}
           </select>
         </label>
@@ -150,7 +150,7 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
   const warehouse = user.role === "INVENTORY_STAFF";
   const pos = user.role === "POS_STAFF";
   const branchRequired = !warehouse || mustChooseBranch;
-  const [selected, setSelected] = useState(current?.branchId ?? "");
+  const [selected, setSelected] = useState(current?.branchId ?? user.reassignmentBranchId ?? "");
   const [warehouseId, setWarehouseId] = useState(current?.warehouseId ?? "");
   const branchId = branches.some(({ id }) => id === selected) ? selected : "";
   const load = useCallback(() => pos && branchId ? listTerminals(branchId) : Promise.resolve([]), [pos, branchId]);

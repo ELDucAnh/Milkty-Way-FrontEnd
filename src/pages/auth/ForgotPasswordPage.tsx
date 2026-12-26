@@ -1,14 +1,35 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
+import { resetErrorMessage, resetRequestedMessage, resetRetryAt, secondsRemaining, sendResetCode, useResetClock } from "./password-reset-flow";
 
 export default function ForgotPasswordPage() {
   const toast = useToast();
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [retryAt, setRetryAt] = useState(0);
+  const lock = useRef(false);
+  const remaining = secondsRemaining(retryAt, useResetClock(retryAt));
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    toast.warning("Chưa hỗ trợ khôi phục mật khẩu nhân viên.");
+    if (lock.current || Date.now() < retryAt || !email.trim()) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const state = await sendResetCode(email);
+      toast.info(resetRequestedMessage);
+      navigate("/reset-password", { state });
+    } catch (failure) {
+      setRetryAt(resetRetryAt(failure));
+      setError(resetErrorMessage(failure));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -45,17 +66,24 @@ export default function ForgotPasswordPage() {
             <input
               id="forgot-email"
               type="email"
+              autoComplete="email"
               className="form-input"
               placeholder="ten.nv@MilktyWay.vn"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
+              disabled={busy}
+              maxLength={254}
             />
           </div>
-          <button type="submit" className="btn btn-primary btn-lg w-full justify-center">
-            Gửi Hướng Dẫn Khôi Phục
+          {error && <p className="text-sm text-[var(--danger)]" role="alert">{error}</p>}
+          <button type="submit" className="btn btn-primary btn-lg w-full justify-center" disabled={busy || remaining > 0}>
+            {busy ? "Đang gửi…" : remaining ? `Gửi lại sau ${remaining} giây` : "Gửi Hướng Dẫn Khôi Phục"}
           </button>
         </form>
+        <Link to="/reset-password" className="mt-4 inline-block text-sm text-[var(--primary)] hover:underline">
+          Tôi đã có mã xác thực
+        </Link>
       </div>
     </div>
   );

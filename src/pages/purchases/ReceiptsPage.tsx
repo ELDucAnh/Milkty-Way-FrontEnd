@@ -7,6 +7,9 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
+import { AttachmentDownload, AttachmentInput } from "../../components/shared/PrivateAttachment";
+import { withPrivateUpload } from "../shared/private-files-api";
+import { canOperate } from "../shared/operations-api";
 import StatCard from "../../components/common/StatCard";
 import KpiIcon from "../shared/KpiIcon";
 import { useInventoryQuery, InventoryError } from "../inventory/inventory-ui";
@@ -21,7 +24,6 @@ import {
   documentCode,
   postInventory,
   validQty,
-  difference,
   type OrderView,
 } from "./purchase-api";
 interface ReceiptDraftLine {
@@ -50,19 +52,22 @@ export default function ReceiptsPage() {
   const getIngredient = (catalog: typeof data, id?: string) => catalog.ingredients.find((i) => i.id === id);
   function close() {
     setSelectedOrder(null);
+    setAttachment(null);
   }
   const [search, setSearch] = useState("");
   const [qualityFilter, setQualityFilter] = useState("all");
   const [selectedOrder, setSelectedOrder] = useState<OrderView | null>(null);
   const [lines, setLines] = useState<ReceiptDraftLine[]>([]);
   const [document, setDocument] = useState("");
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const canUseFiles = canOperate("files.use");
   const receiver = actor?.fullName ?? "";
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const ordersToReceive = data.purchaseOrders.filter(
     (order) =>
       ["PLACED", "PARTIAL"].includes(order.status) &&
-      order.lines.some((line) => line.receivedQuantity < line.orderedQuantity),
+      order.lines.some((line) => line.remainingQuantity > 0),
   );
   const historyRows = useMemo(
     () =>
@@ -97,18 +102,19 @@ export default function ReceiptsPage() {
     setCode(documentCode("PN"));
     setSelectedOrder(order);
     setDocument("");
+    setAttachment(null);
     setNote("");
     setError("");
     setLines(
       order.lines
-        .filter((line) => line.receivedQuantity < line.orderedQuantity)
+        .filter((line) => line.remainingQuantity > 0)
         .map((line) => {
           return {
             id: line.id,
             ingredientId: line.ingredientId,
             orderedQuantity: line.orderedQuantity,
-            receivedQuantity: difference(line.orderedQuantity, line.receivedQuantity),
-            remainingQuantity: difference(line.orderedQuantity, line.receivedQuantity),
+            receivedQuantity: line.remainingQuantity,
+            remainingQuantity: line.remainingQuantity,
             unit: line.unit,
             lotCode: "",
             manufactureDate: "",
@@ -188,10 +194,12 @@ export default function ReceiptsPage() {
     };
     void run(
       async () => {
-          await postInventory("purchase-orders/" + selectedOrder.id + "/receipts", {
+        await withPrivateUpload(attachment, "RECEIPT", id =>
+          postInventory("purchase-orders/" + selectedOrder.id + "/receipts", {
             ...body,
             lockVersion: selectedOrder.lockVersion,
-          });
+            ...(id ? { attachmentFileId: id } : {}),
+          }));
         close();
       },
       "Đã ghi phiếu nhận hàng",
@@ -295,7 +303,7 @@ export default function ReceiptsPage() {
                   <td className="px-3 py-3">{formatDate(order.orderDate)}</td>
                   <td className="px-3 py-3">{formatDate(order.expectedDelivery)}</td>
                   <td className="px-3 py-3">
-                    {order.lines.filter((line) => line.receivedQuantity < line.orderedQuantity).length}
+                    {order.lines.filter((line) => line.remainingQuantity > 0).length}
                   </td>
                   <td className="px-3 py-3">
                     <Badge variant={order.status === "PARTIAL" ? "info" : "warning"}>
@@ -373,7 +381,12 @@ export default function ReceiptsPage() {
                       </button>
                     ) : "—"}
                   </td>
-                  <td className="px-3 py-3">{receipt.document || "—"}</td>
+                  <td className="px-3 py-3">
+                    {receipt.document || "—"}
+                    {canUseFiles && receipt.attachmentFileId && <div className="mt-1">
+                      <AttachmentDownload id={receipt.attachmentFileId} name={receipt.code} label="Tải chứng từ" />
+                    </div>}
+                  </td>
                   <td className="px-3 py-3">{formatDate(getTodayISO(new Date(receipt.receivedAt)))}</td>
                   <td className="px-3 py-3">{receipt.receiver}</td>
                   <td className="px-3 py-3">{getIngredient(data, line.ingredientId)?.name}</td>
@@ -432,6 +445,7 @@ export default function ReceiptsPage() {
                   value={document}
                   onChange={(event) => setDocument(event.target.value)}
                 />
+                {canUseFiles && <AttachmentInput label="Tệp chứng từ" file={attachment} onChange={setAttachment} disabled={busy} />}
               </div>
               <div>
                 <label className="form-label" htmlFor="receipt-receiver">
