@@ -1,4 +1,5 @@
-import { ApiError, staffRequest } from "../../utils/backend-auth";
+import { ApiError, getBackendBranchId, getBackendStaff, getBackendTerminalId, staffRequest } from "../../utils/backend-auth";
+import { getTerminalStatus } from "./cash-handover-api";
 import { orderPaymentStatuses, orderStatuses, type OrderDetail } from "./order-api";
 import { posApiError, type CartLine } from "./pos-catalog-api";
 
@@ -156,6 +157,7 @@ type DraftLine = {
   display: { productName: string; sizeCode: string; options: { optionValueId: string; name: string }[] } | null;
 };
 export type PosDraft = DraftRef & {
+  heldBy: { id: string };
   code: string; label: string; channel: PosChannel; note: string;
   lines: DraftLine[]; customerPhone: string | null; promotionCodes: string[];
   cupCount: number; subtotalVnd: number | null; status: "HELD" | "CLAIMED" | "CONVERTED" | "DISCARDED";
@@ -175,7 +177,18 @@ export async function getDraft(id: string) {
   return (await staffRequest<PosDraft>(draftsPath + "/" + encodeURIComponent(id))).data;
 }
 
-export async function resumeDraft({ id, lockVersion }: DraftRef, terminalId: string) {
+export async function checkPosTerminal(branchId: string, terminalId: string) {
+  const matchesSession = () => getBackendBranchId() === branchId && getBackendTerminalId() === terminalId;
+  const changed = () => new ApiError(409, "OR_TERMINAL_MISMATCH", "Quầy POS đã thay đổi hoặc đang tạm ngưng. Kiểm tra phân công và trạng thái quầy.");
+  if (!matchesSession()) throw changed();
+  const state = await getTerminalStatus(terminalId);
+  if (!matchesSession() || state.terminal.id !== terminalId || state.terminal.branchId !== branchId ||
+      !state.terminal.isActive || state.status === "INACTIVE") throw changed();
+  return state;
+}
+
+export async function resumeDraft({ id, lockVersion }: DraftRef, branchId: string, terminalId: string) {
+  await checkPosTerminal(branchId, terminalId);
   return (await staffRequest<ResumedDraft>(draftsPath + "/" + encodeURIComponent(id) + "/resume", {
     method: "POST", body: JSON.stringify({ lockVersion, terminalId }),
   })).data;
@@ -187,22 +200,88 @@ export function discardDraft({ id, lockVersion }: DraftRef, reason: string) {
   });
 }
 
-export function prepareHold(input: {
+type HoldInput = {
   terminalId: string; channel: PosChannel; items: CartLine[]; note: string;
   customerPhone: string; promotionCodes: string[]; draft?: DraftRef;
-}) {
-  const { draft, terminalId, items, customerPhone, ...fields } = input;
+};
+export type PendingHold = CheckoutAttempt & HoldInput;
+
+export function prepareHold(input: HoldInput) {
+  const { draft, terminalId, items, customerPhone, channel, note, promotionCodes } = input;
   return encodeOrderBody({
-    ...fields,
+    channel, note, promotionCodes,
     ...(draft ? { lockVersion: draft.lockVersion, customerPhone: customerPhone || null } :
       { terminalId, ...(customerPhone ? { customerPhone } : {}) }),
     lines: items.map(line => ({ ...orderLine(line), note: line.note })),
   });
 }
 
-export async function saveDraft({ body, key }: CheckoutAttempt, draft?: DraftRef) {
-  return (await staffRequest<PosDraft>(draft ? draftsPath + "/" + encodeURIComponent(draft.id) : draftsPath,
-    draft ? { method: "PATCH", body } : { method: "POST", body, headers: { "Idempotency-Key": key } })).data;
+export function readPendingHold(storageKey: string, terminalId: string): PendingHold | null {
+  const raw = sessionStorage.getItem(storageKey);
+  if (raw === null) return null;
+  const hold: PendingHold = JSON.parse(raw);
+  if (!hold || hold.terminalId !== terminalId || typeof hold.key !== "string" || !hold.key ||
+      !Array.isArray(hold.items) || !hold.items.length || !Array.isArray(hold.promotionCodes) ||
+      typeof hold.customerPhone !== "string" || typeof hold.note !== "string" ||
+      (hold.channel !== POS_CHANNEL && hold.channel !== "TAKEAWAY") ||
+      (hold.draft && (!hold.draft.id || !Number.isInteger(hold.draft.lockVersion))) ||
+      hold.body !== prepareHold(hold)) {
+    throw new Error("Yêu cầu giữ đơn đã lưu không hợp lệ.");
+  }
+  return hold;
+}
+
+export function uncertainHold(error: unknown) {
+  return !(error instanceof ApiError) || error.status === 408 || error.status >= 500;
+}
+
+// PATCH uses a version instead of an idempotency key. Only acknowledge our exact saved revision.
+function matchesHold(saved: PosDraft, input: HoldInput, staffId: string) {
+  const phone = input.customerPhone.replace(/[\s.()-]/g, "").replace(/^\+?84(?=\d{9}$)/, "0");
+  return saved.status === "HELD" && saved.heldBy.id === staffId &&
+    saved.channel === input.channel && saved.note === input.note && (saved.customerPhone ?? "") === phone &&
+    JSON.stringify(saved.promotionCodes) === JSON.stringify(input.promotionCodes) &&
+    saved.lines.length === input.items.length && saved.lines.every((line, i) => {
+      const item = input.items[i];
+      return line.variantId === item.variantId && line.quantity === item.quantity && line.note === item.note.trim() &&
+        line.options.length === item.options.length && line.options.every((option, j) =>
+          option.optionValueId === item.options[j].optionValueId && (option.quantity ?? 1) === item.options[j].quantity);
+    });
+}
+
+export async function saveDraft(attempt: PendingHold, retry = false) {
+  const { body, key, draft } = attempt;
+  if (!draft) {
+    try {
+      return (await staffRequest<PosDraft>(draftsPath, {
+        method: "POST", body, headers: { "Idempotency-Key": key },
+      })).data;
+    } catch (error) {
+      // A replay conflicts when another cashier has already taken over this saved cart.
+      if (retry && error instanceof ApiError && error.status === 409 && error.code === "OR_IDEMPOTENCY_CONFLICT") return null;
+      throw error;
+    }
+  }
+  const staffId = getBackendStaff()?.id;
+  const checkSaved = async () => {
+    const saved = await getDraft(draft.id);
+    if (saved.lockVersion === draft.lockVersion) return null;
+    if (staffId && saved.id === draft.id && saved.lockVersion === draft.lockVersion + 1 &&
+        matchesHold(saved, attempt, staffId)) return saved;
+    throw new ApiError(409, "OR_VERSION_CONFLICT", "Đơn giữ đã thay đổi. Giỏ tại quầy chưa bị xóa. Kiểm tra lại trong Đơn giữ.");
+  };
+  if (retry) {
+    const saved = await checkSaved();
+    if (saved) return saved;
+  }
+  try {
+    return (await staffRequest<PosDraft>(draftsPath + "/" + encodeURIComponent(draft.id), { method: "PATCH", body })).data;
+  } catch (error) {
+    if (!uncertainHold(error) && !(error instanceof ApiError && error.code === "OR_VERSION_CONFLICT")) throw error;
+    const saved = await checkSaved();
+    if (saved) return saved;
+    throw error;
+  }
 }
 
 export function restoredLines({ draft, quote }: ResumedDraft): CartLine[] {

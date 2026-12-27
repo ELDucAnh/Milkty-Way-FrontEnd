@@ -106,7 +106,6 @@ let credentials: Credentials | null = null;
 let staff: BackendStaff | null = null;
 let activeBranchId: string | null = null;
 let scopeBranches: Branch[] = [];
-let scopeTerminals: Terminal[] | undefined;
 let scopeExpiresAt = 0;
 let activeTerminalId: string | null = null;
 let status: SessionStatus = "loading";
@@ -119,8 +118,6 @@ export const getBackendStaff = () => staff;
 export const getBackendBranchId = () => activeBranchId;
 // Reuse only complete results from this session's recent /auth/me bootstrap.
 export const getScopeBranches = () => Date.now() < scopeExpiresAt ? scopeBranches : [];
-export const getScopeTerminals = (branchId: string) =>
-  Date.now() < scopeExpiresAt && activeBranchId === branchId ? scopeTerminals : undefined;
 export const getBackendTerminalId = () => activeTerminalId;
 export const getSessionStatus = () => status;
 
@@ -194,7 +191,6 @@ function clearSession(nextStatus: SessionStatus) {
   staff = null;
   activeBranchId = null;
   scopeBranches = [];
-  scopeTerminals = undefined;
   scopeExpiresAt = 0;
   activeTerminalId = null;
   status = nextStatus;
@@ -213,7 +209,7 @@ export function updateSignedInProfile(profile:Pick<BackendStaff,"id"|"fullName"|
  window.dispatchEvent(new Event("milktyway:profile-updated"));
 }
 async function readAssignment(profile: BackendStaff, accessToken: string) {
-  const unassigned = { branchId: null, branchCode: null, counterCode: null, terminalId: null, scoped: [] as Branch[], terminals: undefined };
+  const unassigned = { branchId: null, branchCode: null, counterCode: null, terminalId: null, scoped: [] as Branch[], terminalMissing: false };
   const assignedBranches = new Set(profile.scopes.flatMap(
     (scope) => scope.kind === "BRANCH" ? scope.branchIds : [],
   ));
@@ -253,22 +249,32 @@ async function readAssignment(profile: BackendStaff, accessToken: string) {
     }
     const counter = branchTerminal(branch.id, terminals ?? [], assignment?.terminalId);
     return { branchId: branch.id, branchCode: branch.code, counterCode: counter?.code ?? null,
-      terminalId: counter?.id ?? null, terminals, scoped: scoped.length === assignedBranches.size ? scoped : [] };
+      terminalId: counter?.id ?? null, scoped: scoped.length === assignedBranches.size ? scoped : [],
+      terminalMissing: !!assignment?.terminalId && !!terminals && !terminals.some(item => item.id === assignment.terminalId) };
   } catch {
     return unassigned;
   }
 }
 
 async function loadSession(next: Credentials): Promise<void> {
-  const profile = await request<BackendStaff>("/auth/me", { headers: bearer(next.accessToken) });
-  if (profile.kind !== "STAFF" || profile.status !== "ACTIVE" ||
-      !Object.prototype.hasOwnProperty.call(roles, profile.role)) {
-    throw new ApiError(401);
+  const readProfile = async () => {
+    const profile = await request<BackendStaff>("/auth/me", { headers: bearer(next.accessToken) });
+    if (profile.kind !== "STAFF" || profile.status !== "ACTIVE" ||
+        !Object.prototype.hasOwnProperty.call(roles, profile.role)) {
+      throw new ApiError(401);
+    }
+    return profile;
+  };
+  let profile = await readProfile();
+  let scope = await readAssignment(profile, next.accessToken);
+  if (scope.terminalMissing) {
+    // A deployment can remap the assignment between /auth/me and the terminal list.
+    profile = await readProfile();
+    scope = await readAssignment(profile, next.accessToken);
   }
   const role = roles[profile.role];
-  const { branchId, branchCode, counterCode, terminalId, scoped, terminals } = await readAssignment(profile, next.accessToken);
+  const { branchId, branchCode, counterCode, terminalId, scoped } = scope;
   scopeBranches = scoped;
-  scopeTerminals = terminals;
   scopeExpiresAt = Date.now() + 30_000;
   credentials = next;
   staff = profile;

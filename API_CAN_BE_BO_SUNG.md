@@ -1,6 +1,6 @@
 # MilktyWay · API cần bổ sung cho FE nội bộ
 
-**Gửi nhóm BE và FE** · Đối chiếu sau đợt 9A–9F và lượt sửa sau rà soát. FE `THuong` tại `480cdc0` cùng thay đổi local, BE local tại [`8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/tree/8e3ea25). Tiền tố chung là `/api/v1`.
+**Gửi nhóm BE và FE** · Đợt 9A–9F đã đối chiếu với BE local tại [`8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/tree/8e3ea25). Phần quầy POS cập nhật theo BE `origin/main` tại [`871b632`](https://github.com/AnnieEvar/MilktyWay-BE/tree/871b632). Tiền tố chung là `/api/v1`.
 
 **Phạm vi** gồm Admin, quản lý chi nhánh, thu ngân, kho và các nghiệp vụ nhân viên thực hiện trên web nội bộ. Không bao gồm web customer, đăng nhập khách, hồ sơ tự phục vụ, địa chỉ, yêu thích hay đơn do khách tự tạo.
 
@@ -8,24 +8,43 @@
 
 | Nhóm | Việc cần làm |
 |---|---|
-| Quầy POS · P0 | Mỗi chi nhánh có đúng một quầy. CN01 → Q1, CN02 → Q2, CN03 → Q3. Chuyển dữ liệu cũ theo mục 2.1. |
+| Quầy POS · P0 | Bổ sung `expectedShiftId` khi tạo đơn để tránh thu tiền sai ca. Thống nhất quyền thanh toán và đối soát của thu ngân chỉ được phân công chi nhánh. |
 | Bàn giao ca | Trả danh sách quản lý đủ điều kiện theo ca, phân biệt người trùng tên và hỗ trợ yêu cầu kiểm đếm lại. |
 | Đổi trả theo dòng | Giữ 6 thao tác đề xuất ở mục 3.2. |
 | Chứng từ chi phí | Dùng API tệp hiện có và bổ sung tham chiếu tệp trên phiếu chi. |
 | Mở rộng nghiệp vụ | Xem mục 4 và các nhu cầu có điều kiện ở mục 5. |
 
-P0–P1 có **7 thao tác HTTP đề xuất** gồm 1 thao tác trả phiếu bàn giao và 6 thao tác trả hàng bán theo dòng. Thao tác thứ 8 là đổi trạng thái quầy, chỉ cần nếu cho phép tạm ngưng quầy độc lập với chi nhánh. Quy tắc một quầy mỗi chi nhánh và các mở rộng API có sẵn được theo dõi riêng. Xem [14 API đã tích hợp trong đợt 9](TONG_KET_TICH_HOP_API_FE.md#9-tích-hợp-đợt-9a-đến-9f).
+P0–P1 có **7 thao tác HTTP đề xuất** gồm 1 thao tác trả phiếu bàn giao và 6 thao tác trả hàng bán theo dòng. Thao tác thứ 8 là đổi trạng thái quầy, chỉ cần nếu cho phép tạm ngưng quầy độc lập với chi nhánh. Xem [14 API đã tích hợp trong đợt 9](TONG_KET_TICH_HOP_API_FE.md#9-tích-hợp-đợt-9a-đến-9f).
 
 ## 2. P0 · Quầy và bàn giao ca
 
-### 2.1. POS-TERM-01 · Mỗi chi nhánh có đúng một quầy
+### 2.1. POS-TERM-01 · Tối đa một quầy hiện hành mỗi chi nhánh
 
-**Quy tắc nghiệp vụ** · Chi nhánh 1 dùng quầy 1, chi nhánh 2 dùng quầy 2. Mã quầy theo số của chi nhánh, bỏ số 0 ở đầu. Ví dụ `CN01 → Q1`, `CN02 → Q2`, `CN10 → Q10`. Mã quầy và mã chi nhánh cùng số, từng bản ghi vẫn dùng ID riêng để liên kết nghiệp vụ.
+**BE đã triển khai trong PR #19.** FE dùng `branchId` để lấy danh sách quầy, dùng `terminalId` để thao tác và hiển thị mã `code` do BE trả về. CN01 và CN02 đều có thể dùng mã `Q1` với hai ID quầy riêng. Chi nhánh mới có thể chưa có quầy.
 
-- BE hiện chỉ chặn trùng cặp `branchId, code`. Cần ràng buộc một quầy vận hành trên mỗi `branchId`, kể cả khi hai người thao tác đồng thời. Tạo quầy tương ứng khi tạo chi nhánh. Với `POST /pos-terminals`, chặn tạo quầy thứ hai hoặc mã sai quy tắc.
-- Đồng bộ danh sách quầy, phân công nhân viên, mở ca, trạng thái POS và kiểm tra phạm vi. Mỗi chi nhánh chỉ có một ca đang mở hoặc chờ bàn giao tại một thời điểm.
-- **Chuyển dữ liệu cũ** · Kiểm kê các chi nhánh có nhiều quầy, ví dụ CN01 đang có Q1 và Q2. Xử lý xong ca mở, bàn giao đang chờ, giỏ giữ và giao dịch tồn trước khi ngừng quầy thừa. Giữ nguyên liên kết lịch sử ca, hóa đơn, giao dịch và nhật ký. Cập nhật phân công còn hiệu lực sang đúng quầy. Tránh chuyển lịch sử Q2 của CN01 sang CN02 chỉ vì trùng mã quầy.
-- **Nghiệm thu** · CN01 chỉ mở ca tại Q1 và CN02 chỉ mở ca tại Q2. Chặn mở ca thứ hai khi ca trước còn chờ duyệt. Kiểm tra tạo đồng thời, đổi phân công và tra cứu ca cũ sau chuyển đổi.
+- `GET /pos-terminals?branchId=…` loại quầy đã lưu trữ. `POST /pos-terminals` trả `409 BR_TERMINAL_ALREADY_EXISTS` nếu đã có quầy hiện hành, kể cả khi quầy tạm ngưng. [Hợp đồng API quầy](https://github.com/AnnieEvar/MilktyWay-BE/blob/871b632/doc/branch-api.md#pos-terminals)
+- Khi chuyển dữ liệu cũ, BE ưu tiên quầy có ca chưa đóng, tiếp theo là quầy đang hoạt động rồi đến mã `Q1`. BE lưu trữ quầy thừa, chuyển phân công còn hiệu lực và giữ liên kết lịch sử. Nếu một chi nhánh có nhiều ca chưa đóng, cần xử lý các ca thừa trước khi chạy migration. [Migration của PR #19](https://github.com/AnnieEvar/MilktyWay-BE/blob/871b632/prisma/migrations/202612250004_one_pos_terminal_per_branch/migration.sql)
+
+**Đã xử lý đến hết đợt 10E**
+
+- **POS-TERM-03 đã xác nhận trên BE local** · Thu ngân có thể tìm, nhận lại, giữ lại và chốt giỏ của quầy đã lưu trữ tại quầy hiện hành trong cùng chi nhánh. BE chặn nhận giỏ trong thời gian người khác giữ quyền xử lý. Xem [kết quả đợt 10D](TONG_KET_TICH_HOP_API_FE.md#kiểm-thử-đợt-10d).
+- **FE đã sửa 4 lỗi** · Khôi phục yêu cầu giữ mới sau F5, đối chiếu giỏ sau khi mất phản hồi cập nhật, giải phóng quầy khi giỏ đã chuyển người giữ và hiển thị đúng quầy tạm ngưng. Các lỗi này dùng API hiện có. Xem [kết quả đợt 10E](TONG_KET_TICH_HOP_API_FE.md#kết-quả-đợt-10e).
+
+#### POS-TERM-02 · Quyền Payment khi chỉ phân công chi nhánh (P0)
+
+Thu ngân có `terminalId = null` đã gửi, rút và gửi lại bàn giao thành công. Cùng tài khoản đó nhận `403` khi gọi `POST /orders/:id/payments` và `GET /cash-shifts/:id/reconciliation` tại quầy hiện hành của chi nhánh. FE đang ẩn thao tác thu riêng và bỏ qua truy vấn đối soát chi tiết cho trường hợp này.
+
+- Đề xuất BE xác định quầy hiện hành từ chi nhánh nếu thu ngân không có ID quầy cụ thể. Vẫn kiểm tra quyền từng thao tác và giữ giới hạn của phân công có ID quầy. Áp dụng cùng quy tắc khi kiểm tra ca cho hoàn tiền mặt nếu vai trò có quyền hoàn.
+- Kiểm thử tài khoản có và không có ID quầy. Chỉ cho thu tiền tại ca đang mở của đúng chi nhánh. Chặn truy cập khác chi nhánh kể cả khi hai quầy trùng mã. Không tự cấp thêm quyền thu, hoàn hay xem đối soát.
+
+#### POS-TERM-04 · Kiểm tra ca khi tạo đơn POS (P0, đợt 10E)
+
+**Đã tái hiện trên BE local.** FE vừa kiểm tra quầy đang mở ca A. Nếu ca A đóng và ca B mở trước khi BE xử lý `POST /pos/orders`, BE có thể ghi đơn và khoản thu vào ca B dù thu ngân xác nhận ở ca A.
+
+- Bổ sung trường UUID `expectedShiftId` cho `POST /pos/orders`. FE sẽ gửi ID ca đã xác nhận cùng `terminalId` khi BE hỗ trợ. Schema hiện tại từ chối trường lạ nên FE chưa gửi trường này.
+- Trong cùng giao dịch tạo đơn, kiểm tra ca thuộc đúng chi nhánh, đúng quầy, còn mở và chưa chờ bàn giao. Đồng bộ với thao tác đóng hoặc bàn giao ca để ca không đổi giữa lúc kiểm tra và ghi. Áp dụng cho cả đơn mới và đơn chuyển từ giỏ giữ.
+- Nếu ca thay đổi, đề xuất trả `409 OR_SHIFT_NOT_OPEN`. Không tạo đơn, ghi khoản thu, sử dụng ưu đãi hay chuyển trạng thái giỏ giữ. FE giữ giỏ và tải lại trạng thái quầy để thu ngân xác nhận lại.
+- Kiểm thử khi đổi từ ca A sang B, khi ca A chờ bàn giao và khi gửi sai quầy. Nếu đơn đã ghi thành công tại A nhưng mất phản hồi, gửi lại cùng người, nội dung và `Idempotency-Key` phải trả đơn cũ kể cả sau khi đổi ca. Không tạo thêm đơn ở B.
 
 ### 2.2. HANDOVER-01 · Chọn quản lý theo tên
 
@@ -139,9 +158,9 @@ Tám route này nằm ngoài danh mục kế hoạch. Mã FE hiện hành có đ
 4. **Trường hợp bắt buộc thử** · Hai máy cùng khôi phục giỏ, mất phản hồi khi chốt, thu hồi quyền giữa phiên, dùng lại OTP đặt lại mật khẩu, hai người ký trùng, hoàn vượt hạn mức, tệp khác chi nhánh và công thức đổi sau bước xem trước. Kiểm tra cả trường hợp BE từ chối và đảm bảo không phát sinh bản ghi thừa.
 5. **Bàn giao** · Mỗi nhóm cần có route thực tế, quyền, schema, ví dụ request và response, dữ liệu thử và kết quả kiểm thử với BE. Phân biệt bằng chứng gọi BE thật với kiểm thử bằng phản hồi mô phỏng.
 
-### Thứ tự xử lý đề xuất sau đợt 9
+### Thứ tự xử lý đề xuất sau đợt 10E
 
-1. Áp dụng quy tắc một quầy mỗi chi nhánh, bổ sung danh sách quản lý theo ca và luồng yêu cầu đếm lại. Cấu hình kho tệp riêng, SMTP cho môi trường triển khai.
+1. Bổ sung `expectedShiftId` cho đơn POS, thống nhất quyền thu ngân chỉ được phân công chi nhánh, bổ sung danh sách quản lý theo ca và luồng yêu cầu đếm lại. Cấu hình kho tệp riêng, SMTP cho môi trường triển khai.
 2. Nối tham chiếu tệp cho chi phí và chốt quy tắc tạm ngưng quầy.
 3. Thống nhất hợp đồng đổi trả theo dòng và các phần mở rộng còn lại theo nhu cầu.
 

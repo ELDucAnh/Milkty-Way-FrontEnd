@@ -5,15 +5,15 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { getBackendStaff, getBackendTerminalId } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { formatCurrency } from "../shared/formatters";
-import { canOperate, inBranchScope, listShiftTerminals, operationPage, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listTerminals, operationPage, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
 import { fieldText, operationDate, OperationsPager, submitForm } from "../shared/operations-ui";
 import ShiftHandoverForm from "./ShiftHandoverForm";
-import { getTerminalStatus, handoverMode, handoverTitles, shiftStatus, shiftStatusLabel, terminalStatusLabel, type ShiftRecord as CashShift } from "./cash-handover-api";
+import { getTerminalStatus, handoverMode, handoverTitles, openCashShift, shiftStatus, shiftStatusLabel, terminalStatusLabel, type ShiftRecord as CashShift } from "./cash-handover-api";
 
 type Panel = { kind: "terminal" | "open" } | { kind: "handover" | "summary"; shift: CashShift };
 
@@ -29,12 +29,13 @@ export default function CashOperationsPage() {
   const [status, setStatus] = useState("");
   const [panel, setPanel] = useState<Panel>();
   const toast = useToast();
-  const loadTerminals = useCallback(() => branchId ? listShiftTerminals(branchId) : Promise.resolve([]), [branchId]);
+  const loadTerminals = useCallback(() => branchId ? listTerminals(branchId) : Promise.resolve([]), [branchId]);
   const loadShifts = useCallback(() => branchId
     ? operationPage<CashShift>("/cash-shifts", page, { branchId, status })
     : Promise.resolve({ data: [], meta: undefined }), [branchId, page, status]);
   const terminals = useInventoryQuery(loadTerminals);
-  const terminal = branchTerminal(branchId, terminals.data ?? [], getBackendTerminalId());
+  const assignment = actor?.assignments.find(item => item.branchId === branchId);
+  const terminal = branchTerminal(branchId, terminals.data ?? [], assignment?.terminalId);
   const displayedTerminal = terminal ?? terminals.data?.[0];
   const displayedTerminalId = displayedTerminal?.id;
   const loadTerminalStatus = useCallback(() => displayedTerminalId
@@ -42,14 +43,17 @@ export default function CashOperationsPage() {
   const terminalState = useInventoryQuery(loadTerminalStatus);
   const shifts = useInventoryQuery(loadShifts);
   const canOpen = canOperate("shifts.open");
+  const terminalAvailable = !!branch?.isActive && !!terminal && terminalState.data?.status === "AVAILABLE";
   const canClose = canOperate("shifts.close");
   const canSummary = canOperate("shifts.summary");
   const close = () => setPanel(undefined);
   function saved(message: string) {
     close();
     if (panel?.kind === "terminal") terminals.reload();
-    else shifts.reload();
-    terminalState.reload();
+    else {
+      shifts.reload();
+      terminalState.reload();
+    }
     toast.success(message);
   }
 
@@ -57,7 +61,7 @@ export default function CashOperationsPage() {
     <InventoryHeader title="Quầy và ca bán" subtitle="Ghi nhận ca và số tiền mặt đếm tại quầy.">
       <div className="flex flex-wrap gap-2">
         {canOperate("terminals.create") && <button className="btn btn-secondary" disabled={!branch?.isActive || terminals.data?.length !== 0} onClick={() => setPanel({ kind: "terminal" })}>Thêm quầy</button>}
-        {canOpen && <button className="btn btn-primary" disabled={!branch?.isActive || !terminal || terminalState.data?.status !== "AVAILABLE"} onClick={() => setPanel({ kind: "open" })}>Mở ca</button>}
+        {canOpen && <button className="btn btn-primary" disabled={!terminalAvailable} onClick={() => setPanel({ kind: "open" })}>Mở ca</button>}
       </div>
     </InventoryHeader>
     <InventoryError message={branchQuery.error} retry={branchQuery.reload} />
@@ -117,28 +121,38 @@ export default function CashOperationsPage() {
       {panel?.kind === "handover" && <Modal isOpen title={`${handoverTitles[handoverMode(panel.shift, actor)]} · ${panel.shift.terminalCode}`} onClose={close}>
         <ShiftHandoverForm shiftId={panel.shift.id} onSaved={saved} />
       </Modal>}
-      {(panel?.kind === "terminal" || panel?.kind === "open") && <ShiftWriteDialog key={panel.kind} panel={panel} branchId={branchId} terminal={terminal} onClose={close} onSaved={saved} />}
+      {(panel?.kind === "terminal" || panel?.kind === "open") && <ShiftWriteDialog
+        key={`${branchId}:${panel.kind}`} panel={panel} branchId={branchId} terminal={terminal}
+        grantedId={assignment?.terminalId} onClose={close} onSaved={saved}
+        reloadTerminals={() => { terminals.reload(); terminalState.reload(); shifts.reload(); }}
+        canCreate={branch.isActive && !terminals.loading && terminals.data?.length === 0}
+        canOpen={terminalAvailable}
+      />}
     </>}
   </div>;
 }
 
-function ShiftWriteDialog({ panel, branchId, terminal, onClose, onSaved }: {
+function ShiftWriteDialog({ panel, branchId, terminal, grantedId, onClose, onSaved, reloadTerminals, canCreate, canOpen }: {
   panel: { kind: "terminal" | "open" };
   branchId: string; terminal: Terminal | null; onClose: () => void; onSaved: (message: string) => void;
+  grantedId?: string | null; reloadTerminals: () => void; canCreate: boolean; canOpen: boolean;
 }) {
   const { saving, error, run } = useInventorySave();
-const required=useInventoryQuery(getSales).data?.value.requireCashDeclaration!==false;
+  const required = useInventoryQuery(getSales).data?.value.requireCashDeclaration !== false;
   const title = panel.kind === "terminal" ? "Thêm quầy" : "Mở ca";
   return <Modal isOpen title={title} onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => void run(async () => {
       if (panel.kind === "terminal") {
+        if (!canCreate) return;
         await writeOperation("/pos-terminals", "POST", { code: fieldText(form, "code"), branchId });
         onSaved("Đã tạo quầy.");
       } else if (panel.kind === "open") {
-        if (!terminal) return;
-await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openingAmount(fieldText(form,"cash"),required)});
+        if (!terminal || !canOpen) return;
+        await openCashShift(terminal, grantedId, openingAmount(fieldText(form, "cash"), required));
         onSaved("Đã mở ca.");
       }
+    }, failure => {
+      if (failure instanceof ApiError && [403, 404, 409].includes(failure.status)) reloadTerminals();
     }))}>
       <fieldset disabled={saving} className="grid gap-3">
         {panel.kind === "terminal" ? <label className="form-label">Mã quầy<input className="form-input" name="code" required maxLength={40} pattern="[A-Za-z0-9_\-]+" /></label> : <>
@@ -153,7 +167,7 @@ await writeOperation("/cash-shifts/open","POST",{terminalId:terminal.id,...openi
         </>}
       </fieldset>
       <InventoryError message={error} />
-      <SaveButtons busy={saving} label={title} onCancel={onClose} />
+      <SaveButtons busy={saving} disabled={panel.kind === "terminal" ? !canCreate : !canOpen} label={title} onCancel={onClose} />
     </form>
   </Modal>;
 }

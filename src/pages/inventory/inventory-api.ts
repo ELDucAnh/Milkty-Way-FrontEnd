@@ -329,6 +329,10 @@ export const releaseProductLock = (lockId: string) =>
   send<ProductLock>(`/catalog/menu-locks/${lockId}/release`, "POST", {});
 
 const errorLabels: Record<string, string> = {
+  BR_TERMINAL_ALREADY_EXISTS: "Chi nhánh đã có quầy POS. Mỗi chi nhánh chỉ có một quầy.",
+  BR_ASSIGNMENT_TERMINAL_CHANGED: "Quầy của chi nhánh đã thay đổi. Kiểm tra lại chi nhánh và quầy rồi lưu.",
+  BR_SHIFT_TERMINAL_CHANGED: "Quầy hoặc trạng thái ca đã thay đổi. Kiểm tra lại trước khi mở ca.",
+  BR_TERMINAL_INACTIVE: "Quầy hoặc chi nhánh đang tạm ngưng.",
   VALIDATION_ERROR: "Dữ liệu chưa hợp lệ. Vui lòng kiểm tra các trường đã nhập.",
   BR_OPEN_SHIFT_EXISTS: "Chi nhánh còn ca đang mở. Đóng ca trước khi ngừng hoạt động.",
   BR_RESOURCE_CONFLICT: "Mã đã được dùng hoặc quầy đã có ca đang mở.",

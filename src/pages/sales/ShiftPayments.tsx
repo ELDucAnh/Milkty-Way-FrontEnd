@@ -6,15 +6,16 @@ import { canOperate, inBranchScope } from "../shared/operations-api";
 import { orderPaymentMethods } from "./order-api";
 import { canReconcileTerminal, listShifts, paymentError, reconcileShift, type Reconciliation } from "./payment-api";
 
-export function useReconciliation(shiftId?: string) {
-  const load = useCallback(() => shiftId && canOperate("payments.read")
-    ? reconcileShift(shiftId) : Promise.resolve(null), [shiftId]);
+export function useReconciliation(shiftId?: string, allowed = true) {
+  const paymentAccess = allowed && canOperate("payments.read");
+  const load = useCallback(() => shiftId && paymentAccess
+    ? reconcileShift(shiftId) : Promise.resolve(null), [shiftId, paymentAccess]);
   const query = useInventoryQuery(load, paymentError);
   useEffect(() => {
-    if (!shiftId) return;
+    if (!shiftId || !paymentAccess) return;
     window.addEventListener("focus", query.reload);
     return () => window.removeEventListener("focus", query.reload);
-  }, [shiftId, query.reload]);
+  }, [shiftId, paymentAccess, query.reload]);
   return query;
 }
 

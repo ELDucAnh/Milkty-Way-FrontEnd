@@ -1,6 +1,7 @@
 import { ApiError, type BackendStaff } from "../../utils/backend-auth";
+import { branchTerminal } from "../../utils/branch-terminal";
 import { inventoryError } from "../inventory/inventory-api";
-import { readOperation, writeOperation, type Terminal } from "../shared/operations-api";
+import { listTerminals, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
 
 export type HandoverCount = { lotId: string; countedQuantity: string };
 export type Handover = {
@@ -49,6 +50,13 @@ type HandoverPreview = {
 const shiftPath = (id: string) => "/cash-shifts/" + encodeURIComponent(id);
 export const getTerminalStatus = (id: string) =>
   readOperation<TerminalState>("/pos-terminals/" + encodeURIComponent(id) + "/status");
+export async function openCashShift(terminal: Terminal, grantedId: string | null | undefined, cash: { openingCashVnd?: number }) {
+  const current = branchTerminal(terminal.branchId, await listTerminals(terminal.branchId), grantedId);
+  if (current?.id !== terminal.id) throw new ApiError(409, "BR_SHIFT_TERMINAL_CHANGED");
+  const { status } = await getTerminalStatus(current.id);
+  if (status !== "AVAILABLE") throw new ApiError(409, "BR_SHIFT_TERMINAL_CHANGED");
+  return writeOperation<ShiftRecord>("/cash-shifts/open", "POST", { terminalId: current.id, ...cash });
+}
 export const getHandoverPreview = (id: string) =>
   readOperation<HandoverPreview>(shiftPath(id) + "/handover-preview");
 export async function requestHandover(preview: HandoverPreview, body: {

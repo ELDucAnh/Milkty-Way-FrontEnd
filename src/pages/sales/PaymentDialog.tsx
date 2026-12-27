@@ -7,7 +7,7 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate } from "../shared/operations-api";
 import { orderPaymentMethods, orderPaymentStatuses, type OrderDetail } from "./order-api";
 import {
-  cancelPayment, cashMethod, createPayment, getPayment, listPayments, listShifts, paymentError,
+  canReconcileTerminal, cancelPayment, cashMethod, checkPaymentShift, createPayment, getPayment, listCurrentOpenShifts, listPayments, paymentError,
   pendingCreation, pendingRefund, refundable, refundPayment, settlePayment, type PaymentHistory,
 } from "./payment-api";
 
@@ -143,7 +143,7 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
   }
   const staff = getBackendStaff();
   const canCollect = !refundOnly && canOperate("payments.collect") && (staff?.role !== "POS_STAFF" ||
-    staff.assignments.some(a => a.branchId === order.branch.id && a.terminalId && (!order.terminalId || a.terminalId === order.terminalId)));
+    staff.assignments.some(a => a.branchId === order.branch.id && a.terminalId));
   const canStart = !expired && canCollect && !pending && order.totalVnd > 0 && order.paymentStatus === "UNPAID" &&
     (order.status === "AWAITING_PAYMENT" || (order.status === "DELIVERING" && order.paymentMethod === "COD"));
   const open = (action: Action, payment?: PaymentHistory) => {
@@ -230,9 +230,7 @@ function PaymentForm({ order, editor, disabled, submit, back }: {
   const [outcome, setOutcome] = useState<"SUCCEEDED" | "FAILED" | "CANCELLED">("SUCCEEDED");
   const loadShifts = useCallback(async () => {
     if (!needsShift || retry || retryCreate) return [];
-    const staff = getBackendStaff();
-    const rows = await listShifts(order.branch.id, "OPEN");
-    return rows.filter(row => staff?.role !== "POS_STAFF" || staff.assignments.some(a => a.terminalId === row.terminalId));
+    return (await listCurrentOpenShifts(order.branch.id)).filter(row => canReconcileTerminal(row.terminalId));
   }, [needsShift, retry, retryCreate, order.branch.id]);
   const shifts = useInventoryQuery(loadShifts, paymentError);
   const selected = shifts.data?.find(row => row.id === shiftId) ?? (shifts.data?.length === 1 ? shifts.data[0] : undefined);
@@ -243,6 +241,10 @@ function PaymentForm({ order, editor, disabled, submit, back }: {
   const invalid = !retry && !retryCreate && (invalidAmount || (needsShift && !selected) || ((action === "verify" || refund) && !note.trim()));
 
   async function save() {
+    if (needsShift && !retry && !retryCreate && selected) {
+      try { await checkPaymentShift(selected); }
+      catch (error) { shifts.reload(); throw error; }
+    }
     if (creating) {
       const result = await createPayment(order.id, order.paymentMethod, retryCreate ? retryCreate.shiftId : selected!.id);
       return labels[result.status];
@@ -252,6 +254,12 @@ function PaymentForm({ order, editor, disabled, submit, back }: {
         amountVnd: Number(amount), reason: note.trim(), ...(selected && { shiftId: selected.id }),
       });
       return `Đã hoàn ${formatCurrency(result.amountVnd)} (mô phỏng).`;
+    }
+    if (settling && outcome === "SUCCEEDED" && payment?.shiftId) {
+      const open = (await listCurrentOpenShifts(order.branch.id))
+        .find(row => row.id === payment.shiftId && canReconcileTerminal(row.terminalId));
+      if (!open) throw new ApiError(409, "PA_SHIFT_CLOSED", "Giao dịch gắn với ca không còn mở tại quầy hiện hành.");
+      await checkPaymentShift(open);
     }
     const result = action === "cancel" ? await cancelPayment(payment!.id) :
       await settlePayment(payment!.id, action, { outcome, note: note.trim(), ...(tender && { tenderedVnd: Number(amount) }) });

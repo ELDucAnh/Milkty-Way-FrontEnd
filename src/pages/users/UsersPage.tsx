@@ -17,7 +17,7 @@ import { InventoryError, useInventoryQuery, useInventorySave } from "../inventor
 import { scopedBranch } from "../../utils/auth";
 import { loadStaffProfile, type Profile } from "./StaffProfile";
 import { staffError, useStaffAction } from "../shared/useStaffAction";
-import { getBackendStaff } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 
 interface UserEmployee {
   id: string;
@@ -94,6 +94,13 @@ function AddEmployeeModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
   const handleAddUser = submitForm(form => {
     if (saving || !options.data || !branch || missingTerminal) return;
     void run(async () => {
+      if (isCashier) {
+        const latest = branchTerminal(branchId, (await loadCreationOptions()).terminals);
+        if (!latest || latest.id !== terminal?.id) {
+          options.reload();
+          throw new ApiError(409, "BR_ASSIGNMENT_TERMINAL_CHANGED");
+        }
+      }
       await writeOperation("/users", "POST", {
         fullName: fieldText(form, "fullName"),
         employeeCode: fieldText(form, "employeeCode"),

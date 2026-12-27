@@ -6,7 +6,7 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
 import { useToast } from "../../components/common/useToast";
-import { getBackendStaff } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 import { listScopedBranches, listManagedBranches, type Branch } from "../inventory/inventory-api";
 import { InventoryError, InventoryHeader, SaveButtons, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
 import { canOperate, inBranchScope, listTerminals, operationPage, staffRoleLabels, writeOperation, type StaffRow } from "../shared/operations-api";
@@ -169,6 +169,13 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
     <form className="space-y-4" onSubmit={submitForm((form) => void run(async () => {
       if (blocked || (pos && !terminal)) return;
       if (correcting && !window.confirm(`Chuyển ${user.fullName} sang quầy ${terminal.code} của chi nhánh này? Nhân viên sẽ phải đăng nhập lại.`)) return;
+      if (pos) {
+        const latest = branchTerminal(branchId, await listTerminals(branchId));
+        if (!latest || latest.id !== terminal?.id) {
+          terminals.reload();
+          throw new ApiError(409, "BR_ASSIGNMENT_TERMINAL_CHANGED");
+        }
+      }
       await writeOperation("/staff-assignments", "POST", {
         userId: user.id,
         branchId: branchId || null,

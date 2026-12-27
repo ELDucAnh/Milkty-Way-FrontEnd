@@ -6,9 +6,8 @@ import {
     can, isCashier, scopedBranch, currentStaff,
 } from "../../utils/auth";
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
-import { branchTerminal } from "../../utils/branch-terminal";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { canOperate, inBranchScope, listShiftTerminals, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listTerminals, type Terminal } from "../shared/operations-api";
 import { canReconcileTerminal, listShifts } from "./payment-api";
 import { ShiftPayments, useReconciliation } from "./ShiftPayments";
 import ShiftHandoverForm from "./ShiftHandoverForm";
@@ -35,11 +34,11 @@ async function loadShiftSnapshot() {
   const actor = getBackendStaff();
   const data = await Promise.all(branches.map(async ({ id, code, name }) => {
     const [terminals, shifts] = await Promise.all([
-      listShiftTerminals(id),
+      listTerminals(id),
       listShifts(id),
     ]);
-    const assignedPrimary = branchTerminal(id, terminals, actor?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId);
-    const branchTerminals = isCashier() ? (assignedPrimary ? [assignedPrimary] : []) : terminals;
+    const grantedId = actor?.assignments.find(a => a.branchId === id && a.terminalId)?.terminalId;
+    const branchTerminals = isCashier() && grantedId ? terminals.filter(t => t.id === grantedId) : terminals;
     const terminalStates = await Promise.all(branchTerminals.map(async terminal => ({
       ...terminal, branchCode: code, branchName: name,
       liveStatus: await getTerminalStatus(terminal.id).then(state => state.status, () => undefined),
@@ -48,7 +47,7 @@ async function loadShiftSnapshot() {
       code,
       name,
       terminals: terminalStates,
-      shifts: shifts.filter(row => canReconcileTerminal(row.terminalId)),
+      shifts,
     };
   }));
   return {
@@ -96,6 +95,7 @@ export default function ShiftsPage() {
                 : [];
 
     const isMine = (shift: CashShift) => handoverMode(shift, actor) === "review";
+    const unclosedShifts = shifts.filter(shift => shift.status !== "CLOSED");
     const pendingReviews = shifts.filter(isMine);
     const search = handoverSearch.trim().toLocaleLowerCase("vi-VN");
     const handoverFilteredShifts = shifts.filter(shift => {
@@ -109,10 +109,13 @@ export default function ShiftsPage() {
         ? handoverFilteredShifts.find(shift => shift.id === selectedId)
         : handoverFilteredShifts.find(isMine)
             ?? handoverFilteredShifts.find(shift => handoverMode(shift, actor) === "sent")
-            ?? handoverFilteredShifts.find(shift => shift.status === "OPEN")
+            ?? handoverFilteredShifts.find(shift => shift.status !== "CLOSED")
             ?? handoverFilteredShifts[0];
 
-    const reconciliation = useReconciliation(selectedShift?.id);
+    const reconciliation = useReconciliation(
+        selectedShift?.id,
+        !!selectedShift && canReconcileTerminal(selectedShift.terminalId, actor),
+    );
 
     const scrollToHandover = useCallback(() => {
         if (!scrollAfterLoad.current) return;
@@ -269,9 +272,9 @@ export default function ShiftsPage() {
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Tổng tiền đầu ca ({scopedBranch() || "Chuỗi"})</div>
                             <div className="text-[22px] font-extrabold text-[var(--text)] mt-1">
-                                {formatCurrency(shifts.reduce((sum, s) => sum + s.openingCashVnd, 0))}
+                                {formatCurrency(unclosedShifts.reduce((sum, s) => sum + s.openingCashVnd, 0))}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-0.5">{shifts.filter(s => s.status === "OPEN").length} ca đang mở</div>
+                            <div className="text-[11px] text-[var(--muted)] mt-0.5">{unclosedShifts.length} ca chưa đóng</div>
                         </div>
                         <div className="card p-4">
                             <div className="text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">Thu ròng tiền mặt ca chọn</div>
@@ -360,7 +363,8 @@ export default function ShiftsPage() {
             )}
 
             {staff?.loginRole === "owner" && <div className="card mb-6">Việc mở ca, kiểm đếm và ký chốt ca chỉ thực hiện tại chi nhánh. Chủ chuỗi xem biên bản và hậu kiểm tại <Link to="/stores/shift-reconciliation" className="text-[var(--primary)]">Đối soát ca</Link>.</div>}
-            {!shiftSnapshot.error && <OpenCashShiftForm key={`open:${staff?.staffId}`} onSaved={onSaved} terminals={terminals} />}
+            {!shiftSnapshot.error && <OpenCashShiftForm key={`open:${staff?.staffId}:${branchScope}`} onSaved={onSaved}
+                onConflict={shiftSnapshot.reload} terminals={terminals} />}
 
             <section className="card mb-6">
                 <div className="flex items-center justify-between flex-wrap gap-3 mb-4">

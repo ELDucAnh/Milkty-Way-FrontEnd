@@ -78,6 +78,31 @@ assert.equal(await api.countOrdersByPayment({ ...filters, paymentStatus: "PAID" 
 await assert.rejects(api.countOrdersByPayment(filters), { status: 503 });
 await assert.rejects(api.listStaff(), { status: 503 });
 assert.equal(api.orderBillPath("CN01 + trà"), "/invoices/invoice-details?orderCode=CN01+%2B+tr%C3%A0");
+
+const currentTerminal = { id: "current", branchId: "cn01", code: "Q1", isActive: true };
+const currentShift = { id: "current-shift", branchId: "cn01", terminalId: "current", openedAt: "2026-12-26", closedAt: null };
+let terminalStatus = "OPEN";
+globalThis.fetch = async url => {
+  const { pathname, searchParams } = new URL(url);
+  if (pathname.endsWith("/pos-terminals/current/status")) {
+    return Response.json({ data: { terminal: currentTerminal, status: terminalStatus, shift: currentShift } });
+  }
+  assert.equal(searchParams.get("branchId"), "cn01");
+  if (pathname.endsWith("/pos-terminals")) {
+    return Response.json({ data: [currentTerminal, { ...currentTerminal, id: "inactive", isActive: false }] });
+  }
+  assert.equal(searchParams.get("status"), "OPEN");
+  return Response.json({ data: [
+    currentShift,
+    { ...currentShift, id: "pending", status: "HANDOVER_PENDING" },
+    { ...currentShift, id: "old", terminalId: "archived" },
+    { ...currentShift, id: "inactive-shift", terminalId: "inactive" },
+  ] });
+};
+assert.deepEqual(await api.listCurrentOpenShifts("cn01"), [currentShift]);
+await api.checkPaymentShift(currentShift);
+terminalStatus = "HANDOVER_PENDING";
+await assert.rejects(api.checkPaymentShift(currentShift), { status: 409, code: "PA_SHIFT_CLOSED" });
 globalThis.fetch = paymentFetch;
 
 const order = crypto.randomUUID(), id = crypto.randomUUID(), shift = crypto.randomUUID();
