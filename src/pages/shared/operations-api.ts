@@ -26,7 +26,10 @@ export async function allOperationRows<T>(load: (page: number, pageSize: number)
   return first.data.concat(...suffix.map(({ data }) => data));
 }
 
-export type Terminal = { id: string; branchId: string; code: string; isActive: boolean };
+export type Terminal = {
+  id: string; branchId: string; code: string; isActive: boolean;
+  lockVersion?: number; statusReason?: string | null; statusChangedAt?: string | null; statusChangedById?: string | null;
+};
 export const listTerminals = (branchId: string) => allOperationRows<Terminal>(
   (page, size) => operationPage("/pos-terminals", page, { branchId }, size),
 );

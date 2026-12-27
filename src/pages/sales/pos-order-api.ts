@@ -30,6 +30,7 @@ export type CartQuote = {
   memberDiscountVnd: number;
   memberDiscountSuppressed?: boolean;
   promotionDiscountVnd?: number;
+  manualDiscountVnd?: number;
   promotions?: PromotionResult[];
   shippingFeeVnd: number;
   totalVnd: number;
@@ -38,7 +39,8 @@ export type CartQuote = {
 export type CheckoutAttempt = { key: string; body: string };
 export type DraftRef = { id: string; lockVersion: number };
 export type PosChannel = typeof POS_CHANNEL | "TAKEAWAY";
-type CheckoutDraft = { draft?: DraftRef; note?: string; items: CartLine[]; quote: CartQuote; channel: PosChannel; customerPhone: string };
+export type ManualDiscount = { percent: number; reason: string };
+type CheckoutDraft = { draft?: DraftRef; note?: string; items: CartLine[]; quote: CartQuote; channel: PosChannel; customerPhone: string; manualDiscount?: ManualDiscount };
 export type PendingCheckout = CheckoutAttempt & CheckoutDraft & { orderId?: string; paymentKey?: string };
 
 function orderLine({ variantId, quantity, options, clientUnitPriceVnd }: CartLine) {
@@ -90,16 +92,19 @@ function discounts(customerPhone: string, promotionCodes: string[]) {
   };
 }
 
-export async function quotePosCart(branchId: string, lines: CartLine[], customerPhone: string, promotionCodes: string[], channel: PosChannel = POS_CHANNEL) {
-  const body = encodeOrderBody({ branchId, channel, lines: lines.map(orderLine), ...discounts(customerPhone, promotionCodes) });
+export async function quotePosCart(branchId: string, lines: CartLine[], customerPhone: string, promotionCodes: string[],
+  channel: PosChannel = POS_CHANNEL, manualDiscount?: ManualDiscount) {
+  const body = encodeOrderBody({ branchId, channel, lines: lines.map(orderLine), ...discounts(customerPhone, promotionCodes), manualDiscount });
   return (await staffRequest<CartQuote>("/orders/quote", { method: "POST", body })).data;
 }
 
 export function preparePosCheckout(input: {
   terminalId: string;
+  expectedShiftId: string;
   lines: CartLine[];
   customerPhone: string;
   promotionCodes: string[];
+  manualDiscount?: ManualDiscount;
   note: string;
   draft?: DraftRef;
   channel?: PosChannel;
@@ -139,6 +144,10 @@ export function readPosAttempt(storageKey: string): PendingCheckout | null {
 }
 
 export function posOrderError(error: unknown) {
+  if (error instanceof ApiError && error.code === "OR_SHIFT_NOT_OPEN") {
+    if (error.details?.handoverPending === true) return "Ca đang chờ bàn giao. Chờ xử lý bàn giao trước khi thanh toán.";
+    if (typeof error.details?.currentShiftId === "string") return "Ca đã thay đổi. Kiểm tra ca mới và xác nhận thanh toán lại.";
+  }
   if (error instanceof ApiError && error.code === "PM_PROMOTION_REJECTED") {
     const results = error.details?.promotions;
     return (Array.isArray(results) && promotionRejection({ promotions: results })) || error.message;

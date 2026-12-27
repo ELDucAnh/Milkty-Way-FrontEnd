@@ -5,7 +5,7 @@ import Modal from "../common/Modal";
 import ConfirmDialog from "../common/ConfirmDialog";
 import { formatCurrency } from "../../utils/format";
 import { MAX_LINE_QUANTITY, type CartLine } from "../../pages/sales/pos-catalog-api";
-import { MAX_POS_MONEY, appliedPromotionNotice, posOrderResultLabel, promotionNotice, type CartQuote, type PosChannel, type PosPayment, type ResumedDraft } from "../../pages/sales/pos-order-api";
+import { MAX_POS_MONEY, appliedPromotionNotice, posOrderResultLabel, promotionNotice, type CartQuote, type ManualDiscount, type PosChannel, type PosPayment, type ResumedDraft } from "../../pages/sales/pos-order-api";
 import { orderDiscountVnd, orderPaymentMethods, type OrderDetail } from "../../pages/sales/order-api";
 import { canOperate } from "../../pages/shared/operations-api";
 import { getBackendBranchId } from "../../utils/backend-auth";
@@ -26,9 +26,11 @@ function VoucherSuggestions({ branchId, channel, codes, disabled, onPick }: {
     </p>;
     if (!suggestions.data?.length) return <p className="text-xs text-[var(--muted)] mt-2">Chưa có mã gợi ý tại quầy.</p>;
     return <div className="flex flex-wrap gap-2 mt-2 max-h-32 overflow-y-auto" role="group" aria-label="Mã gợi ý tại quầy">
-        {suggestions.data.map(({ code, name }) => (
+        {suggestions.data.map(({ code, name, benefit, naturalRuleText }) => (
             <button type="button" key={code} className="btn btn-secondary btn-sm max-w-full"
-                title={name} disabled={disabled || codes.includes(code)} onClick={() => onPick(code)}>
+                title={[name, benefit, naturalRuleText].filter(Boolean).join("\n")}
+                aria-description={[benefit, naturalRuleText].filter(Boolean).join(". ") || undefined}
+                disabled={disabled || codes.includes(code)} onClick={() => onPick(code)}>
                 <span className="truncate">{code} · {name}</span>
             </button>
         ))}
@@ -37,7 +39,7 @@ function VoucherSuggestions({ branchId, channel, codes, disabled, onPick }: {
 
 export default function PosCart({ items, quote, quoteError, busy, branchId, counterId, onChange, pendingTakeaway, awaitingPayment,
     note, setNote, onHold, retryHold, onRestore, terminalId, draftCount, reloadDrafts, activeDraftId,
-    customerPhone, onMemberLookup, promotionCodes, onApplyCodes, checkoutError, checkingOut, pending, checkoutBlocked, activeShift, shiftLoading,
+    customerPhone, onMemberLookup, promotionCodes, onApplyCodes, manualDiscount, manualLimit, onManualDiscount, checkoutError, checkingOut, pending, checkoutBlocked, activeShift, shiftLoading,
     onReloadShift, needsPriceReview, onAcceptPrices, onCheckout, lastOrder }: {
   items: CartLine[]; quote: CartQuote | null; quoteError: string; busy: boolean;
   branchId: string; counterId: string; onChange: (items: CartLine[]) => void;
@@ -48,6 +50,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
   awaitingPayment?: OrderDetail["paymentMethod"];
   customerPhone: string; onMemberLookup: (phone: string) => Promise<string | undefined>;
   promotionCodes: string[]; onApplyCodes: (codes: string[]) => Promise<string | undefined>;
+  manualDiscount?: ManualDiscount; manualLimit: number; onManualDiscount: (discount: ManualDiscount | null) => Promise<string | undefined>;
   checkoutError: string; checkingOut: boolean; pending: boolean; checkoutBlocked: boolean;
   activeShift: boolean; shiftLoading: boolean; onReloadShift: () => void;
   needsPriceReview: boolean; onAcceptPrices: () => void;
@@ -63,6 +66,24 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
     const [memberPhone, setMemberPhone] = useState("");
     const [memberError, setMemberError] = useState("");
     const [codeInput, setCodeInput] = useState("");
+    const [manualPercent, setManualPercent] = useState("");
+    const [manualReason, setManualReason] = useState("");
+    const [manualError, setManualError] = useState("");
+    function openVoucher() {
+        setCodeInput(promotionCodes.join(", "));
+        setManualPercent(manualDiscount ? String(manualDiscount.percent) : "");
+        setManualReason(manualDiscount?.reason ?? "");
+        setManualError("");
+        setPanel("voucher");
+    }
+    async function applyManual(discount: ManualDiscount | null) {
+        const error = await onManualDiscount(discount);
+        setManualError(error ?? "");
+        if (!error && !discount) {
+            setManualPercent("");
+            setManualReason("");
+        }
+    }
     const branchUuid = getBackendBranchId();
     const codes = [...new Set(codeInput.toUpperCase().split(/[,;\s]+/).filter(Boolean))];
     const codeError = codes.length > 5 ? "Chỉ được dùng tối đa 5 mã." :
@@ -149,7 +170,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
         </div>
         <div className="pos-cart-extras">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setMemberPhone(customerPhone); setMemberError(""); setPanel("member"); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>Hội viên</span></button>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setCodeInput(promotionCodes.join(", ")); setPanel("voucher"); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4Z"/><path d="M13 5v14" strokeDasharray="2 2"/></svg><span>Mã giảm giá</span></button>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={openVoucher}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4Z"/><path d="M13 5v14" strokeDasharray="2 2"/></svg><span>Mã giảm giá</span></button>
           <button type="button" className="btn btn-secondary" disabled={busy || checkoutBlocked} onClick={() => setPanel("drafts")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Đơn giữ ({draftCount ?? "—"})</span></button>
         </div>
         <div className="pos-cart-footer">
@@ -252,7 +273,12 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                             onPick={code => applyCodes([...codes, code])} />}
                 </form>
 
-                <div className="grid grid-cols-2 gap-3 mb-4">
+                <form className="grid grid-cols-2 gap-3 mb-4" onSubmit={event => {
+                    event.preventDefault();
+                    if (!busy && items.length && manualLimit) {
+                        void applyManual({ percent: Number(manualPercent), reason: manualReason.trim() });
+                    }
+                }}>
                     <div>
                         <label className="form-label" htmlFor="pos-discount-input">
                             Giảm giá (%)
@@ -261,9 +287,12 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                             id="pos-discount-input"
                             className="form-input"
                             type="number"
-                            min="0"
-                            max="100"
-                            readOnly
+                            min="1" max={manualLimit || 100} step="1"
+                            value={manualPercent}
+                            required={!!manualLimit}
+                            readOnly={!manualLimit}
+                            disabled={busy}
+                            onChange={event => setManualPercent(event.target.value)}
                         />
                     </div>
                     <div>
@@ -279,7 +308,19 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                             readOnly
                         />
                     </div>
-                </div>
+                    {(!!manualLimit || manualDiscount) && <div className="col-span-2 space-y-2">
+                        {!!manualLimit && <label className="form-label">Lý do giảm thủ công
+                            <input className="form-input" value={manualReason} minLength={3} maxLength={200}
+                                required disabled={busy} onChange={event => setManualReason(event.target.value)} />
+                        </label>}
+                        <div className="flex flex-wrap gap-2 items-center">
+                            {!!manualLimit && <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !items.length}>Áp dụng giảm thủ công</button>}
+                            {manualDiscount && <button type="button" className="btn btn-ghost btn-sm" disabled={busy || !items.length} onClick={() => void applyManual(null)}>Bỏ giảm thủ công</button>}
+                            {manualDiscount && quote && <span className="text-xs">Đang áp dụng {manualDiscount.percent}% · {formatCurrency(quote.manualDiscountVnd ?? 0)}</span>}
+                        </div>
+                        {manualError && <p role="alert" className="text-sm text-[var(--danger)]">{manualError}</p>}
+                    </div>}
+                </form>
 
 <label className="form-label">Ghi chú đơn<textarea className="form-input" maxLength={300} disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label></Modal>
         {panel === "drafts" && branchUuid && <PosDraftDialog branchId={branchUuid} terminalId={terminalId}

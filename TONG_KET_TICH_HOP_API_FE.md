@@ -1,12 +1,12 @@
 # MilktyWay · Tổng kết tích hợp API FE nội bộ
 
-**Mốc đối chiếu** · Đợt 10A–10E kiểm tra FE `THuong` với BE [`871b632`](https://github.com/AnnieEvar/MilktyWay-BE/tree/871b632). Phạm vi gồm web nội bộ cho Admin, quản lý chi nhánh, thu ngân và kho. Số liệu của các đợt trước giữ theo mốc nghiệm thu tương ứng.
+**Mốc đối chiếu** · FE nội bộ `THuong` tại `933d349` cùng thay đổi local 11A–11J và bản sửa sau 11K. Kiểm thử 11K dùng [BE `cbca3ec`](https://github.com/AnnieEvar/MilktyWay-BE/tree/cbca3ec) trên cơ sở dữ liệu thử riêng. Phạm vi gồm Admin, quản lý chi nhánh, thu ngân và kho. Các kết quả lịch sử giữ theo mốc nghiệm thu tương ứng.
 
 ## 1. Kết quả và cách đọc
 
-**Sau đợt 10E**, cả 24 cặp phương thức và đường dẫn trong phạm vi đợt 10 đã có phản hồi thành công trên BE local. FE đã xử lý 4 lỗi về giữ đơn và hiển thị quầy. Hai việc còn cần BE là kiểm tra đúng ca khi chốt đơn và thống nhất quyền Payment cho thu ngân chỉ được phân công chi nhánh.
+**Đợt 11 đã nối 8/8 API mới**. Cả 8 có phản hồi thành công trên BE local. FE đã sửa và kiểm thử lại 2 lỗi luồng và 7 vấn đề giao diện phát hiện trong 11K. Xem [kết quả 11K](#11-tích-hợp-đợt-11a-đến-11k) và [việc cần BE xử lý](API_CAN_BE_BO_SUNG.md).
 
-**Đợt 9 đã tích hợp đủ 14/14 API mới** trong [chênh lệch BE từ `1abcf88` đến `8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/compare/1abcf88...8e3ea25). Cộng theo danh mục kế hoạch nội bộ, FE đã nối **253/254** cặp. API tùy chọn `POST /catalog/price-quotes` chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Kết quả kiểm thử được ghi theo từng đợt.
+**Tổng theo danh mục kế hoạch là 261/262** cặp phương thức và đường dẫn. API tùy chọn `POST /catalog/price-quotes` chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Số này thể hiện phạm vi tích hợp qua các đợt, không phải số API đã chạy lại trong 11K.
 
 | Phạm vi | Đã nối / danh mục | Căn cứ |
 |---|---:|---|
@@ -16,13 +16,14 @@
 | Đợt 8A–8E | 9 / 9 | 6 API giữ đơn POS và 3 API thay nguyên liệu. Cả 9 có phản hồi từ BE local. Các mở rộng trên route cũ không tăng số đếm. |
 | Đợt 9A–9F | 14 / 14 | 5 API quầy và bàn giao, 4 API quyền và nhật ký, 2 API OTP và 3 API tệp. Cả 14 có phản hồi thành công từ BE local. |
 | Đợt 10A–10E | 0 endpoint mới | Đã kiểm thử 24/24 API hiện có gồm 7 ở 10A, 8 ở 10B và 9 ở 10C. Tổng danh mục vẫn là 253 / 254. |
-| Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE tại mục 4, tách khỏi số 253/254. |
+| Đợt 11A–11K | 8 / 8 | 1 API trả phiếu bàn giao, 1 API đổi trạng thái quầy và 6 API đổi trả theo dòng. |
+| Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE tại mục 4, tách khỏi số 261/262. |
 
 Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1`. Thay đổi ID, tham số lọc hoặc trang không tạo thêm API. Không tính OPTIONS, tài nguyên trang mô phỏng, lời gọi chuẩn bị dữ liệu thử hoặc thao tác chỉ có trên web customer. Bằng chứng một phản hồi thành công chưa bao quát mọi vai trò, trường hợp lỗi và thay đổi trạng thái.
 
 **Tra cứu nhanh** · [Luồng nghiệp vụ](#2-luồng-nghiệp-vụ-đã-tích-hợp) · [Đợt 7](#3-bổ-sung-đợt-7a-đến-7e) · [Giới hạn](#4-giới-hạn-và-phụ-thuộc) · [Chạy và kiểm tra](#5-chạy-và-kiểm-tra) · [120 API nền](#6-danh-mục-120-api-nền) · [111 API mở rộng](#7-đối-chiếu-111-api-mở-rộng)
 
-[Đợt 8A–8E](#8-tích-hợp-đợt-8a-đến-8e) · [Đợt 9A–9F và 14 API mới](#9-tích-hợp-đợt-9a-đến-9f) · [Đợt 10A–10E](#10-tích-hợp-đợt-10a-đến-10e)
+[Đợt 8A–8E](#8-tích-hợp-đợt-8a-đến-8e) · [Đợt 9A–9F và 14 API mới](#9-tích-hợp-đợt-9a-đến-9f) · [Đợt 10A–10E](#10-tích-hợp-đợt-10a-đến-10e) · [Đợt 11A–11K](#11-tích-hợp-đợt-11a-đến-11k)
 
 ## 2. Luồng nghiệp vụ đã tích hợp
 
@@ -51,10 +52,10 @@ Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1
 
 ### POS, đơn hàng, KDS và ca quầy
 
-- [POS](src/pages/sales/PosTerminalPage.tsx) lấy menu, chi tiết món và cấu hình lựa chọn. [Báo giá và tạo đơn](src/pages/sales/pos-order-api.ts) gửi cả giỏ, biến thể, tùy chọn, kênh, thông tin hội viên và mã khuyến mãi. BE kiểm tra giá và điều kiện bán trước khi chốt. FE phân biệt yêu cầu chưa có phản hồi với giao dịch đang chờ thanh toán.
+- [POS](src/pages/sales/PosTerminalPage.tsx) lấy menu, chi tiết món và cấu hình lựa chọn. [Báo giá và tạo đơn](src/pages/sales/pos-order-api.ts) gửi cả giỏ, biến thể, tùy chọn, kênh, thông tin hội viên, mã khuyến mãi và giảm thủ công theo quyền. Khi chốt, FE gửi thêm `expectedShiftId`. BE kiểm tra giá và điều kiện bán trước khi chốt. FE phân biệt yêu cầu chưa có phản hồi với giao dịch đang chờ thanh toán.
 - [Danh sách đơn](src/pages/sales/SalesListPage.tsx) lọc, phân trang và đếm theo phạm vi được phép. [Chi tiết đơn](src/pages/sales/SalesOrderDetails.tsx) dùng trạng thái hiện tại để mở tiếp nhận, từ chối, chuyển bước, giao hàng và hủy. Yêu cầu hủy có danh sách, duyệt và từ chối riêng.
 - [Hàng đợi pha chế](src/pages/sales/PreparationQueuePage.tsx) đọc `GET /kitchen/queue`, cập nhật tiến độ qua luồng đơn, xem món, tùy chọn và công thức. Bộ lọc và kiểu hiển thị không phải API độc lập.
-- [Ca quầy](src/pages/sales/ShiftsPage.tsx) đọc quầy, ca, mở, đóng, tổng kết và đối soát giao dịch theo quyền. Nhãn ngắn của ca chỉ dùng để hiển thị. ID đầy đủ vẫn đi vào request. Không đồng nhất việc đóng ca với biên bản hai bên ký.
+- [Ca quầy](src/pages/sales/ShiftsPage.tsx) đọc quầy, ca, mở, đóng, tổng kết và đối soát giao dịch theo quyền. Thu ngân chọn quản lý theo tên và mã nhân viên. Quản lý được chỉ định có thể trả phiếu để đếm lại hoặc xác nhận đóng ca. Nhãn ngắn của ca chỉ dùng để hiển thị. ID đầy đủ vẫn đi vào request. Không đồng nhất việc đóng ca với biên bản hai bên ký.
 
 ### Thanh toán, hóa đơn và trả hàng bán
 
@@ -68,13 +69,13 @@ Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1
 | Hoàn tiền | Tính phần còn hoàn theo từng giao dịch, nhập số tiền và lý do, tải lại sau xử lý. Nút hoàn gắn đúng giao dịch khi lịch sử có nhiều khoản thu. |
 | Đối soát | Lấy dữ liệu thanh toán theo ca qua `GET /cash-shifts/:shiftId/reconciliation`. Tách số tiền dự kiến với số thực đếm và số liệu kiểm kê hàng hóa. |
 | Hóa đơn | [Invoice API](src/pages/invoices/invoice-api.ts) tra cứu, phát hành theo đơn, liệt kê và xem chi tiết chứng từ. Phân biệt Bill xem trước, hóa đơn BE đã phát hành và lịch sử trên máy. |
-| Trả hàng bán | [Tra cứu đơn](src/pages/sales/OrderLookup.tsx) mở lịch sử và hoàn tiền theo quyền. Phiếu cũ ở `?history=1` chỉ để tham khảo. Chưa xử lý đổi trả theo dòng hay tự nhập lại kho. |
+| Trả hàng bán | [Trả hàng bán](src/pages/sales/SalesReturnsPage.tsx) hỗ trợ hoàn theo giao dịch và [phiếu trả hoặc đổi món theo dòng](src/pages/sales/SalesReturnPanel.tsx). Khi hoàn tất phiếu, BE tự hoàn tiền. Chưa bật nhập lại kho theo lô. |
 
 ### Khuyến mãi, báo cáo và chi phí
 
-- [Khuyến mãi](src/pages/sales/PromotionsPage.tsx) có danh sách, chi tiết, tạo, sửa, xóa nháp, kích hoạt, kết thúc và lịch sử sử dụng. Áp dụng theo phạm vi chi nhánh. Tại POS lấy gợi ý và báo giá lại khi đổi giỏ hoặc mã. Phân biệt ưu đãi do BE tính với phần nội dung ghi chú lưu trong trình duyệt.
+- [Khuyến mãi](src/pages/sales/PromotionsPage.tsx) có danh sách, chi tiết, tạo, sửa, xóa nháp, kích hoạt, kết thúc và lịch sử sử dụng. Áp dụng theo phạm vi chi nhánh. Tại POS lấy gợi ý và báo giá lại khi đổi giỏ hoặc mã. Nội dung ưu đãi và quy định viết tay lấy từ BE. Có thể nhập lại nội dung cũ trên máy khi trường tương ứng còn trống.
 - [Dashboard](src/pages/sales/DashboardPage.tsx) tổng hợp theo chi nhánh và thời gian, so sánh kỳ, biểu đồ, lượng khách, món bán chạy và cảnh báo tồn. Báo cáo bán hàng, sản phẩm, hội viên, khuyến mãi, lãi lỗ và xuất CSV dùng [report-api](src/pages/reports/report-api.ts). Báo cáo hội viên tổng hợp không thay thế danh bạ hay lịch sử điểm cá nhân.
-- [Chi phí](src/pages/expenses/ExpensesPage.tsx) tải danh sách theo từ khóa, chi nhánh, ngày, danh mục và trạng thái. Phân trang theo tổng từ BE. Thống kê lấy từ `meta.summary` của toàn bộ bộ lọc. Menu từng dòng giữ quyền sửa, xóa, duyệt, từ chối và hủy phiếu. P&L chỉ tính khoản đã duyệt. Chứng từ chi mới lưu tên tệp.
+- [Chi phí](src/pages/expenses/ExpensesPage.tsx) tải danh sách theo từ khóa, chi nhánh, ngày, danh mục và trạng thái. Phân trang theo tổng từ BE. Thống kê lấy từ `meta.summary` của toàn bộ bộ lọc. Menu từng dòng giữ quyền sửa, xóa, duyệt, từ chối và hủy phiếu. P&L chỉ tính khoản đã duyệt. Có thể tải lên, tải xuống, thay hoặc gỡ liên kết chứng từ theo quyền.
 
 ### Kho, mua hàng, sản xuất và đối soát
 
@@ -108,11 +109,11 @@ Các chứng từ có phiên bản phải dùng phiên bản BE trả về. Khi 
 
 | Khu vực | Hiện trạng và việc còn lại |
 |---|---|
-| POS | Giữ, tìm, lấy lại, sửa, hủy và chốt giỏ đã tích hợp. Đợt 9A đã xác nhận giữ lại cùng giỏ sau khi xóa hết mã. Giảm thủ công, VAT và thiết bị quầy còn cần quy tắc hoặc hợp đồng. |
+| POS | Giữ, tìm, lấy lại, sửa, hủy và chốt giỏ đã tích hợp. Đợt 9A đã xác nhận giữ lại cùng giỏ sau khi xóa hết mã. Đợt 11H đã nối giảm thủ công. Giỏ giữ chưa lưu khoản này. VAT và thiết bị quầy ngoài phạm vi đợt 11. |
 | Nhân sự | Đã nối ma trận quyền động, nhật ký và OTP. Cần xác nhận SMTP triển khai. |
-| Thu ngân và chứng từ | Đã nối trạng thái quầy và bàn giao hai người. Thu ngân thiếu `users.read` vẫn nhập mã quản lý. Tạm ngưng quầy, đổi trả theo dòng, công nợ, gửi hóa đơn và in qua thiết bị còn phụ thuộc nghiệp vụ. |
+| Thu ngân và chứng từ | Đã nối trạng thái quầy và bàn giao hai người. Đợt 11 đã nối chọn quản lý theo ca, trả phiếu, tạm ngưng quầy và đổi trả theo dòng. Còn giới hạn nhập lại lô và hoàn nhiều phương thức ở mục 11. |
 | Danh mục và kho | Đã nối chứng nhận lô, tên người thao tác và báo cáo theo lô. Mẻ `FAILED` đã có bộ lọc và số đếm riêng trong thẻ **Tạm giữ QC**. |
-| Chi phí và ưu đãi | Chi phí vẫn lưu tên tệp. Quà SKU riêng và đồng bộ quy định viết tay còn phụ thuộc hợp đồng. |
+| Chi phí và ưu đãi | Đã nối chứng từ và đồng bộ quy định viết tay. Cần cấu hình kho tệp khi triển khai. Quà theo SKU riêng còn chờ quyết định. |
 
 Các đề xuất gửi BE nằm trong tài liệu riêng `API_CAN_BE_BO_SUNG.md`. Những đường dẫn đề xuất chưa được tính là API đang chạy.
 
@@ -555,9 +556,9 @@ Các route dùng tiền tố `/api/v1`. Mã HTTP bên dưới là phản hồi t
 - **9A** · Giữ lại cùng giỏ sau khi xóa hết mã giảm giá bằng `promotionCodes: []`. Chốt quyền quản lý PO cho Admin, giữ quyền nhận hàng theo phân công và áp dụng `RETURN_ONLY` cho lô cách ly trả NCC. Trang Lô sản xuất đếm **Không đạt QC** theo trạng thái `FAILED` từ toàn bộ các trang của `GET /inventory/batches` trong phạm vi tài khoản. Bộ lọc và tìm kiếm chỉ thay đổi danh sách. Mẻ lỗi được tính riêng với mẻ tạm giữ và mẻ đạt.
 - **9B** · FE kiểm tra lại biên bản trước khi gửi bàn giao. Nếu tiền, trạng thái hoặc giao dịch chờ thay đổi, FE dừng gửi và tải lại số liệu. Đã bỏ nút tạo và mở QR mô phỏng cùng các nút đổi trạng thái quầy chưa có API.
   - Người gửi có thể rút yêu cầu đang chờ. Quản lý có quyền xác nhận thấy **Chờ tôi xác nhận** và được ưu tiên mở ca được giao theo ID tài khoản. Chỉ quản lý được chỉ định có thể **Xác nhận và đóng ca**. Khi lệch trên 20.000 đ phải xác nhận đã đếm lại.
-  - Thu ngân thiếu `users.read` dán mã do quản lý cung cấp từ mục **Mã xác nhận của tôi**. Quy tắc tối đa một quầy hiện hành mỗi chi nhánh, danh sách quản lý theo ca và trả phiếu đếm lại được ghi ở [mục 2 của danh sách gửi BE](API_CAN_BE_BO_SUNG.md#2-p0--quầy-và-bàn-giao-ca).
+  - Tại mốc 9B, thu ngân thiếu `users.read` phải dán mã quản lý. Từ 11B, danh sách theo ca thay cho nhập mã thủ công.
 - **9C** · Đồng bộ quyền hiệu lực cho menu, URL và nút. Đã sửa sidebar Cài đặt. Chung, Bán hàng và Thông báo chỉ hiện với Admin có quyền. Kho và Thu mua cần quyền đọc cài đặt và kho. Đã tách quyền duyệt kiểm kê, đối soát và quản lý kế hoạch phân phối khỏi quyền quản lý PO.
-- **9D–9E** · Đặt lại mật khẩu bằng OTP có đếm ngược gửi lại và thông báo lỗi. Giới hạn tệp FE là 5 MB theo mặc định BE. Lỗi upload 413 hiển thị hướng dẫn chọn tệp nhỏ hơn. Chi phí vẫn lưu tên tệp, chờ hợp đồng liên kết tệp.
+- **9D–9E** · Đặt lại mật khẩu bằng OTP có đếm ngược gửi lại và thông báo lỗi. Giới hạn tệp FE là 5 MB theo mặc định BE. Lỗi upload 413 hiển thị hướng dẫn chọn tệp nhỏ hơn. Tại mốc 9E chi phí chỉ lưu tên tệp. Đợt 11D đã nối tệp riêng.
 - **9F** · Tra lịch nhận theo kho, ngày, ca và ngoại lệ ngay cả khi chỉ có quyền đọc. Điều chuyển hiển thị lượng thiếu, người giao, nhận và xử lý chênh lệch, kèm kiểm tra phiên bản. Màn ca, mẻ, kiểm kê, đối soát và điều chuyển lấy tên người thao tác từ BE. Báo cáo tồn theo kỳ hỗ trợ gộp theo lô qua `groupBy=LOT`.
 
 ### Kiểm thử và giới hạn
@@ -602,4 +603,57 @@ FE giữ nguyên bố cục. Dữ liệu đơn và ca lấy từ BE. [Màn POS](
 - Đã ghi thật trên DB thử nghiệm khi tạo và chuyển nhân viên giữa CN02 và CN03, gửi, rút, gửi lại bàn giao, xác nhận đếm lại, đóng ca và mở ca mới.
 - Đã khôi phục giỏ quầy cũ, chốt đơn, thử lại thanh toán sau F5, tạo và hủy phiên thu tiền, xác nhận thu, hoàn tiền mặt và thu COD. Thanh toán điện tử dùng chế độ mô phỏng của BE. Kiểm thử chủ động ngắt mạng và giả lập một số trạng thái như ca chờ bàn giao khi thu COD.
 
-**Giới hạn còn lại** · FE kiểm tra ca trước khi gửi đơn. Nếu ca đổi ngay sau đó, BE vẫn có thể ghi nhận tiền vào ca mới. FE chưa gửi `expectedShiftId` vì schema hiện tại chưa hỗ trợ. Thu ngân chỉ có phân công chi nhánh vẫn gặp `403` khi tạo phiên thu và xem đối soát chi tiết. Xem [POS-TERM-02 và POS-TERM-04](API_CAN_BE_BO_SUNG.md#2-p0--quầy-và-bàn-giao-ca).
+**Hai giới hạn của 10E đã được xử lý tại 11A** · FE gửi `expectedShiftId` và đã kiểm thử thu tiền, đối soát cho thu ngân chỉ được phân công chi nhánh.
+
+## 11. Tích hợp đợt 11A đến 11K
+
+### Tám API mới
+
+Đối chiếu [thay đổi BE từ 871b632 đến cbca3ec](https://github.com/AnnieEvar/MilktyWay-BE/compare/871b632...cbca3ec) với [API quầy và bàn giao](src/pages/sales/cash-handover-api.ts) và [API đổi trả](src/pages/sales/sales-return-api.ts). Cột HTTP ghi phản hồi thành công trong nhật ký BE của đợt 11K.
+
+| Đợt | Phương thức và đường dẫn | Điểm gọi và quyền | HTTP |
+|---|---|---|---:|
+| 11C | `POST /cash-shifts/:id/handover/reject` | [Biên bản](src/pages/sales/ShiftHandoverForm.tsx) · Người được chỉ định có `shifts.verifyHandover`, gửi `handoverId` và lý do 1–300 ký tự | 200 |
+| 11G | `PATCH /pos-terminals/:id` | [Quầy và ca bán](src/pages/sales/CashOperationsPage.tsx) · `terminals.manage`, gửi `isActive`, lý do 3–300 ký tự và `lockVersion` | 200 |
+| 11I | `GET /orders/:orderId/returnable-items` | `orders.read` · Kiểm tra từng dòng, số lượng đang giữ, đã trả, còn lại và hạn mức tiền | 200 |
+| 11I | `POST /returns` | `returns.create` · Lập phiếu trả hoặc đổi món. Đổi món gửi `replacementLines` | 201 |
+| 11I | `GET /returns` | `orders.read` · Tìm mã phiếu hoặc đơn, lọc chi nhánh, trạng thái, ngày, đơn gốc và phân trang | 200 |
+| 11I | `GET /returns/:returnId` | `orders.read` · Dòng trả, quyết định, người thao tác, lịch sử, hoàn tiền và liên kết đơn thay | 200 |
+| 11J | `POST /returns/:returnId/decision` | `returns.approve` · Duyệt hoặc từ chối khi đang chờ. Từ chối cần lý do 3–300 ký tự. Kiểm tra phiên bản | 200 |
+| 11J | `POST /returns/:returnId/complete` | `payments.refund` · Hoàn tất phiếu đã duyệt, gửi phiên bản, ca hoàn tiền mặt và ID đơn đổi nếu có. FE không gửi thêm yêu cầu hoàn Payment | 200 |
+
+### Mở rộng trên API hiện có
+
+| Đợt | Dữ liệu và xử lý |
+|---|---|
+| 11A | [POS](src/pages/sales/PosTerminalPage.tsx) gửi `expectedShiftId` cho cả giỏ mới và giỏ giữ. Khi ca thay đổi, giữ giỏ và yêu cầu xác nhận lại. Khi mất phản hồi, gửi cùng nội dung và khóa. [Payment](src/pages/sales/payment-api.ts) phân biệt phân công theo chi nhánh và theo ID quầy. |
+| 11B–11C | `GET /cash-shifts/:id/handover-preview` trả `eligibleReviewers`. Chọn theo tên và mã nhân viên, gửi `reviewerId`. Khi bị trả, đọc `lastRejection`, thông báo cho người gửi, cho đếm và gửi lại. [Nhật ký](src/pages/users/AuditLogsPage.tsx) có nhãn cho bàn giao, quầy, giảm thủ công và phiếu đổi trả. |
+| 11D | [Chi phí](src/pages/expenses/ExpensesPage.tsx) dùng `/files` mục đích `EXPENSE` và `attachmentFileId` trên `/expenses`. Giữ nguyên thì bỏ trường ID, gỡ gửi `null`, thay gửi ID mới. Đọc tên chứng từ cũ. Giới hạn FE 5 MB. |
+| 11E | [Khuyến mãi](src/pages/sales/PromotionsPage.tsx) đồng bộ `benefit` và `naturalRuleText` tối đa 200 và 2.000 ký tự. POS dùng gợi ý từ `/promotions/available`. Chỉ nhập ghi chú cũ theo yêu cầu và xóa bản cũ còn khớp sau khi lưu thành công. |
+| 11F | [Công thức](src/pages/production/RecipesPage.tsx) lấy `estimatedCostVnd` từ danh sách và `cost` từ chi tiết. Dùng giá từng size hoặc cả mẻ và đơn vị sản lượng, thời điểm định giá và nguyên liệu thiếu giá. |
+| 11G | Đọc trạng thái, lý do, phiên bản và thời điểm đổi quầy. Không cho ngưng khi ca mở hoặc chờ bàn giao. Chỉ kích hoạt lại quầy của chi nhánh đang hoạt động. |
+| 11H | [Giỏ POS](src/components/sales/PosCart.tsx) gửi `manualDiscount` cho cả `POST /orders/quote` và `POST /pos/orders`. Cần quyền `orders.manualDiscount` và quyền bán tương ứng. Thu ngân tối đa 10%, quản lý hoặc Admin tối đa 100% nếu được cấp quyền. Lý do 3–200 ký tự. BE tính số tiền sau ưu đãi khác. Giỏ giữ cảnh báo phải áp dụng lại. |
+| 11I–11J | Dùng menu của chi nhánh và đơn POS đã thanh toán để đối chiếu món thay. Hỗ trợ `NO_RESTOCK` và `DISCARD`. Kiểm tra ca trước khi hoàn tiền mặt, đối chiếu lịch sử giao dịch khi có quyền. |
+
+### Kiểm thử 11K
+
+- `npm run build:react` thành công. `node --test scripts/*.test.mjs` đạt 24/24 tệp, gồm [hợp đồng đổi trả](scripts/line-returns-api.test.mjs). Vite cảnh báo dung lượng gói chính. Đã thử Chromium với Admin, quản lý chi nhánh, thu ngân được phân quầy và thu ngân chỉ được phân chi nhánh. So sánh đủ 16 ô của bốn quyền mới với `GET /permissions/matrix` cho bốn vai trò, gồm trạng thái cấp và khả năng chỉnh sửa.
+- **10E và 11A–11C** · Giỏ từ quầy lưu trữ, chuyển người giữ, mất phản hồi chốt đơn rồi F5, đổi ca ngay trước khi ghi, bàn giao đang chờ, thu, hủy, xác nhận, hoàn tiền và COD. Thử hai quản lý trùng tên, người duyệt bị khóa sau khi tải, sai người xác nhận, trả phiếu, thông báo, rút đồng thời, tải lại sau 409, gửi lại và mở ca tiếp theo.
+- **11D–11G** · Kiểm tra nội dung tệp tải về, tệp đang dùng, khác người tải, phiên bản cũ, dọn tệp tạm, thay và gỡ, kho trả 503. Tạo, sửa, xóa trắng nội dung ưu đãi, đọc chéo tài khoản, khôi phục phần cũ và sửa sau khi đã sử dụng. Đọc giá vốn thực, ngưng và kích hoạt lại quầy, chặn ngưng quầy đang mở và từ chối ghi khác chi nhánh.
+- **11H–11J** · Thử ngưỡng giảm 10/11%, báo giá 100%, lý do 200/201 ký tự, cảnh báo giữ giỏ, thanh toán tại quầy và mang đi. Hai yêu cầu trả vượt tổng số lượng cùng lúc chỉ thành công một, yêu cầu còn lại nhận 422. Đã thử từ chối, lập lại, xung đột 409, hai chiều chênh lệch khi đổi món, liên kết sai đơn, mất phản hồi tạo và hoàn tất, gửi lại cùng nội dung và kiểm tra số giao dịch hoàn.
+- **Đối chiếu tiền** · Một đơn hội viên qua các bước pha chế đến hoàn tất, hóa đơn, trả 2/3 ly, báo cáo và xem trước bàn giao. Tạm tính 117.000 đ, tổng giảm 22.230 đ, thu 94.770 đ, hoàn 63.180 đ, còn 31.590 đ. Doanh thu thuần và tiền dự kiến trong ca tăng đúng phần còn lại. Điểm từ 9 còn 3. Không phát sinh nhập lại kho. Dữ liệu thử của đơn này không có dòng xuất kho thực tế để nghiệm thu hoàn theo lô.
+- **Nguồn dữ liệu** · Chưa thấy dữ liệu nghiệp vụ giả được chèn vào các luồng FE 11A–11J. `DemoState` là kiểu dữ liệu cũ, danh mục đọc API. `sessionStorage` giữ yêu cầu chờ, `localStorage` hỗ trợ chuyển ghi chú cũ. Nhãn “Mô phỏng” có sẵn trên Payment và đối soát, số liệu lấy từ API. Môi trường thử dùng Payment mô phỏng và kho tệp cục bộ, chưa thử chuyển tiền thật hoặc R2.
+- **Tình huống chủ động tạo** · Đã ngắt phản hồi mạng, giả lập danh sách quản lý rỗng, ca chờ khi thu COD và ba trường hợp giá vốn gồm 0, thiếu giá, giá mẻ và đơn vị. Một số đơn được đặt trạng thái hoàn tất hoặc tách thẻ và tiền mặt trong DB thử. Lượt đối chiếu hội viên và đổi món giá thấp hơn đã chạy qua API tiến độ pha chế thực.
+
+### Kết quả kiểm thử sau khi sửa 11K
+
+| Mức | Nơi kiểm tra | Kết quả và cách xử lý |
+|---|---|---|
+| FE · Luồng | Trả hàng bán → Đơn hoàn tiền & Hoàn trả | Quay lại tab tự tải lại đơn theo bộ lọc và trang đang xem. Sau khi hoàn nốt, trạng thái chuyển sang “Đã hoàn tiền” và nút lập phiếu biến mất cả khi phản hồi bình thường và khi mất phản hồi. |
+| FE · Luồng | Đổi món → Hoàn tất | [Đối chiếu món](src/pages/sales/sales-return-api.ts) ưu tiên khớp chính xác. Khi cần, FE loại khỏi phép so sánh các tùy chọn tự áp dụng miễn phí có số lượng 1 trên đơn POS. Phiếu cũ thiếu đường và đá mặc định đã hoàn tất với đúng một giao dịch hoàn. Vẫn chặn sai tùy chọn khách chọn, số lượng, số tiền và chi nhánh. |
+| FE · Bố cục | Phiếu đổi trả | Hai ô ngày cùng hàng. Điện thoại hiển thị đủ các tab theo quyền. |
+| FE · Bảng | Tra cứu đơn và danh sách phiếu | Nút lập phiếu hiển thị trong vùng bảng, bảng phiếu dùng khung thẻ chung. Rút gọn nút **Chi tiết**, giữ mã trong tên trợ năng và ẩn lý do lập trùng trong lịch sử. |
+| FE · Nhãn | Ma trận quyền và Dashboard | Việt hóa bốn quyền mới, xếp hai quyền đổi trả vào nhóm Đơn hàng và thanh toán. Mô tả doanh thu ghi rõ khoản giảm thủ công. |
+| BE · Tài chính | Hoàn nhiều phương thức | Có thể hoàn qua thẻ rồi lỗi thiếu ca tiền mặt, để phiếu ở trạng thái đã duyệt. FE chặn các trường hợp nhận biết được. Cần BE bảo đảm không hoàn lặp và cho phép tiếp tục phần thiếu. |
+
+**Phạm vi UI** · Không thêm trang, mục sidebar hay thay đổi CSS chung trong đợt 11. Tab phiếu, popup lập và duyệt, trường lý do, nút trả phiếu, nút trạng thái quầy và thao tác chứng từ phục vụ các API đã nối. Nút nhập nội dung cũ chỉ xuất hiện khi có dữ liệu phù hợp. Kiểm tra lại trên Chromium ở 13 chiều rộng từ 320 đến 1.920 px, cả hai bảng đổi trả đều không tràn ngang hoặc che nút thao tác. Xem [danh sách cần BE bổ sung](API_CAN_BE_BO_SUNG.md) về hoàn dở dang, lô nhập lại, món thay, xuất CSV và điểm.

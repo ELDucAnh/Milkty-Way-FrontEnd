@@ -12,7 +12,7 @@ import { ApiError } from "../../utils/backend-auth";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { inventoryError } from "../inventory/inventory-api";
 import { reportBranches } from "../reports/report-ui";
-import { canOperate, operationPage, writeOperation } from "../shared/operations-api";
+import { canOperate, inBranchScope, operationPage, writeOperation } from "../shared/operations-api";
 import KpiIcon from "../shared/KpiIcon";
 import {
   getOrder,
@@ -25,6 +25,8 @@ import {
 import { orderColumns } from "./OrderColumns";
 import PaymentDialog from "./PaymentDialog";
 import { formatDateTime } from "./sales-support";
+import { CreateSalesReturn, SalesReturnPanel } from "./SalesReturnPanel";
+import "./sales-returns.css";
 
 type ComplaintCategory = "QUALITY" | "DELIVERY" | "SERVICE" | "OTHER";
 type ComplaintStatus = "OPEN" | "RESOLVED" | "REJECTED";
@@ -87,13 +89,16 @@ export default function SalesReturnsPage() {
   const toast = useToast();
   const canHandleComplaints = canOperate("complaints.handle");
   const canReadPayments = canOperate("payments.read");
-  const [activeTab, setActiveTab] = useState<"complaints" | "refunds">(
+  const [activeTab, setActiveTab] = useState<"complaints" | "refunds" | "returns">(
     canHandleComplaints ? "complaints" : "refunds",
   );
 
   // --- Shared Branch Catalog & Payment Modal ---
   const branches = useInventoryQuery(reportBranches);
   const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [returnOrder, setReturnOrder] = useState<OrderSummary>();
+  const [returnId, setReturnId] = useState("");
+  const [relatedOrderId, setRelatedOrderId] = useState("");
 
   // --- TAB 1: Complaints ---
   const [complaintPage, setComplaintPage] = useState(1);
@@ -174,11 +179,12 @@ export default function SalesReturnsPage() {
   const [lookupQuery, setLookupQuery] = useState("");
 
   const loadRefunds = useCallback(() => {
+    if (activeTab !== "refunds") return Promise.resolve({ data: [] as OrderSummary[], meta: undefined });
     const activeFilter: Record<string, string> = lookupQuery
       ? { q: lookupQuery, branchId: refundBranchId }
       : { paymentStatus: refundStatus, branchId: refundBranchId };
     return listOrders(refundPage, activeFilter, PAGE_SIZE);
-  }, [refundPage, refundStatus, refundBranchId, lookupQuery]);
+  }, [activeTab, refundPage, refundStatus, refundBranchId, lookupQuery]);
 
   const refundOrders = useInventoryQuery(loadRefunds, orderReadError);
   const refundTotal = refundOrders.data?.meta?.total ?? 0;
@@ -284,7 +290,7 @@ export default function SalesReturnsPage() {
       header: "Thao tác",
       className: "whitespace-nowrap",
       render: (row) => (
-        <div className="flex gap-2">
+        <div className="refund-actions flex flex-wrap items-center gap-1.5">
           <Link className="btn btn-secondary btn-sm" to={orderBillPath(row.code)}>
             Xem Bill
           </Link>
@@ -297,6 +303,9 @@ export default function SalesReturnsPage() {
               {row.paymentStatus === "REFUNDED" ? "Chi tiết hoàn" : "Hoàn tiền"}
             </button>
           )}
+          {canOperate("returns.create") && inBranchScope(row.branch.id) && row.status === "COMPLETED" &&
+            (row.paymentStatus === "PAID" || row.paymentStatus === "PARTIALLY_REFUNDED") &&
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReturnOrder(row)}>Lập phiếu đổi trả</button>}
         </div>
       ),
     },
@@ -313,21 +322,39 @@ export default function SalesReturnsPage() {
           </p>
         </div>
         <div className="page-header-actions">
-          {canHandleComplaints && (
-            <SegmentedControl<"complaints" | "refunds">
+            <SegmentedControl<"complaints" | "refunds" | "returns">
+              className="sales-return-tabs flex-wrap"
               ariaLabel="Chế độ xem Trả hàng và Khiếu nại"
               value={activeTab}
-              onChange={(next) => setActiveTab(next)}
+              onChange={(next) => { setRelatedOrderId(""); setReturnId(""); setActiveTab(next); }}
               options={[
-                { value: "complaints", label: "Khiếu nại khách hàng", badge: complaintTotal },
+                ...(canHandleComplaints ? [{ value: "complaints" as const, label: "Khiếu nại khách hàng", badge: complaintTotal }] : []),
                 { value: "refunds", label: "Đơn hoàn tiền & Hoàn trả" },
+                { value: "returns", label: "Phiếu đổi trả" },
               ]}
             />
-          )}
         </div>
       </div>
 
       <InventoryError message={branches.error} retry={branches.reload} />
+      {activeTab === "returns" && <>
+        {relatedOrderId && <button className="btn btn-secondary btn-sm" onClick={() => setRelatedOrderId("")}>Hiện tất cả phiếu</button>}
+        <SalesReturnPanel key={relatedOrderId} branches={branches.data ?? []} selectedId={returnId}
+          relatedOrderId={relatedOrderId} open={setReturnId} />
+      </>}
+      {returnOrder && <CreateSalesReturn order={returnOrder} close={() => setReturnOrder(undefined)}
+        onCreated={row => {
+          setReturnOrder(undefined);
+          setRelatedOrderId("");
+          setReturnId(row.id);
+          setActiveTab("returns");
+        }}
+        onCheck={() => {
+          setRelatedOrderId(returnOrder.id);
+          setReturnId("");
+          setReturnOrder(undefined);
+          setActiveTab("returns");
+        }} />}
 
       {activeTab === "complaints" && canHandleComplaints && (
         <>
@@ -545,9 +572,10 @@ export default function SalesReturnsPage() {
             </div>
           </PageFilter>
 
-          <section className="card p-0 overflow-hidden">
+          <section className="card sales-return-table p-0 overflow-hidden">
             <InventoryError message={refundOrders.error} retry={refundOrders.reload} />
             <DataTable
+              stackOnMobile
               loading={refundOrders.loading}
               pagination={!refundOrders.error}
               serverPagination={{ page: refundPage, total: refundTotal, onPageChange: setRefundPage }}

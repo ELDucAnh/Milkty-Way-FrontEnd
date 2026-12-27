@@ -14,6 +14,14 @@ const labels: Record<string, string> = {
   CASH_HANDOVER_REQUESTED: "Gửi bàn giao ca",
   CASH_HANDOVER_CONFIRMED: "Xác nhận bàn giao ca",
   CASH_HANDOVER_WITHDRAWN: "Rút bàn giao ca",
+  CASH_HANDOVER_REJECTED: "Trả phiếu bàn giao để kiểm đếm lại",
+  POS_TERMINAL_SUSPENDED: "Tạm ngưng quầy",
+  POS_TERMINAL_RESUMED: "Kích hoạt lại quầy",
+  ORDER_MANUAL_DISCOUNT: "Giảm giá thủ công tại POS",
+  SALES_RETURN_CREATED: "Lập phiếu đổi trả",
+  SALES_RETURN_APPROVED: "Duyệt phiếu đổi trả",
+  SALES_RETURN_REJECTED: "Từ chối phiếu đổi trả",
+  SALES_RETURN_COMPLETED: "Hoàn tất phiếu đổi trả",
 };
 const filterFields = [
   ["actorId", "Mã người thao tác", uuidPattern],

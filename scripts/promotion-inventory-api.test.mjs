@@ -34,12 +34,21 @@ globalThis.fetch = async (url, options) => {
 };
 
 const branchId = crypto.randomUUID();
-const suggestions = [{ code: "MON1", name: "Khuyến mãi tại quầy" }];
+const suggestions = [{ code: "MON1", name: "Khuyến mãi tại quầy", benefit: "Giảm 10%", naturalRuleText: "Áp dụng tại quầy" }];
 respond = () => Response.json({ data: suggestions });
 assert.deepEqual(await api.availableCounterPromotions(branchId), suggestions);
 assert.deepEqual(requests.pop(), ["GET", "/api/v1/promotions/available?branchId=" + branchId + "&channel=COUNTER", undefined]);
 
 const draft = { id: crypto.randomUUID(), status: "DRAFT", lockVersion: 0 };
+const textFields = { benefit: "Giảm 10%", naturalRuleText: "Áp dụng tại quầy" };
+const savedDraft = { ...draft, ...textFields, branches: [] };
+respond = () => Response.json({ data: savedDraft }, { status: 201 });
+assert.deepEqual(await api.savePromotion(textFields, null), savedDraft);
+assert.deepEqual(requests.pop(), ["POST", "/api/v1/promotions", textFields]);
+respond = () => Response.json({ data: { ...savedDraft, benefit: "", lockVersion: 1 } });
+assert.equal((await api.savePromotion({ ...textFields, benefit: "" }, savedDraft)).benefit, "");
+assert.deepEqual(requests.pop(), ["PATCH", "/api/v1/promotions/" + draft.id, { benefit: "", lockVersion: 0 }]);
+assert.equal(await api.savePromotion(textFields, savedDraft), savedDraft);
 for (const status of ["ACTIVE", "ENDED"]) {
   assert.throws(() => api.deletePromotionDraft({ ...draft, status }), /nháp/);
 }

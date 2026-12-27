@@ -6,8 +6,10 @@ import { Link, Navigate } from "react-router-dom";
 import PosCart from "../../components/sales/PosCart";
 import { useToast } from "../../components/common/useToast";
 import Modal from "../../components/common/Modal";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import { canAtBranch, checkLogin, currentStaff } from "../../utils/auth";
-import { ApiError, getBackendBranchId, getBackendTerminalId } from "../../utils/backend-auth";
+import { ApiError, getBackendBranchId, getBackendStaff, getBackendTerminalId } from "../../utils/backend-auth";
+import { canOperate, inBranchScope } from "../shared/operations-api";
 import { counterLabel } from "../../utils/counters";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { getTerminalStatus, terminalStatusLabel } from "./cash-handover-api";
@@ -15,7 +17,7 @@ import PosProductOptions from "./PosProductOptions";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, posApiError, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import { MAX_POS_MONEY, POS_CHANNEL, posOrderError, posOrderResultLabel, preparePosCheckout, promotionNotice, promotionRejection, quotePosCart, readPosAttempt, submitPosCheckout,
   checkPosTerminal, listDrafts, prepareHold, readPendingHold, saveDraft, uncertainHold, restoredLines, type PendingHold, type ResumedDraft, type DraftRef, type PosChannel,
-  type CartQuote, type PosPayment } from "./pos-order-api";
+  type CartQuote, type ManualDiscount, type PosPayment } from "./pos-order-api";
 import { getOrder, type OrderDetail } from "./order-api";
 import PaymentDialog from "./PaymentDialog";
 import { formatCurrency } from "./sales-support";
@@ -31,6 +33,7 @@ const unresolvedMessage = "Chưa xác nhận được kết quả thanh toán. H
 const checkoutRejections = new Set([
   "OR_DRAFT_CLOSED", "OR_DRAFT_CLAIMED", "OR_VERSION_CONFLICT",
   "OR_TOTAL_CHANGED", "OR_LINES_INVALID", "OR_SHIFT_NOT_OPEN", "OR_TERMINAL_MISMATCH", "OR_PAYMENT_INSUFFICIENT", "PM_PROMOTION_REJECTED",
+  "OR_MANUAL_DISCOUNT_LIMIT",
 ]);
 
 export default function PosTerminalPage() {
@@ -91,6 +94,11 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
   const [customerPhone, setCustomerPhone] = useState(recoveredCart?.customerPhone ?? "");
   const [promotionCodes, setPromotionCodes] = useState<string[]>(() =>
     recovery.hold?.promotionCodes ?? recovery.pending?.quote.promotions?.map(item => item.code) ?? []);
+  const [manualDiscount, setManualDiscount] = useState(recovery.pending?.manualDiscount);
+  const [confirmHold, setConfirmHold] = useState(false);
+  const role = getBackendStaff()?.role;
+  const manualLimit = canOperate("orders.manualDiscount") && inBranchScope(branchId)
+    ? role === "POS_STAFF" ? 10 : role === "ADMIN" || role === "BRANCH_MANAGER" ? 100 : 0 : 0;
   const [draft, setDraft] = useState<DraftRef | undefined>(recoveredCart?.draft);
   const [channel, setChannel] = useState<PosChannel>(recoveredCart?.channel ?? POS_CHANNEL);
   const [note, setNote] = useState(recoveredCart?.note ?? "");
@@ -108,6 +116,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     setNote("");
     setChannel(POS_CHANNEL);
     setRetryHold(null);
+    setManualDiscount(undefined);
   }
 
   const [priceReview, setPriceReview] = useState(false);
@@ -152,12 +161,20 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     return () => window.removeEventListener("keydown", shortcuts);
   }, []);
 
-  async function updateCart(items: CartLine[], options: { adding?: boolean; customerPhone?: string; promotionCodes?: string[] } = {}): Promise<string | undefined> {
+  async function updateCart(items: CartLine[], options: {
+    adding?: boolean; customerPhone?: string; promotionCodes?: string[]; manualDiscount?: ManualDiscount | null;
+  } = {}): Promise<string | undefined> {
     if (cartLocked || checkoutInFlight.current) return unresolvedMessage;
     if (quoteInFlight.current) return "Đang cập nhật báo giá. Vui lòng thử lại.";
     if (items.length > MAX_CART_LINES) return `Giỏ hàng chỉ nhận tối đa ${MAX_CART_LINES} dòng.`;
     const { adding = false, customerPhone: nextPhone = items.length ? customerPhone : "" } = options;
     const nextCodes = options.promotionCodes ?? promotionCodes;
+    const changingManual = options.manualDiscount !== undefined;
+    const nextManual = changingManual ? options.manualDiscount ?? undefined : manualDiscount;
+    if (changingManual && nextManual && (!Number.isInteger(nextManual.percent) || nextManual.percent < 1 ||
+      nextManual.percent > manualLimit || nextManual.reason.length < 3 || nextManual.reason.length > 200)) {
+      return manualLimit ? `Nhập tỷ lệ 1–${manualLimit}% và lý do từ 3 đến 200 ký tự.` : "Bạn không có quyền giảm giá thủ công.";
+    }
     setQuoteError("");
     if (!recovery.error) setCheckoutError("");
     if (items.length === 0) {
@@ -170,12 +187,12 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     }
     quoteInFlight.current = true;
     setQuoting(true);
-    if (!adding) {
+    if (!adding && !changingManual) {
       setCart({ items, quote: null });
       setPromotionCodes(nextCodes);
     }
     try {
-      const quote = await quotePosCart(branchId, items, nextPhone, nextCodes, channel);
+      const quote = await quotePosCart(branchId, items, nextPhone, nextCodes, channel, nextManual);
       const candidate = adding ? quote.lines[quote.lines.length - 1] : undefined;
       if (candidate?.status === "INVALID") {
         // The server's subtotal already excludes the rejected line.
@@ -185,12 +202,13 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
         return [...new Set(candidate.errors.map(({ message }) => message))].join(" ") || "Món không thể thêm vào giỏ.";
       }
       setCustomerPhone(nextPhone);
+      if (changingManual) setManualDiscount(nextManual);
       setCart({ items, quote });
       const notice = promotionNotice(quote);
       if (!options.promotionCodes && notice && notice !== (cart.quote && promotionNotice(cart.quote))) toast.info(notice);
     } catch (error) {
       const message = posOrderError(error);
-      if (adding) return message;
+      if (adding || changingManual) return message;
       setQuoteError(message);
       return message;
     } finally {
@@ -199,8 +217,12 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     }
   }
 
-  async function holdCart() {
+  async function holdCart(confirmed = false) {
     if (pending || checkingOut || holding || !cart.items.length || recovery.error || checkoutInFlight.current || quoteInFlight.current) return;
+    if (manualDiscount && !confirmed && !retryHold) {
+      setConfirmHold(true);
+      return;
+    }
     checkoutInFlight.current = true;
     setHolding(true);
     try {
@@ -262,6 +284,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     setNote(saved.note);
     setCustomerPhone(saved.customerPhone ?? "");
     setPromotionCodes(saved.promotionCodes);
+    setManualDiscount(undefined);
     setLastOrder(undefined);
     setQuoteError("");
     setCheckoutError("");
@@ -364,8 +387,8 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       }
       try {
         attempt = {
-          ...preparePosCheckout({ terminalId, channel, draft, lines: items, customerPhone, promotionCodes, note, payment, expectedTotalVnd: quote.totalVnd }),
-          items, quote, channel, customerPhone, draft, note,
+          ...preparePosCheckout({ terminalId, expectedShiftId: activeShift.id, channel, draft, lines: items, customerPhone, promotionCodes, manualDiscount, note, payment, expectedTotalVnd: quote.totalVnd }),
+          items, quote, channel, customerPhone, draft, note, manualDiscount,
         };
       } catch (error) { setCheckoutError(posOrderError(error)); return; }
       try { sessionStorage.setItem(checkoutKey, JSON.stringify(attempt)); }
@@ -408,6 +431,10 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       }
       setCheckoutError(posOrderError(error));
       if (error.code === "OR_SHIFT_NOT_OPEN") shifts.reload();
+      if (error.code === "OR_MANUAL_DISCOUNT_LIMIT" || (manualDiscount && error.status === 403)) {
+        setCart({ items: attempt.items, quote: null });
+        setQuoteError("Áp dụng lại hoặc bỏ giảm giá thủ công để lấy báo giá mới.");
+      }
       if (error.code === "OR_TOTAL_CHANGED") {
         const quote = error.details?.quote as CartQuote | undefined;
         setCart({ items: attempt.items, quote: Array.isArray(quote?.lines) ? quote : null });
@@ -495,15 +522,23 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       <PosCart items={cart.items} quote={cart.quote} quoteError={quoteError || promotionError} busy={busy}
         branchId={branchCode} counterId={counterId} onChange={changeCart}
         pendingTakeaway={channel === "TAKEAWAY"}
-        note={note} setNote={setNote} onHold={holdCart} onRestore={restoreCart} activeDraftId={draft?.id}
+        note={note} setNote={setNote} onHold={() => holdCart()} onRestore={restoreCart} activeDraftId={draft?.id}
         terminalId={terminalId} draftCount={drafts.data?.meta?.total} reloadDrafts={drafts.reload} awaitingPayment={awaiting?.paymentMethod}
         customerPhone={customerPhone} onMemberLookup={phone => updateCart(cart.items, { customerPhone: phone })}
         promotionCodes={promotionCodes} onApplyCodes={codes => updateCart(cart.items, { promotionCodes: codes })}
+        manualDiscount={manualDiscount} manualLimit={manualLimit}
+        onManualDiscount={discount => updateCart(cart.items, { manualDiscount: discount })}
         retryHold={!!retryHold && !holding}
         checkoutError={retryHold ? "Chưa xác nhận được kết quả giữ đơn. Bấm Giữ đơn để gửi lại cùng yêu cầu." : checkoutError} checkingOut={checkingOut} pending={Boolean(pending)}
         checkoutBlocked={Boolean(recovery.error)} activeShift={Boolean(activeShift)} shiftLoading={shifts.loading}
         onReloadShift={shifts.reload} needsPriceReview={needsPriceReview} onAcceptPrices={acceptPrices}
         onCheckout={checkout} lastOrder={lastOrder} />
+      <ConfirmDialog open={confirmHold} title="Giữ đơn?"
+        message="Đơn giữ không lưu giảm giá thủ công. Hãy áp dụng lại sau khi khôi phục đơn."
+        confirmText="Giữ đơn" onCancel={() => setConfirmHold(false)} onConfirm={() => {
+          setConfirmHold(false);
+          void holdCart(true);
+        }} />
       {showPayment && awaiting && <PaymentDialog key={awaiting.id} order={awaiting}
         initialKey={pending?.paymentKey} onRefresh={async () => resume(await getOrder(awaiting.id))} onClose={() => setShowPayment(false)}
         onPark={() => finish(awaiting)} />}

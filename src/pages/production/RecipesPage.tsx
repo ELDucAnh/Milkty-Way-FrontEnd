@@ -506,6 +506,11 @@ export default function RecipesPage() {
   // Chi tiết công thức
   const renderDetailBody = (recipe: RecipeVersion, matchResult: (typeof rowsWithMatch)[number]["match"]) => {
     const current = records?.recipeDetails.find(({ id }) => id === recipe.id);
+    const cost = current?.cost;
+    const totalCost = cost ? cost.totalVnd : current?.estimatedCostVnd;
+    const outputUnit = data.ingredients.find(item => item.id === recipe.outputIngredientId)?.baseUnit;
+    const priceDate = cost && Number.isFinite(Date.parse(cost.pricedAt))
+      ? new Date(cost.pricedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "";
     return (
     <div className="space-y-3 text-[13px]">
       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
@@ -618,7 +623,13 @@ export default function RecipesPage() {
             </p>
             <p className="text-[var(--muted)] mt-1">
               Người duyệt: <b>{recipeActorName(current?.actors?.reviewedBy)}</b> · COGS ước tính:{" "}
-              <b>—</b>
+              <b title={priceDate ? `Định giá lúc ${priceDate} (giờ Việt Nam)` : undefined}>
+                {totalCost === null ? `Thiếu giá nguyên liệu${cost?.missingItems.length ? `: ${cost.missingItems.map(item => item.itemCode).join(", ")}` : ""}`
+                  : totalCost === undefined ? "—"
+                  : `${formatCurrency(totalCost)} / ${recipe.kind === "prep" ? "mẻ" : recipe.size}`}
+                {recipe.kind === "prep" && cost?.perYieldUnitVnd != null &&
+                  ` · ${formatCurrency(cost.perYieldUnitVnd)} / ${outputUnit || "đơn vị sản lượng"}`}
+              </b>
             </p>
           </div>
         </div>

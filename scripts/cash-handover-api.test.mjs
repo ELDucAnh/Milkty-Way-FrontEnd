@@ -35,10 +35,15 @@ await api.getTerminalStatus("q2");
 const preview = globalThis.preview = {
   shift: { id: "ca2", status: "OPEN", openingCashVnd: 200000 },
   cashReceivedVnd: 50001, cashRefundedVnd: 0, expectedCashVnd: 250001, pendingCount: 0,
+  eligibleReviewers: [
+    { id: "reviewer", fullName: "Nguyễn An", employeeCode: "QL01" },
+    { id: "twin", fullName: "Nguyễn An", employeeCode: "QL02" },
+  ],
 };
 await api.requestHandover(preview, body);
 await api.confirmHandover("ca2", "h2", true);
 await api.withdrawHandover("ca2", "h2");
+await api.rejectHandover("ca2", "h2", "  Kiểm đếm lại tiền mặt  ");
 assert.deepEqual(globalThis.handoverCalls, [
   ["GET", "/pos-terminals/q2/status"],
   ["GET", "/cash-shifts/ca2/handover-preview"],
@@ -47,7 +52,15 @@ assert.deepEqual(globalThis.handoverCalls, [
     handoverId: "h2", confirmCash: true, confirmInventory: true, confirmRecount: true,
   }],
   ["POST", "/cash-shifts/ca2/handover/withdraw", { handoverId: "h2" }],
+  ["POST", "/cash-shifts/ca2/handover/reject", { handoverId: "h2", reason: "Kiểm đếm lại tiền mặt" }],
 ]);
+globalThis.handoverCalls = [];
+for (const reason of ["   ", "a".repeat(api.handoverRejectionMaxLength + 1)]) {
+  assert.throws(() => api.rejectHandover("ca2", "h2", reason), { status: 422, code: "BR_INVALID_REJECTION_REASON" });
+}
+assert.deepEqual(globalThis.handoverCalls, []);
+await api.rejectHandover("ca2", "h2", "a".repeat(api.handoverRejectionMaxLength));
+assert.equal(globalThis.handoverCalls.length, 1);
 for (const change of [
   { expectedCashVnd: 289001 }, { pendingCount: 1 }, { cashReceivedVnd: 50002, cashRefundedVnd: 1 },
   { shift: { ...preview.shift, status: "HANDOVER_PENDING" } }, { shift: { ...preview.shift, status: "CLOSED" } },
@@ -55,6 +68,12 @@ for (const change of [
   globalThis.preview = { ...preview, ...change };
   globalThis.handoverCalls = [];
   await assert.rejects(api.requestHandover(preview, body), { status: 409, code: "BR_HANDOVER_CONFLICT" });
+  assert.deepEqual(globalThis.handoverCalls, [["GET", "/cash-shifts/ca2/handover-preview"]]);
+}
+for (const eligibleReviewers of [[], [preview.eligibleReviewers[1]], undefined]) {
+  globalThis.preview = { ...preview, eligibleReviewers };
+  globalThis.handoverCalls = [];
+  await assert.rejects(api.requestHandover(preview, body), { status: 422, code: "BR_INVALID_REVIEWER" });
   assert.deepEqual(globalThis.handoverCalls, [["GET", "/cash-shifts/ca2/handover-preview"]]);
 }
 assert.equal(api.shiftStatus({ status: "HANDOVER_PENDING", closedAt: null }), "HANDOVER_PENDING");

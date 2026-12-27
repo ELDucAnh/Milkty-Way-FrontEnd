@@ -58,7 +58,9 @@ async function loadOriginalRecipes(products: Pick<ProductSummary, "id" | "varian
   const visible = summaries.filter(({ status, targetType }) => (status === "DRAFT" || status === "PENDING_APPROVAL" || status === "APPROVED") && targetType !== "OPTION_VALUE");
   const details: Recipe[] = [];
   for (let index = 0; index < visible.length; index += 12) {
-    details.push(...await Promise.all(visible.slice(index, index + 12).map(({ id }) => getRecipe(id))));
+    details.push(...await Promise.all(visible.slice(index, index + 12).map(async ({ id, estimatedCostVnd }) => ({
+      ...await getRecipe(id), estimatedCostVnd,
+    }))));
   }
   const ingredients = new Map<string, Ingredient>();
   if (!productId && !status && canOperate("inventory.read")) {

@@ -23,9 +23,10 @@ export type Reconciliation = {
   }[];
 };
 
-export function canReconcileTerminal(terminalId: string, actor = getBackendStaff()) {
-  return !!actor && (actor.role !== "POS_STAFF" ||
-    (!!terminalId && actor.assignments.some(a => a.terminalId === terminalId)));
+export function canUsePaymentShift({ branchId, terminalId }: Pick<ShiftRecord, "branchId" | "terminalId">, actor = getBackendStaff()) {
+  return !!actor && (actor.role === "ADMIN" || actor.assignments.some(assignment =>
+    assignment.branchId === branchId &&
+    (actor.role !== "POS_STAFF" || !assignment.terminalId || assignment.terminalId === terminalId)));
 }
 
 export const cashMethod = (method: Method) => method === "CASH" || method === "COD";

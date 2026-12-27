@@ -4,10 +4,13 @@ import { allOperationRows, operationPage, readOperation, writeOperation } from "
 import { channelLabels, type SalesChannel } from "./sales-support";
 
 type Reference = { id: string; code: string; name: string };
+export const promotionTextLimits = { benefit: 200, naturalRuleText: 2000 };
 export type PromotionFields = {
     code: string;
     name: string;
     description: string;
+    benefit: string;
+    naturalRuleText: string;
     discountType: "PERCENT" | "FIXED" | "BUY_X_GET_Y";
     discountValue: number;
     buyQuantity: number | null;
@@ -52,7 +55,7 @@ export function promotionEnd({ endsOn, hourTo }: Pick<Promotion, "endsOn" | "hou
 }
 
 export const availableCounterPromotions = (branchId: string, channel: "COUNTER" | "TAKEAWAY" = "COUNTER") =>
-    readOperation<Pick<Promotion, "code" | "name">[]>(
+    readOperation<Pick<Promotion, "code" | "name" | "benefit" | "naturalRuleText">[]>(
         "/promotions/available?" + new URLSearchParams({ branchId, channel }),
     );
 export function deletePromotionDraft(row: Promotion) {

@@ -53,16 +53,34 @@ assert.equal(lines[1].productName, "Trà sữa");
 assert.ok(!("clientUnitPriceVnd" in JSON.parse(pos.prepareHold({ ...input, items: lines })).lines[0]));
 
 const sale = {
-  terminalId: "q2", lines: [lines[1]], customerPhone: "", promotionCodes: [], note: input.note,
+  terminalId: "q2", expectedShiftId: "shift-a", lines: [lines[1]], customerPhone: "", promotionCodes: [], note: input.note,
   payment: { method: "CASH", tenderedVnd: 100000 }, expectedTotalVnd: 90000,
 };
 const body = JSON.parse(pos.preparePosCheckout({ ...sale, channel: input.channel, draft }).body);
 assert.deepEqual(body.draft, draft);
+assert.equal(body.expectedShiftId, "shift-a");
 assert.equal(body.channel, "TAKEAWAY");
 assert.equal(body.lines[0].quantity, 2);
 const fresh = JSON.parse(pos.preparePosCheckout(sale).body);
 assert.ok(!("draft" in fresh));
 assert.equal(fresh.channel, "COUNTER");
+assert.equal(fresh.expectedShiftId, "shift-a");
+assert.ok(!("manualDiscount" in fresh));
+const manualDiscount = { percent: 10, reason: "Điều chỉnh tại quầy" };
+assert.deepEqual(JSON.parse(pos.preparePosCheckout({ ...sale, draft, manualDiscount }).body).manualDiscount, manualDiscount);
+
+for (const payload of [body, { ...body, expectedShiftId: undefined }]) {
+  const original = { key: "original-checkout", body: JSON.stringify(payload), items: sale.lines,
+    quote: { lines: [] }, channel: input.channel, customerPhone: "" };
+  globalThis.sessionStorage = { getItem: () => JSON.stringify(original) };
+  globalThis.fetch = async (url, init) => {
+    assert.ok(url.endsWith("/pos/orders"));
+    assert.equal(init.headers.get("Idempotency-Key"), original.key);
+    assert.equal(init.body, original.body);
+    return Response.json({ data: { id: "saved-order" } });
+  };
+  assert.equal((await pos.submitPosCheckout(pos.readPosAttempt("slot"))).id, "saved-order");
+}
 console.log("PASS POS drafts: hold, edit, missing price, restored options, linked and ordinary checkout");
 
 const attempt = { ...input, key: "hold-key", body: pos.prepareHold(input) };

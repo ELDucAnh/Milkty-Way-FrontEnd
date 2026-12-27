@@ -281,7 +281,11 @@ return ()=>clearTimeout(timer);
 
                 <dl className="grid gap-2 text-sm sm:grid-cols-2">
                     <div><dt>Tạm tính</dt><dd>{formatCurrency(order.subtotalVnd)}</dd></div>
-                    <div><dt>{order.promotionDiscountVnd ? "Ưu đãi chiết khấu" : "Ưu đãi hội viên"}</dt><dd>{formatCurrency(orderDiscountVnd(order))}</dd></div>
+                    <div><dt>{order.promotionDiscountVnd || order.manualDiscountVnd ? "Ưu đãi chiết khấu" : "Ưu đãi hội viên"}</dt>
+                        <dd>{formatCurrency(orderDiscountVnd(order))}
+                            {order.manualDiscount && <small className="block break-words">Giảm thủ công {order.manualDiscount.percent}% · {order.manualDiscount.reason}</small>}
+                        </dd>
+                    </div>
                     <div><dt>Phí giao hàng</dt><dd>{formatCurrency(order.shippingFeeVnd)}</dd></div>
                     <div className="font-bold"><dt>Tổng tiền</dt><dd>{formatCurrency(order.totalVnd)}</dd></div>
                 </dl>

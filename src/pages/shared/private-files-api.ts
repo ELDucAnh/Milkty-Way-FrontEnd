@@ -1,6 +1,6 @@
 import { ApiError, staffResponse } from "../../utils/backend-auth";
 
-export type FilePurpose = "PROFILE" | "CHAIN_SETTINGS" | "RECEIPT" | "LOT_CERTIFICATE";
+export type FilePurpose = "PROFILE" | "CHAIN_SETTINGS" | "RECEIPT" | "LOT_CERTIFICATE" | "EXPENSE";
 export const imageTypes = ["image/jpeg", "image/png", "image/webp"] as const;
 export const documentTypes = [...imageTypes, "application/pdf"];
 const extensions: Record<string, string> = {
