@@ -36,7 +36,7 @@ import {
   type StockItemRow,
 } from "../shared/stock-summary";
 import { useStockAlerts } from "../inventory/useStockAlerts";
-import { getLot, getPolicy, savePolicy, stockError } from "../inventory/stock-api";
+import { getLot, loadThresholdGroups, saveThresholdGroup, stockError, stockScope } from "../inventory/stock-api";
 import { useStockSave } from "../inventory/useStockSave";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 
@@ -79,11 +79,14 @@ export default function InventoryReportPage() {
   const summary = useStockAlerts(activeBranch);
   const { canMute } = summary;
   const selectedRuleItem = summary.stockItems.find(row => row.id === selectedRuleId);
+  const locationNames = useMemo(() => new Map(summary.warehouses.map(w => [
+    w.code, w.kind === "CENTRAL" ? "Kho tổng" : w.name.replace(/^DEMO[- ]+/i, ""),
+  ])), [summary.warehouses]);
+  const locationName = (code: string) => locationNames.get(code) ?? code;
   const loadPolicy = useCallback(async () => {
     if (!selectedRuleItem) return null;
-    const { warehouseId, ingredientId } = selectedRuleItem;
-    return getPolicy({ warehouseId, inventoryItemId: ingredientId });
-  }, [selectedRuleItem]);
+    return loadThresholdGroups(summary.warehouses, selectedRuleItem.ingredientId);
+  }, [selectedRuleItem, summary.warehouses]);
   const policy = useInventoryQuery(loadPolicy, stockError);
   const policySave = useStockSave();
   const { error: showError } = toast;
@@ -127,7 +130,7 @@ export default function InventoryReportPage() {
 
     const searched = q
       ? base.filter((item) =>
-        normalizeVi(`${item.sku} ${item.name} ${item.warehouse}`).includes(q),
+        normalizeVi(`${item.sku} ${item.name} ${locationName(item.warehouse)}`).includes(q),
       )
       : [...base];
 
@@ -156,7 +159,7 @@ export default function InventoryReportPage() {
       activeTab === "expired" ? categorized.expiredLots : categorized.expiringSoon;
     return q
       ? base.filter((l) =>
-        normalizeVi(`${l.batchId} ${l.name} ${l.warehouse}`).includes(q),
+        normalizeVi(`${l.batchId} ${l.name} ${locationName(l.warehouse)}`).includes(q),
       )
       : base;
   }, [categorized, activeTab, ui.search]);
@@ -165,7 +168,7 @@ export default function InventoryReportPage() {
     const id = await summary.mute(row,"Ẩn cảnh báo từ báo cáo tồn kho");
     if (!id) return;
     setUndoRuleId(id);
-    setUndoMsg(`Đã ẩn cảnh báo cho ${row.name} tại ${row.warehouse}.`);
+    setUndoMsg(`Đã ẩn cảnh báo cho ${row.name} tại ${locationName(row.warehouse)}.`);
   }
 
   function restoreMuted(row:StockItemRow) {
@@ -186,8 +189,8 @@ export default function InventoryReportPage() {
       "Ma NL,Ten nguyen lieu,Kho / Chi nhanh,Ton hien tai,Nguong an toan,Don vi,Gia tri ton VND,Trang thai";
     const esc = (s:string) => `"${String(s).replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
     const rows = showLotsTable
-      ? filteredLots.map(l => [l.batchId,l.name,l.warehouse,l.quantity,l.expDate,l.remainingText].map(esc).join(","))
-      : filteredStockRows.map(i => [esc(i.sku),esc(i.name),esc(i.warehouse),i.stockActual,i.stockMin,esc(i.unit),
+      ? filteredLots.map(l => [l.batchId,l.name,locationName(l.warehouse),l.quantity,l.expDate,l.remainingText].map(esc).join(","))
+      : filteredStockRows.map(i => [esc(i.sku),esc(i.name),esc(locationName(i.warehouse)),i.stockActual,i.stockMin,esc(i.unit),
           i.totalValue,esc(i.ignored ? "Đã ẩn cảnh báo" : i.status)].join(","));
     const blob = new Blob(["\uFEFF" + [showLotsTable ? "Lo,Nguyen lieu,Kho,So luong,Han dung,Trang thai" : header, ...rows].join("\n")], {
       type: "text/csv;charset=utf-8;",
@@ -245,7 +248,9 @@ export default function InventoryReportPage() {
           branchScope={branchScope}
           value={activeBranch}
           onChange={(next) => setUi((p) => ({ ...p, branch: next }))}
-          stores={summary.stores}
+          stores={summary.warehouses.map(w => ({
+            id: w.code, code: stockScope(w), name: w.name.replace(/^DEMO[- ]+/i, ""),
+          }))}
           allLabel="Tất cả kho"
           info={<InfoTip
               title="Báo cáo tồn kho & Lọc cảnh báo"
@@ -434,8 +439,7 @@ export default function InventoryReportPage() {
                           </div>
                           <div className="text-[11px] text-[var(--muted)] mt-0.5">
                             <span className="font-mono">{row.sku}</span> ·{" "}
-                            {row.warehouse}
-                        {" · "}{row.category}
+                            {locationName(row.warehouse)}
                           </div>
                         </td>
 
@@ -543,7 +547,7 @@ export default function InventoryReportPage() {
                         Lô: {lot.batchId}
                       </div>
                     </td>
-                    <td>{lot.warehouse}</td>
+                    <td>{locationName(lot.warehouse)}</td>
                     <td className="text-right tabular-nums font-semibold">
                       {lot.quantity}
                     </td>
@@ -584,7 +588,7 @@ export default function InventoryReportPage() {
         title={`Quy tắc ngưỡng an toàn · ${selectedRuleItem?.name ?? ""}`}
         subtitle={
           selectedRuleItem
-            ? `${selectedRuleItem.sku} · Điểm kiểm tra: ${selectedRuleItem.warehouse}`
+            ? `${selectedRuleItem.sku} · Đơn vị tính: ${selectedRuleItem.unit}`
             : ""
         }
         footer={
@@ -617,69 +621,51 @@ export default function InventoryReportPage() {
           </div>
         }
       >
-        {selectedRuleItem && (() => {
-          const ing = summary.catalog.get(selectedRuleItem.ingredientId);
-          return (
-            <div className="space-y-4 text-xs">
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-1.5">
-                <div className="font-semibold text-[var(--heading-color)]">
-                  Cơ sở thiết lập ngưỡng tại điểm kho
-                </div>
-                <p className="text-[var(--muted)] leading-relaxed">
-                  Tồn khả dụng được so sánh với ngưỡng riêng của từng kho. Khi chưa có cấu hình riêng, kho dùng ngưỡng của nguyên liệu.
-                </p>
-              </div>
-
-              {ing?.branchMinimums && (
-                <div>
-                  <div className="font-semibold text-[var(--heading-color)] mb-2">
-                    Ngưỡng áp dụng riêng theo từng điểm kho
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] divide-y divide-[var(--border)]">
-                    {Object.entries(ing.branchMinimums).map(([loc, minVal]) => (
-                      <div
-                        key={loc}
-                        className={`px-3 py-2 flex items-center justify-between ${loc === selectedRuleItem.warehouse
-                          ? "bg-sky-50/50 dark:bg-sky-950/20 font-semibold"
-                          : ""
-                          }`}
-                      >
-                        <span>{loc}</span>
-                        <span className="tabular-nums">
-                          {loc !== selectedRuleItem.warehouse
-                            ? formatNumber(minVal, 3)
-                            : policy.data ? formatNumber(Number(policy.data.minimum), 3) : "—"} {ing.baseUnit}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {canMute && policy.data && (
-                <form key={selectedRuleItem.id} className="flex flex-wrap items-end gap-2" onSubmit={event => {
+        {selectedRuleItem && (
+          <div className="space-y-4 text-sm">
+            <p className="text-[var(--muted)] leading-relaxed">
+              Cảnh báo khi tồn khả dụng thấp hơn ngưỡng. Kho tổng có ngưỡng riêng.
+              Các chi nhánh dùng chung một ngưỡng cho nguyên liệu này.
+            </p>
+            {policy.loading && <p role="status">Đang tải ngưỡng…</p>}
+            {policy.data?.map(group => (
+              <form key={group.kind} className="rounded-xl border border-[var(--border)] p-4 space-y-2"
+                onSubmit={async event => {
                   event.preventDefault();
-                  if (!policy.data || policySave.busy) return;
+                  if (!summary.admin || policySave.busy) return;
                   const minimum = String(new FormData(event.currentTarget).get("minimum") ?? "");
                   if (!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(minimum))
                     return toast.warning("Nhập ngưỡng không âm, tối đa 3 chữ số thập phân.");
-                  const { warehouseId, ingredientId } = selectedRuleItem;
-                  const { lockVersion } = policy.data;
-                  void policySave.run(
-                    () => savePolicy({ warehouseId, inventoryItemId: ingredientId, lockVersion, minimum }),
-                    () => { setSelectedRuleId(null); summary.reload(); },
-                  );
+                  await policySave.run(() => saveThresholdGroup(group.policies, minimum));
+                  summary.reload();
+                  policy.reload();
                 }}>
-                  <div className="flex-1 min-w-0">
-                    <label className="form-label" htmlFor="policy-minimum">Ngưỡng tại {selectedRuleItem.warehouse} ({selectedRuleItem.unit})</label>
-                    <input id="policy-minimum" name="minimum" type="number" min="0" step="0.001" required
-                      className="form-input" defaultValue={policy.data.minimum} disabled={policySave.busy} />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-semibold" htmlFor={group.kind}>{group.label}</label>
+                  <span className="text-xs text-[var(--muted)]">
+                    {group.minimum ? `${formatNumber(Number(group.minimum), 3)} ${selectedRuleItem.unit}` : "Chưa thống nhất"}
+                  </span>
+                </div>
+                {group.kind === "COUNTER" && summary.admin && (
+                  <p className="text-xs text-[var(--muted)]">
+                    Áp dụng cho toàn bộ kho chi nhánh đang hoạt động ({group.policies.length} kho).
+                  </p>
+                )}
+                {summary.admin && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input id={group.kind} name="minimum" type="number" min="0" step="0.001" required
+                      className="form-input flex-1 min-w-0" defaultValue={group.minimum}
+                      placeholder="Nhập ngưỡng chung" disabled={policySave.busy} />
+                    <span className="text-xs">{selectedRuleItem.unit}</span>
+                    <button className="btn btn-primary btn-sm" type="submit" disabled={policySave.busy}>
+                      Lưu ngưỡng
+                    </button>
                   </div>
-                  <button className="btn btn-primary btn-sm" type="submit" disabled={policySave.busy}>Lưu ngưỡng</button>
-                </form>
-              )}
-            </div>
-          );
-        })()}
+                )}
+              </form>
+            ))}
+          </div>
+        )}
       </DetailModal>
       </>}
     </div>

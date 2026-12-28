@@ -13,8 +13,10 @@ import { salesPeriod, shiftMonth, vietnamToday, type CustomerReport } from "./re
 import { ReportStatus, useCsvExport, useReport } from "./report-ui";
 
 const tierLabels = {
-  BRONZE: ["Thành viên", "gray"], SILVER: ["Bạc", "info"],
-  GOLD: ["Vàng", "warning"], VIP: ["VIP", "purple"],
+  BRONZE: ["Thành viên", "gray", "#64748b"],
+  SILVER: ["Bạc", "info", "#3b82f6"],
+  GOLD: ["Vàng", "warning", "#f59e0b"],
+  VIP: ["VIP", "purple", "#9333ea"],
 } as const;
 
 export default function CustomerReportPage() {
@@ -31,6 +33,8 @@ export default function CustomerReportPage() {
   const summary = monthly.data?.summary;
   const vip = monthly.data?.vipGold;
   const weeks = monthly.data?.retentionByWeek ?? [];
+  const tiers = monthly.data?.byTier.slice().reverse() ?? [];
+  const memberCount = tiers.reduce((sum, row) => sum + row.members, 0);
 
   return (
     <div className="space-y-6">
@@ -117,7 +121,20 @@ export default function CustomerReportPage() {
               <Badge variant="info">MilktyWay Loyalty</Badge>
             </div>
             <div className="h-[200px] flex items-center justify-center">
-              <div className="relative w-36 h-36 rounded-full border-8 border-amber-500 flex items-center justify-center">
+              <div className="relative w-36 h-36 flex items-center justify-center">
+                <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full -rotate-90"
+                  fill="none" strokeWidth="8" aria-hidden="true">
+                  {!memberCount && <circle cx="50" cy="50" r="45" stroke="var(--border)" />}
+                  {tiers.map((row, index) => {
+                    if (!row.members) return null;
+                    const start = tiers.slice(0, index).reduce((sum, tier) => sum + tier.members, 0);
+                    return (
+                      <circle key={row.tier} cx="50" cy="50" r="45" stroke={tierLabels[row.tier][2]}
+                        pathLength={memberCount} strokeDashoffset={-start}
+                        strokeDasharray={`${row.members} ${memberCount - row.members}`} />
+                    );
+                  })}
+                </svg>
                 <div className="text-center">
                   <div className="text-2xl font-black text-[var(--text)]">{summary ? formatNumber(summary.totalMembers) : "—"}</div>
                   <div className="text-[10px] text-[var(--muted)]">Hội viên chuỗi</div>
@@ -126,9 +143,12 @@ export default function CustomerReportPage() {
             </div>
           </div>
           <div className="space-y-1.5 border-t border-[var(--border)] pt-3 mt-3 text-xs">
-            {monthly.data?.byTier.slice().reverse().map(row => (
+            {tiers.map(row => (
               <div key={row.tier} className="flex justify-between items-center">
-                <span className="font-semibold"><Badge variant={tierLabels[row.tier][1]}>{tierLabels[row.tier][0]}</Badge></span>
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tierLabels[row.tier][2] }} />
+                  <Badge variant={tierLabels[row.tier][1]}>{tierLabels[row.tier][0]}</Badge>
+                </span>
                 <span className="font-bold">{formatNumber(row.memberPercent)}% ({formatNumber(row.members)})</span>
               </div>
             ))}

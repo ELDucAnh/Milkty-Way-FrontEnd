@@ -159,4 +159,11 @@ const rows = await api.listInvoices(selection);
 assert.equal(rows.length, 2);
 assert.equal(rows[0].paid, 70);
 assert.deepEqual(requests.at(-1).filters, { ...selection, page: "2", pageSize: "100" });
+const channel = (key, netSalesVnd) => ({ key, netSalesVnd });
+assert.deepEqual(api.channelShares([channel("COUNTER", 558), channel("TAKEAWAY", 146), channel("ONLINE", 296)]),
+  { offline: 70.4, online: 29.6 });
+assert.deepEqual(api.channelShares([channel("ONLINE", 12)]), { offline: 0, online: 100 });
+assert.deepEqual(api.channelShares([channel("COUNTER", 10)]), { offline: 100, online: 0 });
+assert.equal(api.channelShares([channel("ONLINE", 0)]), null);
+assert.equal(api.channelShares([channel("ONLINE", -1), channel("COUNTER", 10)]), null);
 console.log("PASS report totals and four staff invoice endpoints");

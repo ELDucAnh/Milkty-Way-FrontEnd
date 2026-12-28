@@ -151,6 +151,34 @@ export const setQuality = (
   id: string,
   input: Pick<Lot, "lockVersion" | "quality" | "isLocked" | "certificateFileId"> & { reason: string },
 ) => write<Lot>("lots/" + encodeURIComponent(id) + "/quality", "PATCH", input);
+export function stockScope(warehouse: Warehouse) {
+  if (warehouse.kind === "COUNTER") return "Tại chi nhánh";
+  return warehouse.kind === "CENTRAL" ? "Tại kho tổng" : "Tại khu chế biến";
+}
+
+export async function loadThresholdGroups(warehouses: Warehouse[], inventoryItemId: string) {
+  const groups = [];
+  for (const kind of ["CENTRAL", "COUNTER", "KITCHEN"] as const) {
+    const locations = warehouses.filter(w => w.isActive && w.kind === kind);
+    if (!locations.length) continue;
+    const policies = await Promise.all(locations.map(w => getPolicy({ warehouseId: w.id, inventoryItemId })));
+    const first = policies[0].minimum;
+    const minimum = policies.every(p => Number(p.minimum) === Number(first)) ? first : "";
+    groups.push({ kind, label: stockScope(locations[0]), policies, minimum });
+  }
+  return groups;
+}
+
+export async function saveThresholdGroup(policies: Policy[], minimum: string) {
+  const changed = policies.filter(p => Number(p.minimum) !== Number(minimum) || p.lockVersion === null);
+  const results = await Promise.allSettled(changed.map(({ warehouseId, inventoryItemId, lockVersion }) =>
+    savePolicy({ warehouseId, inventoryItemId, lockVersion, minimum })));
+  const failures = results.filter(r => r.status === "rejected");
+  if (failures.length) {
+    throw new Error(`Chưa lưu được ${failures.length}/${changed.length} điểm kho. ${stockError(failures[0].reason)}`);
+  }
+}
+
 export const getPolicy = (scope: Position) => read<Policy>("stock-policy?" + new URLSearchParams(scope));
 export const savePolicy = (input: Policy) => write<Policy>("stock-policy", "PUT", input);
 export const listMutes = () => rows<Mute>("threshold-mutes");

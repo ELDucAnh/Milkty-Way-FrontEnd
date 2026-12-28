@@ -123,6 +123,25 @@ for (const status of [403, 404, 409, 422, 500]) {
   await assert.rejects(api.savePolicy(policy), (e) => e.status === status && !!api.stockError(e));
   assert.equal(attempts, 1);
 }
+const locations = ["CENTRAL", "COUNTER", "COUNTER", "COUNTER"].map((kind, index) => ({
+  kind, id: String(index), isActive: index !== 3,
+}));
+const writes = [];
+respond = (key, query, body) => {
+  if (key.startsWith("GET")) return Response.json({ data: {
+    ...query, id: "policy", minimum: query.warehouseId, lockVersion: Number(query.warehouseId),
+  } });
+  writes.push(body);
+  return Response.json({ data: body });
+};
+const groups = await api.loadThresholdGroups(locations, "i");
+assert.deepEqual(groups.map(g => [g.label, g.minimum]), [["Tại kho tổng", "0"], ["Tại chi nhánh", ""]]);
+await api.saveThresholdGroup(groups[1].policies, "7");
+assert.deepEqual(writes, [1, 2].map(n => ({
+  warehouseId: String(n), inventoryItemId: "i", minimum: "7", lockVersion: n,
+})));
+respond = (_, query, body) => body.warehouseId === "2" ? Response.json({ error: { code: "IN_TEST", message: "Rejected" } }, { status: 409 }) : Response.json({ data: body });
+await assert.rejects(api.saveThresholdGroup(groups[1].policies, "8"), /1\/2/);
 console.log(
   "PASS 20 inventory endpoints, headers, scoped filters, pagination, versions, settings merge and rejected writes",
 );

@@ -64,6 +64,17 @@ export interface SalesReport {
     sharePercent?: number;
   }>;
 }
+export function channelShares(rows: Pick<SalesReport["rows"][number], "key" | "netSalesVnd">[]) {
+  let offline = 0, online = 0;
+  for (const { key, netSalesVnd } of rows) {
+    if (key === "ONLINE") online += netSalesVnd;
+    else if (["COUNTER", "TAKEAWAY", "OFFLINE"].includes(key)) offline += netSalesVnd;
+  }
+  if (offline < 0 || online < 0 || offline + online === 0) return null;
+  const tenths = Math.round(offline * 1000 / (offline + online));
+  return { offline: tenths / 10, online: (1000 - tenths) / 10 };
+}
+
 export interface ProductReport {
   rows: Array<{
     variantId: string; label: string; category: { code: string; name: string } | null;
