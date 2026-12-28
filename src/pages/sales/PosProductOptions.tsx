@@ -5,6 +5,41 @@ import { MAX_LINE_OPTIONS, MAX_LINE_QUANTITY, type CartLine, type MenuOptionGrou
 
 type Selection = Record<string, number>;
 
+export function PosProductImage({
+  imageUrl,
+  name,
+  className = "flex items-center justify-center h-[100px] rounded-[10px] mb-2.5 bg-[var(--background)] overflow-hidden",
+  iconSize = 40,
+}: {
+  imageUrl: string | null;
+  name: string;
+  className?: string;
+  iconSize?: number;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const src = imageUrl?.trim() || null;
+  const showImg = !!src && failedUrl !== src;
+  return (
+    <span className={className}>
+      {showImg ? (
+        <img
+          src={src}
+          alt={name}
+          loading="lazy"
+          className="w-full h-full object-cover"
+          onError={() => setFailedUrl(src)}
+        />
+      ) : (
+        <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M7 7h10l-1 14H8L7 7ZM6 7h12M14 7l2-6" />
+          <circle cx="11" cy="17" r="1" />
+          <circle cx="14" cy="14" r="1" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
 export default function PosProductOptions({ defaultPercent, product, groups, busy, onClose, onAdd, onReportShortage, hidePreparationNote }: {
   product: MenuProduct;
 defaultPercent?:number;
@@ -71,6 +106,21 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
   return (
     <Modal open onClose={() => { if (!busy) onClose(); }} title={`Tùy chọn · ${product.name}`} size="lg">
       <form onSubmit={submit} className="pos-item-form flex flex-col gap-5 w-full">
+        <div className="flex items-center gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+          <PosProductImage
+            imageUrl={product.imageUrl}
+            name={product.name}
+            iconSize={28}
+            className="flex items-center justify-center w-16 h-16 rounded-xl bg-[var(--surface)] overflow-hidden shrink-0"
+          />
+          <div className="min-w-0">
+            <div className="font-bold text-sm text-[var(--text)] truncate">{product.name}</div>
+            <div className="text-xs text-[var(--muted)] mt-0.5">{product.code}</div>
+            <div className="text-sm font-bold text-[var(--primary)] mt-1">
+              {product.priceFromVnd === null ? "—" : `Từ ${formatCurrency(product.priceFromVnd)}`}
+            </div>
+          </div>
+        </div>
         <div className="pos-option-grid">
         <fieldset disabled={busy} className="w-full">
           <legend className="form-label">Cỡ ly</legend>
