@@ -124,6 +124,12 @@ export default function InvoiceDetailsPage() {
     : backendOrder.paymentStatus === "PAID"
       ? "success"
       : "warning";
+  const stampColor =
+    invoiceStatusVariant === "danger"
+      ? "border-[var(--danger)] text-[var(--danger)]"
+      : invoiceStatusVariant === "warning"
+        ? "border-[var(--warning)] text-[var(--warning)]"
+        : "border-[var(--primary)] text-[var(--primary)]";
   const invoiceDate = formatDateTime(invoice?.issuedAt ?? backendOrder.createdAt);
 
   const items = backendOrder.items.map(item => ({
@@ -259,7 +265,7 @@ export default function InvoiceDetailsPage() {
 
       <div className="card printable-card max-w-4xl mx-auto p-6 md:p-10 relative shadow-md">
         {!invoice && <p className="hidden print:block mb-4 text-sm font-semibold">{billPreviewNotice}</p>}
-        <div className="absolute top-[30px] right-[40px] z-0 pointer-events-none select-none border-[3px] border-[var(--primary)] text-[var(--primary)] font-black text-xl px-[18px] py-1 rounded-lg rotate-[8deg] tracking-[2px] uppercase opacity-65 no-print">
+        <div className={`absolute top-[24px] right-[20px] md:right-[190px] z-0 pointer-events-none select-none border-[3px] ${stampColor} font-black text-xl px-[18px] py-1 rounded-lg rotate-[8deg] tracking-[2px] uppercase opacity-75 no-print`}>
           {invoiceStatus.toUpperCase()}
         </div>
 

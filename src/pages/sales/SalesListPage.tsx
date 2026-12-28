@@ -123,7 +123,7 @@ export default function SalesListPage() {
     ] as const;
 
     const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
-    const paymentVariants = { UNPAID: "warning", PAID: "success", VOIDED: "gray", PARTIALLY_REFUNDED: "warning", REFUNDED: "info" } as const;
+    const paymentVariants = { UNPAID: "warning", PAID: "success", VOIDED: "danger", PARTIALLY_REFUNDED: "warning", REFUNDED: "info" } as const;
     const columns: DataTableColumn<OrderSummary>[] = [
         {
             id: "code", header: "Mã đơn", className: "whitespace-nowrap",

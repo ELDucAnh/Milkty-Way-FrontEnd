@@ -1,4 +1,4 @@
-import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
+import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import DatePicker from "../../components/common/DatePicker";
 import { useState, type FormEvent } from "react";
@@ -6,7 +6,7 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
-import { DetailModal } from "../../components/shared/ui-kit";
+import { ConfirmInline, DetailModal } from "../../components/shared/ui-kit";
 import KpiIcon from "../shared/KpiIcon";
 import { formatCurrency } from "../shared/formatters";
 import { documentCode, purchaseRights, validQty } from "../purchases/purchase-api";
@@ -48,6 +48,7 @@ export default function StockAdjustmentPage() {
   const [reason, setReason] = useState(REASONS[4]);
   const [note, setNote] = useState("");
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "PENDING" | "APPROVED">("all");
   const [detailId, setDetailId] = useState<string | null>(null);
   const eligibleLots = data?.sheet.filter((l) => l.warehouseId === current?.id) ?? [];
   const selectedLot = eligibleLots.find((l) => l.id === lotId) ?? eligibleLots[0];
@@ -86,6 +87,7 @@ export default function StockAdjustmentPage() {
   const pendingValue = pending.reduce((n, c) => n + Math.abs(Number(c.variance) * Number(c.unitCost)), 0);
   const counts =
     data?.standalone.filter((c) =>
+      (statusFilter === "all" || c.status === statusFilter) &&
       [c.code, c.lotId, data.lots.get(c.lotId)?.itemName, data.lots.get(c.lotId)?.code]
         .join(" ")
         .toLowerCase()
@@ -321,6 +323,17 @@ export default function StockAdjustmentPage() {
             placeholder="Tìm mã phiếu hoặc nguyên liệu..."
           />
         </PageFilterField>
+        <PageFilterField label="Trạng thái" htmlFor="stock-count-status">
+          <PageFilterSelect
+            id="stock-count-status"
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as "all" | "PENDING" | "APPROVED")}
+          >
+            <option value="all">Tất cả</option>
+            <option value="PENDING">Chờ duyệt ({pending.length})</option>
+            <option value="APPROVED">Đã duyệt</option>
+          </PageFilterSelect>
+        </PageFilterField>
       </PageFilter>
       <section className="card p-0 overflow-hidden">
         <div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3">
@@ -345,7 +358,7 @@ export default function StockAdjustmentPage() {
                 ].map((label) => (
                   <th
                     key={label}
-                    className={`px-3 py-3 font-semibold whitespace-nowrap ${label === "Thao tác" ? "text-center" : ""}`}
+                    className={`px-3 py-3 font-semibold whitespace-nowrap ${label === "Thao tác" ? "text-right" : ""}`}
                   >
                     {label}
                   </th>
@@ -369,6 +382,11 @@ export default function StockAdjustmentPage() {
                   !stale &&
                   canApproveCount(rights, data.countApproval) &&
                   record.countedBy !== rights.actor?.id;
+                const needsOtherApprover =
+                  record.status === "PENDING" &&
+                  !stale &&
+                  canApproveCount(rights, data.countApproval) &&
+                  record.countedBy === rights.actor?.id;
                 const hidden = data.blind && record.status === "PENDING" && !canApprove;
                 const variance = hidden ? 0 : Number(record.variance);
                 return (
@@ -420,35 +438,59 @@ export default function StockAdjustmentPage() {
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-center">
-                      <RowActions
-                        label={`Thao tác ${record.code}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
-                      >
-                        <button
-                          type="button"
-                          className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
-                          onClick={() => setDetailId(record.id)}
-                        >
-                          Xem chi tiết
-                        </button>
-                        {canApprove && (
-                          <button
-                            type="button"
-                            className="w-full rounded-lg px-2.5 py-2 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
-                            disabled={busy}
-                            onClick={() =>
+                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {canApprove && !busy && (
+                          <ConfirmInline
+                            triggerLabel="Duyệt"
+                            confirmText="Duyệt điều chỉnh tồn?"
+                            tone="primary"
+                            onConfirm={() =>
                               void run(
                                 () => saveFlow("counts/" + record.id + "/approve", {}),
                                 "Đã duyệt điều chỉnh.",
                                 reset,
                               )
                             }
-                          >
-                            Duyệt điều chỉnh
-                          </button>
+                          />
                         )}
-                      </RowActions>
+                        {needsOtherApprover && (
+                          <span
+                            className="text-[11px] text-[var(--muted)]"
+                            title="Theo quy định kiểm soát, người kiểm đếm không được tự duyệt phiếu."
+                          >
+                            Cần người duyệt khác
+                          </span>
+                        )}
+                        <RowActions
+                          label={`Thao tác ${record.code}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                        >
+                          <button
+                            type="button"
+                            className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                            onClick={() => setDetailId(record.id)}
+                          >
+                            Xem chi tiết
+                          </button>
+                          {canApprove && (
+                            <button
+                              type="button"
+                              className="w-full rounded-lg px-2.5 py-2 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
+                              disabled={busy}
+                              onClick={() =>
+                                void run(
+                                  () => saveFlow("counts/" + record.id + "/approve", {}),
+                                  "Đã duyệt điều chỉnh.",
+                                  reset,
+                                )
+                              }
+                            >
+                              Duyệt điều chỉnh
+                            </button>
+                          )}
+                        </RowActions>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -468,6 +510,11 @@ export default function StockAdjustmentPage() {
           !stale &&
           canApproveCount(rights, data.countApproval) &&
           record.countedBy !== rights.actor?.id;
+        const needsOtherApprover =
+          record.status === "PENDING" &&
+          !stale &&
+          canApproveCount(rights, data.countApproval) &&
+          record.countedBy === rights.actor?.id;
         const hidden = data.blind && record.status === "PENDING" && !canApprove;
         const variance = hidden ? 0 : Number(record.variance);
         return (
@@ -483,7 +530,15 @@ export default function StockAdjustmentPage() {
             }
             size="md"
             footer={
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {needsOtherApprover && (
+                  <span
+                    className="mr-auto text-xs text-[var(--muted)]"
+                    title="Theo quy định kiểm soát, người kiểm đếm không được tự duyệt phiếu."
+                  >
+                    Cần người duyệt khác (không thể tự duyệt phiếu mình đếm).
+                  </span>
+                )}
                 {canApprove && (
                   <button
                     type="button"

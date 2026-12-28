@@ -70,9 +70,9 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
 
   return (
     <Modal open onClose={() => { if (!busy) onClose(); }} title={`Tùy chọn · ${product.name}`} size="lg">
-      <form onSubmit={submit} className="pos-item-form flex flex-col gap-4">
+      <form onSubmit={submit} className="pos-item-form flex flex-col gap-5 w-full">
         <div className="pos-option-grid">
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy} className="w-full">
           <legend className="form-label">Cỡ ly</legend>
           <div className="pos-option-buttons">
             {product.variants.map((entry) => (
@@ -86,7 +86,7 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
             ))}
           </div>
         </fieldset>
-        {product.optionGroups.slice().sort((a,b) => Number(groupById.get(b.optionGroupId)?.selectionMode === "SINGLE") - Number(groupById.get(a.optionGroupId)?.selectionMode === "SINGLE")).map((config, index) => {
+        {product.optionGroups.slice().sort((a,b) => Number(groupById.get(b.optionGroupId)?.selectionMode === "SINGLE") - Number(groupById.get(a.optionGroupId)?.selectionMode === "SINGLE")).map((config) => {
           const group = groupById.get(config.optionGroupId);
           const single = group?.selectionMode === "SINGLE";
           const selectedCount = config.values.filter((value) => selected[value.optionValueId]).length;
@@ -102,29 +102,44 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
             });
           }
           return (
-            <fieldset key={config.optionGroupId} disabled={busy} className={index === 0 && single ? undefined : "pos-option-full"}>
+            <fieldset key={config.optionGroupId} disabled={busy} className="w-full">
               <legend className="form-label">{group?.name ?? config.code}</legend>
-              <div className={single ? "pos-option-buttons" : "grid grid-cols-2 gap-2"}>
+              <div className={single ? "pos-option-buttons" : "pos-topping-grid"}>
                 {config.values.map((value) => {
                   const optionId = value.optionValueId;
                   const name = group?.values.find((item) => item.id === optionId)?.name ?? value.code;
                   const current = selected[optionId] ?? 0;
                   const disabled = !value.isAvailable || (!single && !current && config.maxSelect !== null && selectedCount >= config.maxSelect);
-                  const label = <span>{name}{value.priceVnd ? ` · +${formatCurrency(value.priceVnd)}` : ""}{!value.isAvailable && " · Tạm hết"}</span>;
-                  return (
-                    <div key={optionId} className={!single ? "flex flex-wrap items-center gap-2" : undefined}>
-                      {single ? (
-                        <button className={`btn ${current ? "btn-primary" : "btn-secondary"}`} type="button"
-                          aria-pressed={current > 0} disabled={disabled} onClick={() => setChoice(optionId, current && !min ? 0 : 1)}>{label}</button>
-                      ) : (
-                        <label className="flex items-center gap-2 text-xs cursor-pointer">
-                          <input type="checkbox" className="accent-[var(--primary)]" checked={current > 0} disabled={disabled}
-                            onChange={(event) => setChoice(optionId, event.target.checked ? 1 : 0)} />
-                          {label}
-                        </label>
-                      )}
+                  const singleLabel = <span>{name}{value.priceVnd ? ` · +${formatCurrency(value.priceVnd)}` : ""}{!value.isAvailable && " · Tạm hết"}</span>;
+                  return single ? (
+                    <div key={optionId}>
+                      <button className={`btn ${current ? "btn-primary" : "btn-secondary"}`} type="button"
+                        aria-pressed={current > 0} disabled={disabled} onClick={() => setChoice(optionId, current && !min ? 0 : 1)}>{singleLabel}</button>
                       {current > 0 && Math.min(config.maxQuantityPerValue, 10) > 1 && (
-                        <div className="pos-quantity-stepper">
+                        <div className="pos-quantity-stepper shrink-0">
+                          <button type="button" aria-label={`Giảm phần ${name}`} disabled={current <= 1} onClick={() => setChoice(optionId, current - 1)}>−</button>
+                          <strong>{current}</strong>
+                          <button type="button" aria-label={`Tăng phần ${name}`} disabled={current >= Math.min(config.maxQuantityPerValue, 10)} onClick={() => setChoice(optionId, current + 1)}>+</button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      key={optionId}
+                      className={`pos-topping-card${current > 0 ? " is-selected" : ""}${disabled ? " is-disabled" : ""}`}
+                    >
+                      <label className="flex flex-1 min-w-0 items-center justify-between gap-2 text-sm cursor-pointer">
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <input type="checkbox" className="w-4 h-4 shrink-0 accent-[var(--primary)]" checked={current > 0} disabled={disabled}
+                            onChange={(event) => setChoice(optionId, event.target.checked ? 1 : 0)} />
+                          <span className="truncate font-medium text-[var(--text)]">{name}</span>
+                        </span>
+                        <span className="shrink-0 text-xs font-semibold text-[var(--muted)]">
+                          {!value.isAvailable ? "Tạm hết" : value.priceVnd ? `+${formatCurrency(value.priceVnd)}` : "Miễn phí"}
+                        </span>
+                      </label>
+                      {current > 0 && Math.min(config.maxQuantityPerValue, 10) > 1 && (
+                        <div className="pos-quantity-stepper shrink-0">
                           <button type="button" aria-label={`Giảm phần ${name}`} disabled={current <= 1} onClick={() => setChoice(optionId, current - 1)}>−</button>
                           <strong>{current}</strong>
                           <button type="button" aria-label={`Tăng phần ${name}`} disabled={current >= Math.min(config.maxQuantityPerValue, 10)} onClick={() => setChoice(optionId, current + 1)}>+</button>
@@ -143,7 +158,7 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
             {product.comboItems.map((item) => <li key={item.variantId}>{item.productName} · {item.sku} × {item.quantity}</li>)}
           </ul>
         )}
-        {!hidePreparationNote && <label className="form-label">Ghi chú pha chế<textarea className="form-input" placeholder="Ví dụ: Ít đá, mang đi ngay..." maxLength={200} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>}
+        {!hidePreparationNote && <label className="form-label w-full">Ghi chú pha chế<textarea rows={2} className="form-input w-full mt-1.5" placeholder="Ví dụ: Ít đá, mang đi ngay..." maxLength={200} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>}
         {unitEstimate !== null && <div className="flex items-center justify-between gap-3 text-sm"><span>Đơn giá tùy chọn: <strong className="text-[var(--primary)]">{formatCurrency(unitEstimate)}</strong></span>
           {onReportShortage && <button type="button" className="btn btn-ghost btn-sm" onClick={onReportShortage}>Báo hết nguyên liệu</button>}
         </div>}
