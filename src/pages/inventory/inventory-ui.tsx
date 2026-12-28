@@ -38,8 +38,10 @@ export function useInventoryQuery<T>(load: () => Promise<T>, formatError = inven
 export function useInventorySave() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const busyRef = useRef(false);
   async function run(action: () => Promise<unknown>, onError?: (error: unknown) => void) {
-    if (saving) return;
+    if (saving || busyRef.current) return;
+    busyRef.current = true;
     setSaving(true);
     setError("");
     try {
@@ -48,6 +50,7 @@ export function useInventorySave() {
       setError(inventoryError(error));
       onError?.(error);
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   }

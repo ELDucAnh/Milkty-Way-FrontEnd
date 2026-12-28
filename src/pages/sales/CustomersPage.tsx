@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
+import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
+import { DetailModal } from "../../components/shared/ui-kit";
 import { useToast } from "../../components/common/useToast";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { inventoryError } from "../inventory/inventory-api";
@@ -199,6 +201,7 @@ export default function CustomersPage() {
   const [page, setPage] = useState(1);
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [detailCustomer, setDetailCustomer] = useState<Customer | null>(null);
   const [historySearchInput, setHistorySearchInput] = useState("");
   const [appliedHistorySearch, setAppliedHistorySearch] = useState("");
 
@@ -220,6 +223,7 @@ export default function CustomersPage() {
   const [enrollPhone, setEnrollPhone] = useState("");
   const [enrollName, setEnrollName] = useState("");
   const [enrollEmail, setEnrollEmail] = useState("");
+  const [enrollConsent, setEnrollConsent] = useState(false);
   const [enrollError, setEnrollError] = useState("");
   const [enrolling, setEnrolling] = useState(false);
 
@@ -284,33 +288,40 @@ export default function CustomersPage() {
       setEnrollError("Vui lòng nhập họ tên khách hàng.");
       return;
     }
+    if (!enrollConsent) {
+      setEnrollError("Cần xác nhận khách hàng đồng ý đăng ký hội viên và tích điểm.");
+      return;
+    }
     setEnrolling(true);
     setEnrollError("");
     try {
-      const res = await writeOperation<{ member: BackendMemberDto; created: boolean }>("/customers", "POST", {
+      const member = await writeOperation<BackendMemberDto>("/customers", "POST", {
         phone,
         fullName,
         email,
+        consent: true,
       });
-      toast.success(`Đã đăng ký hội viên ${res.member.fullName || res.member.phone} thành công!`);
+      toast.success(`Đã đăng ký hội viên ${member.fullName || member.phone} thành công!`);
       setEnrollOpen(false);
       setEnrollPhone("");
       setEnrollName("");
       setEnrollEmail("");
+      setEnrollConsent(false);
       if (canReadList) {
         membersQuery.reload();
-        setSelectedCustomer(toCustomer(res.member));
+        setSelectedCustomer(toCustomer(member));
       } else if (canLookup) {
-        setLookupPhone(res.member.phone);
+        const mappedTier = mapTier(member.tier);
+        setLookupPhone(member.phone);
         setLookupResult({
-          id: res.member.id,
-          phone: res.member.phone,
-          fullName: res.member.fullName,
-          tier: res.member.tier ?? "BRONZE",
-          points: res.member.points,
+          id: member.id,
+          phone: member.phone,
+          fullName: member.fullName,
+          tier: member.tier ?? "BRONZE",
+          points: member.points,
           benefit: {
-            flatDiscountVnd: TIER_RULES[mapTier(res.member.tier)].tier === "member" ? 2000 : 0,
-            discountPercent: TIER_RULES[mapTier(res.member.tier)].discountPercent,
+            flatDiscountVnd: mappedTier === "member" ? 2000 : mappedTier === "silver" ? 5000 : 0,
+            discountPercent: TIER_RULES[mappedTier].discountPercent,
           },
         });
       }
@@ -323,26 +334,22 @@ export default function CustomersPage() {
 
   const columns: readonly DataTableColumn<Customer>[] = [
     {
-      id: "id",
-      header: "Mã hội viên",
-      className: "font-mono font-bold text-[var(--primary)] whitespace-nowrap",
-      render: (customer) => customer.id.slice(0, 8).toUpperCase(),
-    },
-    {
-      id: "name",
-      header: "Họ tên",
+      id: "member",
+      header: "Hội viên",
       render: (customer) => (
         <div>
-          <div className="font-semibold text-sm">{customer.name}</div>
-          <div className="text-xs text-[var(--muted)]">{customer.email}</div>
+          <button
+            type="button"
+            className="font-semibold text-sm text-[var(--primary)] hover:underline text-left"
+            onClick={() => setDetailCustomer(customer)}
+          >
+            {customer.name}
+          </button>
+          <div className="text-xs text-[var(--muted)] font-mono">
+            {customer.phone} · {customer.id.slice(0, 8).toUpperCase()}
+          </div>
         </div>
       ),
-    },
-    {
-      id: "phone",
-      header: "Số điện thoại",
-      className: "font-mono text-sm",
-      render: (customer) => customer.phone,
     },
     {
       id: "tier",
@@ -359,8 +366,8 @@ export default function CustomersPage() {
     },
     {
       id: "spending",
-      header: "Chi tiêu 12 tháng",
-      className: "font-bold text-sm",
+      header: "Chi tiêu 12T",
+      className: "font-bold text-sm tabular-nums",
       render: (customer) => (
         <div>
           <div>{formatCurrency(customer.spending12Months)}</div>
@@ -372,17 +379,17 @@ export default function CustomersPage() {
     },
     {
       id: "points",
-      header: "Điểm & Tiến độ lên hạng",
+      header: "Điểm & Tiến độ",
       render: (customer) => {
         const prog = calculateTierProgression(customer.points);
         return (
-          <div className="min-w-[170px]">
+          <div className="min-w-[150px]">
             <div className="flex justify-between items-baseline mb-1">
               <span className="font-bold text-sm text-[var(--primary)]">
                 {customer.points.toLocaleString("vi-VN")} điểm
               </span>
               {customer.tier !== "vip" && (
-                <span className="text-[10px] text-[var(--muted)] font-medium">Cần +{prog.neededPoints} điểm</span>
+                <span className="text-[10px] text-[var(--muted)] font-medium">+{prog.neededPoints}</span>
               )}
             </div>
             <div className="w-full h-1.5 bg-gray-100 dark:bg-zinc-700 rounded-full overflow-hidden mb-1">
@@ -400,7 +407,7 @@ export default function CustomersPage() {
               />
             </div>
             <div className="text-[11px] text-[var(--muted)] leading-tight">
-              {customer.tier === "vip" ? "Đã đạt hạng cao nhất" : `Lên ${prog.nextTierLabel.replace(" (Mốc ", " (")}`}
+              {customer.tier === "vip" ? "Hạng cao nhất" : `Lên ${prog.nextTierLabel.replace(" (Mốc ", " (")}`}
             </div>
           </div>
         );
@@ -415,21 +422,34 @@ export default function CustomersPage() {
     {
       id: "history",
       header: "Thao tác",
+      className: "text-center",
       render: (customer) => (
-        <button
-          type="button"
-          className={`btn btn-sm ${selectedCustomer?.id === customer.id ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => {
-            setSelectedCustomer(customer);
-            setHistorySearchInput("");
-            setAppliedHistorySearch("");
-            setTimeout(() => {
-              document.getElementById("customer-history-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-            }, 50);
-          }}
+        <RowActions
+          label={`Thao tác ${customer.name}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
         >
-          {selectedCustomer?.id === customer.id ? "Đang chọn" : "Xem lịch sử"}
-        </button>
+          <button
+            type="button"
+            className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+            onClick={() => setDetailCustomer(customer)}
+          >
+            Xem hồ sơ chi tiết
+          </button>
+          <button
+            type="button"
+            className="w-full rounded-lg px-2.5 py-2 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
+            onClick={() => {
+              setSelectedCustomer(customer);
+              setHistorySearchInput("");
+              setAppliedHistorySearch("");
+              setTimeout(() => {
+                document.getElementById("customer-history-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 50);
+            }}
+          >
+            Xem lịch sử tích điểm
+          </button>
+        </RowActions>
       ),
     },
   ];
@@ -459,6 +479,7 @@ export default function CustomersPage() {
               title={!canEnroll ? "Bạn không có quyền đăng ký hội viên mới" : undefined}
               onClick={() => {
                 setEnrollError("");
+                setEnrollConsent(false);
                 setEnrollOpen(true);
               }}
             >
@@ -810,6 +831,78 @@ export default function CustomersPage() {
         </section>
       )}
 
+      {detailCustomer && (() => {
+        const rule = TIER_RULES[detailCustomer.tier];
+        const prog = calculateTierProgression(detailCustomer.points);
+        return (
+          <DetailModal
+            isOpen
+            onClose={() => setDetailCustomer(null)}
+            title={`Hồ sơ hội viên · ${detailCustomer.name}`}
+            subtitle={`Mã: ${detailCustomer.id.slice(0, 8).toUpperCase()} · ${detailCustomer.phone}`}
+            badge={<Badge variant={rule.variant}>{rule.label}</Badge>}
+            size="md"
+            footer={
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const target = detailCustomer;
+                    setDetailCustomer(null);
+                    setSelectedCustomer(target);
+                    setHistorySearchInput("");
+                    setAppliedHistorySearch("");
+                    setTimeout(() => {
+                      document.getElementById("customer-history-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }, 50);
+                  }}
+                >
+                  Xem lịch sử tích điểm
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => setDetailCustomer(null)}>
+                  Đóng
+                </button>
+              </div>
+            }
+          >
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Số điện thoại</dt>
+                <dd className="font-mono font-semibold">{detailCustomer.phone}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Email</dt>
+                <dd className="font-medium break-all">{detailCustomer.email}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Chi tiêu 12 tháng</dt>
+                <dd className="font-bold text-[var(--primary)] tabular-nums">{formatCurrency(detailCustomer.spending12Months)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Số đơn hoàn tất</dt>
+                <dd className="font-semibold">{detailCustomer.completedOrders.toLocaleString("vi-VN")} đơn</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Điểm tích lũy</dt>
+                <dd className="font-bold">{detailCustomer.points.toLocaleString("vi-VN")} điểm</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Lần mua gần nhất</dt>
+                <dd>{detailCustomer.lastPurchase}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Tiến độ thăng hạng</dt>
+                <dd className="font-medium">{prog.summary}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Quyền lợi hạng {rule.label}</dt>
+                <dd className="text-xs text-[var(--muted)]">{rule.benefits}</dd>
+              </div>
+            </dl>
+          </DetailModal>
+        );
+      })()}
       {/* Modal Đăng ký Hội viên mới */}
       <Modal
         isOpen={enrollOpen}
@@ -861,6 +954,16 @@ export default function CustomersPage() {
                 onChange={(e) => setEnrollEmail(e.target.value)}
               />
             </div>
+              <label className="flex items-start gap-2 text-xs text-[var(--text)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={enrollConsent}
+                  onChange={(e) => setEnrollConsent(e.target.checked)}
+                  required
+                />
+                <span>Khách hàng đồng ý đăng ký hội viên MilktyWay và tham gia tích điểm theo chính sách. *</span>
+              </label>
             {enrollError && (
               <p role="alert" className="text-xs text-[var(--danger)]">
                 {enrollError}

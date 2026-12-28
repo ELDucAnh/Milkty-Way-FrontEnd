@@ -262,13 +262,22 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                 </div>
               </div>
               <div className="mt-3 flex justify-end gap-2">
-                {can("shift.closeRequestBranch") && canVisit("/sales/shifts") && (
+                {openBranchShift && can("shift.closeRequestBranch") && canVisit("/sales/shifts") && (
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => navigate("/sales/shifts")}
                   >
                     Đóng Ca &amp; Đối Soát Tiền Mặt
+                  </button>
+                )}
+                {!openBranchShift && !shifts.loading && !shifts.error && can("shift.openBranch") && canVisit("/sales/shifts") && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate("/sales/shifts")}
+                  >
+                    Mở Ca Làm Việc
                   </button>
                 )}
               </div>
@@ -317,7 +326,7 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                     onChange={(e) => update({ address: e.target.value })}
                   />
                 </div>
-                {changingPassword ? (
+                {changingPassword && (
                   <label className="form-label">
                     Mật khẩu hiện tại
                     <input
@@ -330,16 +339,6 @@ function StaffProfileForm({ staff, role }: { staff: StaffRecord; role: Role }) {
                       onChange={(e) => setCurrentPassword(e.target.value)}
                     />
                   </label>
-                ) : (
-                <div>
-                  <label className="form-label">Số CCCD / Định Danh</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value="—"
-                    readOnly
-                  />
-                </div>
                 )}
               </div>
               <div className="border-t border-[var(--border)] pt-4 mt-4">

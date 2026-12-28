@@ -385,6 +385,7 @@ export default function DashboardPage() {
       />
 
       {/* Main Split Grid: 8/12 Unified Chart + 4/12 Alerts */}
+      <InventoryError message={reports.failed ? "Không tải được một số dữ liệu báo cáo bảng điều khiển. Vui lòng thử lại." : ""} retry={reports.reload} />
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
         {/* Left 8/12: Unified Chart */}
         <section className="xl:col-span-8 card p-4 border border-[var(--border)] flex flex-col justify-between">
@@ -475,7 +476,12 @@ export default function DashboardPage() {
                   aria-label="Chọn năm biểu đồ"
                   className="form-input form-select"
                   value={yearOptions.includes(yearValue) ? yearValue : yearOptions[0]}
-                  onChange={(e) => setUi((p) => ({ ...p, reportDate: e.target.value + date.slice(4) }))}
+                  onChange={(e) => {
+                    const nextYear = e.target.value;
+                    const suffix = date.slice(4);
+                    const nextDate = suffix === "-02-29" && Number(nextYear) % 4 !== 0 ? `${nextYear}-02-28` : `${nextYear}${suffix}`;
+                    setUi((p) => ({ ...p, reportDate: nextDate }));
+                  }}
                 >
                   {yearOptions.map((y) => (
                     <option key={y} value={y}>
@@ -765,7 +771,7 @@ export default function DashboardPage() {
                 <tr>
                   <th className="px-3.5 py-2 font-semibold">Món đồ uống</th>
                   <th className="px-3 py-2 font-semibold text-right">Sản lượng</th>
-                  <th className="px-3 py-2 font-semibold text-right">Doanh thu ước tính</th>
+                  <th className="px-3 py-2 font-semibold text-right">Doanh thu thuần</th>
                   <th className="px-3 py-2 font-semibold text-right">Xu hướng</th>
                 </tr>
               </thead>
@@ -1288,16 +1294,15 @@ export default function DashboardPage() {
         onClose={() => setBranchCompareOpen(false)}
         title="So sánh chi tiết chi nhánh"
         size="lg"
-        subtitle={`Kỳ ${periodLabel}${previous ? ` · Kỳ trước: ${formatDate(previous.from)} – ${formatDate(previous.to)}` : ""}`}
+        subtitle={`Kỳ ${periodLabel}${previous ? ` · Kỳ trước: ${formatDate(previous.from)} – ${formatDate(previous.to)}` : ""} · Cờ cảnh báo tính theo tháng hiện tại`}
       >
         <div className="space-y-4 text-xs">
-          <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+          <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
             <table className="w-full text-left">
               <thead className="bg-[var(--background)] text-[var(--muted)] border-b border-[var(--border)]">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Chi nhánh</th>
-                  <th className="px-3 py-2 font-semibold text-right">Doanh thu kỳ này</th>
-                  <th className="px-3 py-2 font-semibold text-right">Doanh thu kỳ trước</th>
+                  <th className="px-3 py-2 font-semibold text-right">Doanh thu</th>
                   <th className="px-3 py-2 font-semibold text-right">Số đơn</th>
                   <th className="px-3 py-2 font-semibold">Cao điểm</th>
                   <th className="px-3 py-2 font-semibold text-right">Tăng trưởng</th>
@@ -1307,7 +1312,7 @@ export default function DashboardPage() {
               <tbody>
                 {!branchComparisonRows.length && (
                   <tr>
-                    <td colSpan={7} className="p-4 text-center text-[var(--muted)]">
+                    <td colSpan={6} className="p-4 text-center text-[var(--muted)]">
                       {dashboard ? "Chưa có giao dịch trong kỳ" : placeholder}
                     </td>
                   </tr>
@@ -1315,8 +1320,10 @@ export default function DashboardPage() {
                 {branchComparisonRows.map((row) => (
                   <tr key={row.branchId} className="border-t border-[var(--border)]">
                     <td className="px-3 py-2 font-semibold text-[var(--heading-color)]">{row.branchName}</td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatCurrency(row.rev)}</td>
-                    <td className="px-3 py-2 text-right text-[var(--muted)] tabular-nums">{formatCurrency(row.priorRev)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      <div className="font-semibold text-[var(--text)]">{formatCurrency(row.rev)}</div>
+                      <div className="text-[11px] text-[var(--muted)]">Kỳ trước: {formatCurrency(row.priorRev)}</div>
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">{row.cust.toLocaleString("vi-VN")}</td>
                     <td className="px-3 py-2 text-[var(--text)]">{row.peakWindow}</td>
                     <td className={"px-3 py-2 text-right font-semibold tabular-nums " + growthClass(row.growth)}>

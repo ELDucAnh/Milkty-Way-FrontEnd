@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
-import { getBackendStaff } from "../../utils/backend-auth";
 import { listManagedBranches } from "../inventory/inventory-api";
 import { listWarehouses } from "../inventory/stock-api";
 import { useInventoryQuery } from "../inventory/inventory-ui";
@@ -20,20 +19,29 @@ export default function GeneralSettingsPage() {
     }));
     setLogo(null);
   });
-  const admin = getBackendStaff()?.role === "ADMIN";
+  const canManageBranches = canOperate("branches.manage");
+  const canReadWarehouses = canOperate("inventory.read");
   const loadScale = useCallback(async () => {
-    if (!admin) return null;
-    const [branches, warehouses] = await Promise.all([listManagedBranches(), listWarehouses()]);
+    if (!canManageBranches && !canReadWarehouses) return null;
+    const [branches, warehouses] = await Promise.all([
+      canManageBranches ? listManagedBranches() : Promise.resolve(null),
+      canReadWarehouses ? listWarehouses() : Promise.resolve(null),
+    ]);
     return {
-      activeBranches: branches.filter((branch) => branch.isActive).length,
-      totalBranches: branches.length,
-      activeWarehouses: warehouses.filter((warehouse) => warehouse.isActive).length,
+      branches: branches ? { active: branches.filter((b) => b.isActive).length, total: branches.length } : null,
+      warehouses: warehouses ? warehouses.filter((w) => w.isActive).length : null,
     };
-  }, [admin]);
+  }, [canManageBranches, canReadWarehouses]);
   const scale = useInventoryQuery(loadScale);
   if (!form) return fallback;
-  const scaleText = scale.data
-    ? `${scale.data.activeBranches}/${scale.data.totalBranches} chi nhánh đang hoạt động · ${scale.data.activeWarehouses} kho đang hoạt động`
+  const scaleParts = scale.data
+    ? [
+        scale.data.branches ? `${scale.data.branches.active}/${scale.data.branches.total} chi nhánh đang hoạt động` : null,
+        scale.data.warehouses !== null ? `${scale.data.warehouses} kho đang hoạt động` : null,
+      ].filter(Boolean)
+    : [];
+  const scaleText = scaleParts.length
+    ? scaleParts.join(" · ")
     : scale.loading
       ? "Đang tải quy mô chuỗi…"
       : "—";

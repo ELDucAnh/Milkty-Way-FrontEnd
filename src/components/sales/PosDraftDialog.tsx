@@ -57,7 +57,6 @@ export default function PosDraftDialog({ branchId, terminalId, cartOccupied, act
       }
     } catch (e) {
       setError(posOrderError(e));
-      setReason(null);
       detail.reload();
       list.reload();
       reloadCount();

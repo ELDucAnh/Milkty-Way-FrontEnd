@@ -65,9 +65,9 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
   const [refreshing, setRefreshing] = useState(false);
   const latestUpdate = useRef(onRefresh);
   latestUpdate.current = onRefresh;
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (keepEditor = false) => {
     setRefreshing(true);
-    setEditor(undefined);
+    if (!keepEditor) setEditor(undefined);
     setCurrent(undefined);
     setPollError("");
     history.reload();
@@ -134,8 +134,8 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
       await refresh();
     } catch (cause) {
       setError(paymentError(cause));
-      // Keep the form open for correctable input errors.
-      if (!(cause instanceof ApiError && cause.status === 422)) await refresh();
+      // Keep the form open so user inputs are preserved on errors.
+      if (!(cause instanceof ApiError && cause.status === 422)) await refresh(true);
     } finally {
       busy.current = false;
       setSaving(false);
@@ -145,7 +145,7 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
   const canCollect = !refundOnly && canOperate("payments.collect") &&
     !!staff && (staff.role === "ADMIN" || staff.assignments.some(a => a.branchId === order.branch.id));
   const canStart = !expired && canCollect && !pending && order.totalVnd > 0 && order.paymentStatus === "UNPAID" &&
-    (order.status === "AWAITING_PAYMENT" || (order.status === "DELIVERING" && order.paymentMethod === "COD"));
+    !["COMPLETED", "CANCELLED"].includes(order.status);
   const open = (action: Action, payment?: PaymentHistory) => {
     setError("");
     setEditor({ action, payment });
@@ -183,9 +183,24 @@ export default function PaymentDialog({ order, onClose, onRefresh, initialKey, o
             {payment.refunds.map(r => <p key={r.id} className="break-words">Đã hoàn {formatCurrency(r.amountVnd)} · {formatDateTime(r.createdAt)} · {r.reason}</p>)}
             {payment.status === "SUCCEEDED" && <p>Còn có thể hoàn {formatCurrency(remaining)}</p>}
             {waiting && payment.expiresAt && <p>Phiên hết hạn {formatDateTime(payment.expiresAt)}</p>}
+            {waiting && (payment.qrDataUrl || payment.checkoutUrl) && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+                {payment.qrDataUrl && (
+                  <img src={payment.qrDataUrl} alt="Mã QR thanh toán" className="h-28 w-28 rounded-lg border border-[var(--border)] bg-white p-1" />
+                )}
+                {payment.checkoutUrl && (
+                  <div className="space-y-1 text-xs">
+                    <div className="font-semibold">Trang thanh toán mô phỏng</div>
+                    <a href={payment.checkoutUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                      Mở trang thanh toán QR
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               {!refundOnly && waiting && (["confirm", "verify", "cancel"] as const).map(action =>
-                (action === "verify" ? canOperate("payments.verify") : action === "cancel" || canCollect) &&
+                (action === "verify" ? canOperate("payments.verify") : canCollect) &&
                 <button type="button" className="btn btn-secondary btn-sm" key={action} disabled={disabled}
                   onClick={() => open(action, payment)}>{actions[action]}</button>)}
               {payment.status === "SUCCEEDED" && canOperate("payments.refund") &&

@@ -265,10 +265,6 @@ export default function SalesReportPage() {
               <span className="text-[#F59E0B] font-semibold">Đặt Online / App Delivery</span>
               <span className="font-bold">{share("ONLINE")}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-[#8B5CF6] font-semibold">Đơn sỉ B2B / Sự kiện</span>
-              <span className="font-bold">—</span>
-            </div>
           </div>
         </div>
       </div>
@@ -328,7 +324,7 @@ export default function SalesReportPage() {
                 </tr>
               </thead>
               <tbody>
-                {products.data?.rows.length === 0 && <tr><td colSpan={5}>Chưa có món bán trong kỳ.</td></tr>}
+                {products.data?.rows.length === 0 && <tr><td colSpan={5} className="text-center py-6 text-[var(--muted)]">Chưa có món bán trong kỳ.</td></tr>}
                 {products.data?.rows.map(item => (
                   <tr key={item.variantId}>
                     <td className="font-bold text-[var(--text)]">{item.label}</td>
@@ -341,7 +337,7 @@ export default function SalesReportPage() {
                     <td className="text-right font-extrabold" title={item.refundedVnd == null ? undefined : `Đã trừ tiền hoàn ${formatCurrency(item.refundedVnd)}`}>
                       {item.netSalesVnd.toLocaleString("vi-VN")} ₫
                     </td>
-                    <td className="text-center font-bold" style={{ color: (item.trend?.quantityPercent ?? 0) < 0 ? "var(--danger)" : "var(--primary)" }}>
+                    <td className="text-center font-bold" style={{ color: item.trend?.quantityPercent == null ? "var(--muted)" : item.trend.quantityPercent < 0 ? "var(--danger)" : "var(--primary)" }}>
                       {percentLabel(item.trend?.quantityPercent ?? null)}
                     </td>
                   </tr>

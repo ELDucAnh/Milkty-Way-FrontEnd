@@ -56,7 +56,11 @@ export const getReturnableItems = (orderId: string) =>
 const attemptSlot = (orderId: string) => `milktyway.return.v1:${getBackendStaff()?.id}:${orderId}`;
 
 export function pendingSalesReturn(orderId: string): { key: string; input: ReturnInput } | null {
-  return JSON.parse(sessionStorage.getItem(attemptSlot(orderId)) ?? "null");
+  try {
+    return JSON.parse(sessionStorage.getItem(attemptSlot(orderId)) ?? "null");
+  } catch {
+    return null;
+  }
 }
 
 export async function createSalesReturn(input: ReturnInput) {
@@ -126,7 +130,7 @@ const replacementErrors: Record<string, string> = {
 };
 
 export function replacementError(row: SalesReturn, order: OrderDetail) {
-  if (order.id === row.order.id || order.channel !== "COUNTER") return replacementErrors.NOT_FOUND;
+  if (order.id === row.order.id) return replacementErrors.NOT_FOUND;
   if (order.branch.id !== row.branch.id) return replacementErrors.OTHER_BRANCH;
   if (order.status === "CANCELLED") return replacementErrors.CANCELLED;
   if (order.paymentStatus !== "PAID") return replacementErrors.NOT_PAID;

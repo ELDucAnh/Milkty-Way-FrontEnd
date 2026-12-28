@@ -195,15 +195,22 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
           <label className="form-label">Loại đối tượng<select aria-label="Loại đối tượng" className="form-input form-select" value={type} onChange={(event) => setType(event.target.value as RecipeTarget)}>
             {Object.entries(recipeTargetLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          {type === "INVENTORY_ITEM" ? <label className="form-label">Mã định danh bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
-            <datalist id="recipe-prepared-items">{ingredients.data?.filter((item) => item.kind === "PREPARED").map((item) => (
-              <option key={item.id} value={item.id} label={item.name} />
-            ))}</datalist></label> :
+          {type === "INVENTORY_ITEM" ? (canOperate("inventory.read") && !ingredients.error && (ingredients.data?.length ?? 0) > 0 ?
+            <label className="form-label">Bán thành phẩm<select key={type} aria-label="Bán thành phẩm" name="target" className="form-input form-select" required defaultValue="">
+              <option value="">Chọn bán thành phẩm</option>
+              {ingredients.data?.filter((item) => item.kind === "PREPARED").map((item) => (
+                <option key={item.id} value={item.id}>{item.name} · {item.code} ({item.baseUnit})</option>
+              ))}
+            </select></label> :
+            <label className="form-label">Mã định danh bán thành phẩm<input className="form-input" name="target" list="recipe-prepared-items" pattern={uuidPattern} required />
+              <datalist id="recipe-prepared-items">{ingredients.data?.filter((item) => item.kind === "PREPARED").map((item) => (
+                <option key={item.id} value={item.id} label={item.name} />
+              ))}</datalist></label>) :
             <label className="form-label">Đối tượng công thức<select key={type} aria-label="Đối tượng công thức" name="target" className="form-input form-select" required defaultValue="">
               <option value="">Chọn đối tượng</option>
-              {type === "VARIANT" ? products.data?.flatMap((product) => product.variants.map((variant) =>
+              {type === "VARIANT" ? products.data?.filter((product) => product.type !== "COMBO").flatMap((product) => product.variants.map((variant) =>
                 <option key={variant.id} value={variant.id}>{product.name} · {variant.sku}</option>,
-              )) : options.data?.flatMap((group) => group.values.map((value) => <option key={value.id} value={value.id}>{group.name} · {value.name}</option>))}
+              )) : options.data?.filter((group) => group.kind === "TOPPING" || group.kind === "OTHER").flatMap((group) => group.values.map((value) => <option key={value.id} value={value.id}>{group.name} · {value.name}</option>))}
             </select></label>}
           <InventoryError message={type === "VARIANT" ? products.error : type === "OPTION_VALUE" ? options.error : ""} retry={type === "VARIANT" ? products.reload : options.reload} />
         </div>}
@@ -221,10 +228,20 @@ function RecipeEditor({ mode, recipe, products, onClose, onReload, onSaved }: {
           <InventoryError message={ingredients.error} retry={ingredients.reload} />
           <datalist id="recipe-known-ingredients">{[...references].map(([id, name]) => <option key={id} value={id} label={name} />)}</datalist>
           {items.map((item, index) => <div className="grid gap-2 rounded border border-[var(--border)] p-3 sm:grid-cols-2" key={item.key}>
-            <label className="form-label">Mã định danh nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
-              onChange={(event) => setItem(item.key, { inventoryItemId: event.target.value })} required />
-              {references.has(item.inventoryItemId) && <small className="block text-[var(--muted)]">{references.get(item.inventoryItemId)}</small>}
-            </label>
+            {canOperate("inventory.read") && !ingredients.error && (ingredients.data?.length ?? 0) > 0 ?
+              <label className="form-label">Nguyên liệu
+                <select className="form-input form-select" aria-label={`Nguyên liệu ${index + 1}`} value={item.inventoryItemId}
+                  onChange={(event) => setItem(item.key, { inventoryItemId: event.target.value })} required>
+                  <option value="">Chọn nguyên liệu</option>
+                  {item.inventoryItemId && !ingredients.data?.some((ing) => ing.id === item.inventoryItemId) &&
+                    <option value={item.inventoryItemId}>{references.get(item.inventoryItemId) ?? item.inventoryItemId}</option>}
+                  {ingredients.data?.map((ing) => <option key={ing.id} value={ing.id}>{ing.name} · {ing.code} ({ing.baseUnit})</option>)}
+                </select>
+              </label> :
+              <label className="form-label">Mã định danh nguyên liệu<input className="form-input" list="recipe-known-ingredients" pattern={uuidPattern} value={item.inventoryItemId}
+                onChange={(event) => setItem(item.key, { inventoryItemId: event.target.value })} required />
+                {references.has(item.inventoryItemId) && <small className="block text-[var(--muted)]">{references.get(item.inventoryItemId)}</small>}
+              </label>}
             <label className="form-label">Định lượng<input className="form-input" inputMode="decimal" pattern={decimalPattern} value={item.quantity} onChange={(event) => setItem(item.key, { quantity: event.target.value })} required /></label>
             <label className="form-label">Quy tắc định lượng<select className="form-input form-select" aria-label="Quy tắc định lượng" value={item.scaleBy} onChange={(event) => setItem(item.key, { scaleBy: event.target.value as Scale })}>
               {Object.entries(scaleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

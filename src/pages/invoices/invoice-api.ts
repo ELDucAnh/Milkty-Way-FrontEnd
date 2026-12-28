@@ -29,8 +29,17 @@ export function canIssue(order: OrderDetail) {
     ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(order.paymentStatus);
 }
 
-export const issueInvoice = (orderId: string) =>
-  writeOperation<Invoice>(invoicePath(orderId), "POST", {});
+export type InvoiceBuyerInput = {
+  name?: string | null;
+  taxCode?: string | null;
+  address?: string | null;
+  email?: string | null;
+};
+
+export const issueInvoice = (orderId: string, buyer?: InvoiceBuyerInput) => {
+  const hasBuyer = !!buyer && Object.values(buyer).some((v) => v != null && v !== "");
+  return writeOperation<Invoice>(invoicePath(orderId), "POST", hasBuyer ? { buyer } : {});
+};
 
 export async function loadBill(code: string) {
   const order = await getOrder(code);
@@ -55,6 +64,7 @@ export async function listInvoices(filters: { q: string; branchId: string; from:
     const name = invoice.buyer.name || invoice.customer.name || "Khách vãng lai";
     const fullRefund = invoice.paymentStatus === "REFUNDED";
     const partial = invoice.paymentStatus === "PARTIALLY_REFUNDED";
+    const voided = invoice.paymentStatus === "VOIDED";
     return {
       id: invoice.code, orderId: invoice.orderCode, customerName: name,
       customerPhone: invoice.customer.phone || "—", tier: invoice.customer.tier || "—",
@@ -62,8 +72,8 @@ export async function listInvoices(filters: { q: string; branchId: string; from:
       branch: `${invoice.branch.code} · ${invoice.branch.name}`, date: formatDateTime(invoice.issuedAt),
       total: invoice.totalVnd, paid: invoice.netTotalVnd, refundedAmount: invoice.refundedVnd,
       netTotal: invoice.refundedVnd ? invoice.netTotalVnd : undefined,
-      status: fullRefund ? "Đã Hoàn Tiền" : partial ? "Hoàn Một Phần / Đã Điều Chỉnh" : "Đã Thanh Toán",
-      statusVariant: fullRefund ? "danger" : partial ? "warning" : "success",
+      status: voided ? "Đã hủy" : fullRefund ? "Đã Hoàn Tiền" : partial ? "Hoàn Một Phần / Đã Điều Chỉnh" : "Đã Thanh Toán",
+      statusVariant: voided || fullRefund ? "danger" : partial ? "warning" : "success",
     } as const;
   });
 }

@@ -187,7 +187,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
           {receipt && <div role="status" className="text-sm">
               {posOrderResultLabel(receipt)} <Link className="font-semibold underline" to={`/sales?orderId=${encodeURIComponent(receipt.code)}`}>{receipt.code}</Link> · {formatCurrency(receipt.totalVnd)}
           </div>}
-          <div className="pos-summary-lines"><div><span>Tạm tính</span><span>{quote ? formatCurrency(quote.subtotalVnd) : "—"}</span></div><div className="text-[var(--primary)]"><span>Ưu đãi / giảm giá</span><span>{quote ? formatCurrency(orderDiscountVnd(quote)) : "—"}</span></div><div><span>VAT</span><span>—</span></div></div>
+          <div className="pos-summary-lines"><div><span>Tạm tính</span><span>{quote ? formatCurrency(quote.subtotalVnd) : "—"}</span></div><div className="text-[var(--primary)]"><span>Ưu đãi / giảm giá</span><span>{quote ? formatCurrency(orderDiscountVnd(quote)) : "—"}</span></div></div>
           <div className="pos-total-line"><strong>Tổng thanh toán</strong><strong>{total === null ? "—" : formatCurrency(total)}</strong></div>
           <div className="pos-payment-tabs">{paymentMethods.map(method => <button key={method} type="button" disabled={busy || freeOrder} aria-pressed={paymentMethod === method} className={`btn ${paymentMethod === method ? "btn-primary" : "btn-secondary"}`} onClick={() => setPaymentMethod(method)}>{orderPaymentMethods[method]}</button>)}</div>
           {paymentMethod === "CASH" && <>
@@ -279,7 +279,7 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                         void applyManual({ percent: Number(manualPercent), reason: manualReason.trim() });
                     }
                 }}>
-                    <div>
+                    <div className="col-span-2">
                         <label className="form-label" htmlFor="pos-discount-input">
                             Giảm giá (%)
                         </label>
@@ -293,19 +293,6 @@ export default function PosCart({ items, quote, quoteError, busy, branchId, coun
                             readOnly={!manualLimit}
                             disabled={busy}
                             onChange={event => setManualPercent(event.target.value)}
-                        />
-                    </div>
-                    <div>
-                        <label className="form-label" htmlFor="pos-tax-input">
-                            Thuế VAT (%)
-                        </label>
-                        <input
-                            id="pos-tax-input"
-                            className="form-input"
-                            type="number"
-                            min="0"
-                            max="100"
-                            readOnly
                         />
                     </div>
                     {(!!manualLimit || manualDiscount) && <div className="col-span-2 space-y-2">

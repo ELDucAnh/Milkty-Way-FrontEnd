@@ -1,6 +1,7 @@
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import DatePicker from "../../components/common/DatePicker";
+import RowActions from "../../components/common/RowActions";
 import { useMemo, useState } from "react";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import TemplateChart from "../../components/sales/TemplateChart";
@@ -347,8 +348,6 @@ export default function ProfitLossPage() {
                       align="right"
                     />
                     <th className="text-right">Tổng chi phí</th>
-                    <th className="text-right">Trước thuế</th>
-                    <th className="text-right">Thuế</th>
                     <SortableTh
                       label="Lợi nhuận sau thuế"
                       fieldHint="afterTaxProfit"
@@ -361,7 +360,7 @@ export default function ProfitLossPage() {
                       align="right"
                     />
                     <th>Trạng thái</th>
-                    <th className="text-right">Chi tiết</th>
+                    <th className="!text-center whitespace-nowrap">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -375,9 +374,13 @@ export default function ProfitLossPage() {
                         }
                       >
                         <td>
-                          <div className="font-semibold text-[var(--text)]">
+                          <button
+                            type="button"
+                            className="font-semibold text-[var(--primary)] hover:underline text-left"
+                            onClick={() => setSelectedBranchDetail(row)}
+                          >
                             {row.storeId} · {row.storeName}
-                          </div>
+                          </button>
                           <div className="text-[11px] text-[var(--muted)]">
                             {formatNumber(row.orders)} đơn hoàn tất
                             {row.orders > 0 && !row.opexRent && !row.opexStaff && !row.opexUtils && " · Chưa có phiếu chi đã duyệt"}
@@ -388,12 +391,6 @@ export default function ProfitLossPage() {
                         </td>
                         <td className="text-right tabular-nums text-[var(--muted)]">
                           {formatCurrency(row.totalCost)}
-                        </td>
-                        <td className="text-right tabular-nums">
-                          {formatCurrency(row.preTaxBalance)}
-                        </td>
-                        <td className="text-right tabular-nums text-[var(--muted)]">
-                          {formatCurrency(row.taxAmount)}
                         </td>
                         <td className="text-right tabular-nums font-bold">
                           <span
@@ -415,14 +412,19 @@ export default function ProfitLossPage() {
                             tone={isPositive ? "success" : "warning"}
                           />
                         </td>
-                        <td className="text-right">
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => setSelectedBranchDetail(row)}
+                        <td className="text-center">
+                          <RowActions
+                            label={`Thao tác ${row.storeId}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
                           >
-                            Cơ cấu chi phí
-                          </button>
+                            <button
+                              type="button"
+                              className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                              onClick={() => setSelectedBranchDetail(row)}
+                            >
+                              Xem cơ cấu chi phí
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     );
@@ -449,10 +451,9 @@ export default function ProfitLossPage() {
                     <th>Chiến dịch Khuyến mãi</th>
                     <th>Phạm vi &amp; Lượt áp dụng</th>
                     <th className="text-right">Doanh thu gộp</th>
-                    <th className="text-right">Chi phí giảm giá + Giá vốn</th>
-                    <th className="text-right">Thuế</th>
+                    <th className="text-right">Chi phí (KM / Vốn / Thuế)</th>
                     <th className="text-right">Lợi nhuận sau thuế</th>
-                    <th>Lãi sau thuế / giảm giá</th>
+                    <th>Lãi ST / giảm giá</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -485,13 +486,8 @@ export default function ProfitLossPage() {
                           {formatCurrency(pm.campaignRevenue)}
                         </td>
                         <td className="text-right tabular-nums text-[var(--muted)]">
-                          <div>KM: {formatCurrency(pm.discountCost)}</div>
-                          <div className="text-[11px]">
-                            Vốn: {formatCurrency(pm.cogsCost)}
-                          </div>
-                        </td>
-                        <td className="text-right tabular-nums text-[var(--muted)]">
-                          {formatCurrency(pm.taxAmount)}
+                          <div>KM: {formatCurrency(pm.discountCost)} · Vốn: {formatCurrency(pm.cogsCost)}</div>
+                          <div className="text-[11px]">Thuế: {formatCurrency(pm.taxAmount)}</div>
                         </td>
                         <td className="text-right tabular-nums font-bold" title={pm.refundedVnd == null ? undefined : `Đã trừ tiền hoàn ${formatCurrency(pm.refundedVnd)}`}>
                           <span

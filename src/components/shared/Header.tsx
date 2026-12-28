@@ -1,9 +1,10 @@
 import { canVisit, sessionUser } from "../../utils/auth";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { canOperate } from "../../pages/shared/operations-api";
 import { InventoryError, useInventoryQuery } from "../../pages/inventory/inventory-ui";
 import { listCancelRequests, orderReadError } from "../../pages/sales/order-api";
-import {useInbox,categoryNames} from "./useInbox";
+import { useInbox, categoryNames } from "./useInbox";
+import { normalizeVi } from "./ui-kit";
 import { Link } from "react-router-dom";
 import avatar from "../../../assets/img/avator/1.jpg";
 import { navigationItems } from "../../routes/navigation";
@@ -54,6 +55,38 @@ const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được th
   </Link>;
   const [userOpen, setUserOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const userRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notifications && !userOpen && !query) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (notifications && notifRef.current && !notifRef.current.contains(target)) setNotifications(false);
+      if (userOpen && userRef.current && !userRef.current.contains(target)) setUserOpen(false);
+      if (query && searchRef.current && !searchRef.current.contains(target)) setQuery("");
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setNotifications(false);
+        setUserOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [notifications, userOpen, query]);
+  const normalizedQuery = normalizeVi(query.trim());
+  const searchResults = normalizedQuery
+    ? navigationItems
+        .filter((item) => canVisit(item.path))
+        .filter((item) => normalizeVi(`${item.label} ${item.group ?? ""}`).includes(normalizedQuery))
+    : [];
 
 
 
@@ -91,7 +124,7 @@ const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được th
       {posFocus && <nav className="pos-quick-nav" aria-label="Lối tắt bán hàng">{[["/sales/pos","Bán hàng POS"],["/sales/preparation","Pha chế KDS"],["/sales/returns","Đổi trả"],["/sales/shifts","Ca & Kiểm kê"]].filter(([path]) => canVisit(path)).map(([path,label]) => <Link key={path} to={path} className="btn btn-secondary btn-sm">{label}</Link>)}</nav>}
 
 
-      <div className="flex-1 max-w-md relative search-box" id="global-search-box">
+      <div ref={searchRef} className="flex-1 max-w-md relative search-box" id="global-search-box">
         <svg
           className="search-icon"
           width="16"
@@ -117,13 +150,14 @@ const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được th
           style={{ height: "40px", fontSize: "13px", background: "var(--background)" }}
           autoComplete="off"
         />
-        {query && (
+        {normalizedQuery && (
           <div className="global-search-dropdown" style={{ display: "block" }}>
-            {navigationItems.filter(item => canVisit(item.path))
-              .filter((item) =>
-                item.label.toLocaleLowerCase("vi-VN").includes(query.toLocaleLowerCase("vi-VN"))
-              )
-              .map((item) => (
+            {searchResults.length === 0 ? (
+              <div className="dropdown-item text-[var(--muted)] pointer-events-none">
+                Không tìm thấy trang phù hợp
+              </div>
+            ) : (
+              searchResults.map((item) => (
                 <Link
                   key={item.path}
                   className="dropdown-item"
@@ -132,7 +166,8 @@ const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được th
                 >
                   {item.label}
                 </Link>
-              ))}
+              ))
+            )}
           </div>
         )}
       </div>
@@ -184,7 +219,7 @@ const status=inbox.loading?"Đang tải…":inbox.error?"Chưa tải được th
         </button>
 
         {/* Dropdown Chuông Thông Báo */}
-        <div className="sm:relative" id="notification-dropdown-wrapper">
+        <div ref={notifRef} className="sm:relative" id="notification-dropdown-wrapper">
           <button
             onClick={() => {
                 if (!notifications && canReview) requests.reload();
@@ -309,7 +344,7 @@ Thông báo gần đây ({inbox.total}) →
         </div>
 
         {/* User Profile Dropdown */}
-        <div className="relative" id="user-dropdown-wrapper">
+        <div ref={userRef} className="relative" id="user-dropdown-wrapper">
           <button
             onClick={() => {
               setUserOpen((v) => !v);
@@ -479,7 +514,7 @@ disabled={inbox.busy} onClick={()=>inbox.bulk("READ")}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm !text-[var(--danger)]"
-                disabled={inbox.busy} onClick={() => inbox.bulk("ARCHIVE_READ")}
+                disabled={inbox.busy || !notificationsList.some((n) => !n.unread)} onClick={() => inbox.bulk("ARCHIVE_READ")}
               >
                 Xóa tin nhắn đã đọc
               </button>

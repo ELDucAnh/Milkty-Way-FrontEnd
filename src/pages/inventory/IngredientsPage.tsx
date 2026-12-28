@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import RowActions from "../../components/common/RowActions";
 import { ItemStock } from "./StockForms";
 import { getSummary, listBalances, stockError, type Balance } from "./stock-api";
 import { useCallback, useState, type FormEvent } from "react";
@@ -125,18 +126,32 @@ export default function IngredientsPage() {
 
             <section className="card p-0 overflow-hidden"><div className="p-4 md:p-5 border-b border-[var(--border)] flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">Danh mục nguyên liệu</h2><p className="text-sm text-[var(--muted)] mt-1">Một nguyên liệu có thể có nhiều lô với hạn dùng và chất lượng khác nhau.</p></div><div className="flex flex-wrap gap-2">{canReportShortage && <button type="button" className="btn btn-secondary" disabled={!items.data?.length || !scopedBranches.data?.length} onClick={() => openShortage()}>+ Báo thiếu nguyên liệu</button>}{canManage && <button className="btn btn-primary" onClick={() => setAdding(true)}>Thêm nguyên liệu</button>}</div></div>
                 {items.error && <div className="p-4"><InventoryError message={items.error} retry={items.reload} /></div>}
-                <DataTable><table className="w-full text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã", "Tên nguyên liệu", "Nhóm", "Đơn vị chuẩn", "Lô đang quản lý", "Khả dụng", "Tồn an toàn", "Trạng thái"].map((label) => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>
-                    {items.loading ? <tr><td colSpan={8} className="px-4 py-8 text-center" role="status">Đang tải danh mục nguyên liệu…</td></tr>
-                        : items.data && (filtered.length === 0 ? <tr><td colSpan={8} className="px-4 py-8 text-center text-[var(--muted)]">Không tìm thấy nguyên liệu phù hợp.</td></tr>
+                <DataTable><table className="w-full text-sm text-left"><thead className="bg-[var(--background)] text-[var(--muted)]"><tr>{["Mã & Nguyên liệu", "Nhóm", "Khả dụng / Tồn an toàn", "Lô quản lý", "Trạng thái", "Thao tác"].map((label) => <th key={label} className={`px-4 py-3 font-semibold whitespace-nowrap${label === "Thao tác" ? " text-center w-20" : ""}`}>{label}</th>)}</tr></thead><tbody>
+                    {items.loading ? <tr><td colSpan={6} className="px-4 py-8 text-center" role="status">Đang tải danh mục nguyên liệu…</td></tr>
+                        : items.data && (filtered.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center text-[var(--muted)]">Không tìm thấy nguyên liệu phù hợp.</td></tr>
                         : filtered.map((item) => <tr key={item.id} className="border-t border-[var(--border)] hover:bg-[var(--background)]">
-                            <td className="px-4 py-3 font-semibold">{item.code}</td>
-                            <td className="px-4 py-3"><button className="text-left font-medium text-[var(--primary)]" onClick={() => setSelectedId(item.id)}>{item.name}</button></td>
-                            <td className="px-4 py-3">{item.group ? GROUP_LABEL[item.group] : "—"}</td>
-                            <td className="px-4 py-3">{item.baseUnit} · {DIMENSION_LABEL[item.dimension].toLocaleLowerCase("vi-VN")}</td>
-                        <td className="px-4 py-3">{stockFor(item.id,"lotCount")}</td>
-                        <td className="px-4 py-3">{stockFor(item.id,"available")}</td>
-                        <td className="px-4 py-3">{Number(item.minimum).toLocaleString("vi-VN")} {item.baseUnit}</td>
-                            <td className="px-4 py-3"><div className="flex items-center gap-2"><Badge variant={item.isActive ? "success" : "gray"}>{item.isActive ? "Đang dùng" : "Ngừng dùng"}</Badge>{canReportShortage && <button type="button" className="btn btn-secondary btn-sm" onClick={() => openShortage(item)}>Báo thiếu</button>}</div></td>
+                            <td className="px-4 py-3">
+                                <button type="button" className="text-left font-medium text-[var(--primary)] hover:underline" onClick={() => setSelectedId(item.id)}>{item.name}</button>
+                                <div className="text-xs text-[var(--muted)] font-mono">{item.code} · {item.baseUnit} ({DIMENSION_LABEL[item.dimension].toLocaleLowerCase("vi-VN")})</div>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">{item.group ? GROUP_LABEL[item.group] : "—"}</td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                                <div className="font-semibold">{stockFor(item.id, "available")} {item.baseUnit}</div>
+                                <div className="text-xs text-[var(--muted)]">Ngưỡng: {Number(item.minimum).toLocaleString("vi-VN")} {item.baseUnit}</div>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">{stockFor(item.id, "lotCount")}</td>
+                            <td className="px-4 py-3 whitespace-nowrap"><Badge variant={item.isActive ? "success" : "gray"}>{item.isActive ? "Đang dùng" : "Ngừng dùng"}</Badge></td>
+                            <td className="px-4 py-3 text-center">
+                                <RowActions
+                                    label={`Thao tác ${item.code}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                                >
+                                    <button type="button" className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] text-[var(--primary)]" onClick={() => setSelectedId(item.id)}>Chi tiết lô &amp; Sửa</button>
+                                    {canReportShortage && (
+                                        <button type="button" className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]" onClick={() => openShortage(item)}>Báo thiếu nguyên liệu</button>
+                                    )}
+                                </RowActions>
+                            </td>
                         </tr>))}
                 </tbody></table></DataTable>
             </section>

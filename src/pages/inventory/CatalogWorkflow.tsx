@@ -35,13 +35,17 @@ export default function CatalogWorkflow({ base, record, removeRejected = false, 
   if (manage && removeRejected && record.status === "REJECTED") available.push("delete");
   const label = action === "delete" && record.status === "REJECTED" ? "Xóa bản bị từ chối" : action ? actionLabels[action] : "";
 
+  const closeModal = () => {
+    setAction(undefined);
+    setStale(false);
+  };
   return <>
     <div className="flex flex-wrap gap-2">{available.map((value) => (
-      <button key={value} type="button" className="btn btn-secondary btn-sm" onClick={() => setAction(value)}>
+      <button key={value} type="button" className="btn btn-secondary btn-sm" onClick={() => { setStale(false); setAction(value); }}>
         {value === "delete" && record.status === "REJECTED" ? "Xóa bản bị từ chối" : actionLabels[value]}
       </button>
     ))}</div>
-    {action && <Modal isOpen title={label} onClose={() => { if (!saving) setAction(undefined); }}>
+    {action && <Modal isOpen title={label} onClose={() => { if (!saving) closeModal(); }}>
       <form className="space-y-4" onSubmit={submitForm((form) => {
         if (stale) return;
         void run(async () => {
@@ -63,12 +67,12 @@ export default function CatalogWorkflow({ base, record, removeRejected = false, 
         <p className="text-sm">Bản ghi <strong>{record.code}</strong></p>
         {(["approve", "reject", "apply"] as Action[]).includes(action) && <label className="form-label">
           {action === "reject" ? "Lý do từ chối" : "Ghi chú"}
-          <input className="form-input" name="note" required={action === "reject"} maxLength={1000} disabled={saving || stale} />
+          <input className="form-input" name="note" required={action === "reject"} pattern={action === "reject" ? ".*\\S.*" : undefined} maxLength={1000} disabled={saving || stale} />
         </label>}
         <InventoryError message={error} />
         {stale
-          ? <button className="btn btn-secondary" type="button" onClick={() => { setAction(undefined); onChanged(false); }}>Tải bản mới nhất</button>
-          : <SaveButtons busy={saving} label={label} onCancel={() => setAction(undefined)} />}
+          ? <button className="btn btn-secondary" type="button" onClick={() => { closeModal(); onChanged(false); }}>Tải bản mới nhất</button>
+          : <SaveButtons busy={saving} label={label} onCancel={closeModal} />}
       </form>
     </Modal>}
   </>;

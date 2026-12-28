@@ -17,7 +17,7 @@ export type PriceList = WorkflowRecord & {
 };
 export type EffectivePrices = {
   variants: Array<{ variantId: string; sku: string; priceVnd: number | null }>;
-  options: Array<{ optionValueId: string; code: string; priceVnd: number; source: "OVERRIDE" | "DEFAULT" }>;
+  options: Array<{ optionValueId: string; code: string; priceVnd: number | null; source: "OVERRIDE" | "DEFAULT" | null }>;
 };
 
 export const recipeTargetLabels = { VARIANT: "Size món", OPTION_VALUE: "Tùy chọn / topping", INVENTORY_ITEM: "Bán thành phẩm" } as const;

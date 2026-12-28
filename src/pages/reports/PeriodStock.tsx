@@ -1,6 +1,8 @@
 import { formatQuantity } from "../shared/formatters";
 import DataTable from "../../components/common/DataTable";
 import DatePicker from "../../components/common/DatePicker";
+import RowActions from "../../components/common/RowActions";
+import { DetailModal } from "../../components/shared/ui-kit";
 import { useCallback, useState } from "react";
 import Modal from "../../components/common/Modal";
 import { formatCurrency } from "../../utils/format";
@@ -26,7 +28,7 @@ export function PeriodStock() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="btn btn-secondary" onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>
         Nhập xuất tồn theo kỳ
       </button>
       {open && <Report close={() => setOpen(false)} />}
@@ -39,6 +41,7 @@ function Report({ close }: { close: () => void }) {
   const [groupBy, setGroupBy] = useState<"ITEM" | "LOT">("ITEM");
   const [lotId, setLotId] = useState("");
   const [page, setPage] = useState(1);
+  const [detail, setDetail] = useState<StockPeriod | null>(null);
   const error = periodError(period);
   const warehouses = useInventoryQuery(listWarehouses, stockError);
   const lots = useInventoryQuery(useCallback(() => groupBy === "LOT"
@@ -126,23 +129,83 @@ function Report({ close }: { close: () => void }) {
               rowKey={(r) => r.lotId ?? r.warehouseId + "/" + r.inventoryItemId}
               columns={[
                 {
-                  id: "warehouse",
-                  header: "Kho",
-                  render: (r) => r.warehouseName || warehouses.data?.find((w) => w.id === r.warehouseId)?.code || "—",
+                  id: "warehouse-item",
+                  header: "Kho & Nguyên liệu",
+                  render: (r) => (
+                    <div>
+                      <div className="font-semibold">{r.code} · {r.name}</div>
+                      <div className="text-xs text-[var(--muted)]">
+                        {r.warehouseName || warehouses.data?.find((w) => w.id === r.warehouseId)?.code || "—"}
+                        {r.lotCode ? ` · Lô ${r.lotCode}` : ""} · {r.baseUnit}
+                      </div>
+                    </div>
+                  ),
                 },
-                { id: "item", header: "Nguyên liệu", render: r => <>
-                  {r.code} · {r.name}
-                  {r.lotCode && <div className="text-xs text-[var(--muted)]">Lô {r.lotCode}</div>}
-                </> },
-                { id: "unit", header: "ĐVT", render: (r) => r.baseUnit },
-                ...fields.map(([id, header]) => ({ id, header, render: (r: StockPeriod) => formatQuantity(r[id]) })),
+                { id: "opening", header: "Đầu kỳ", render: (r) => formatQuantity(r.opening) },
                 {
-                  id: "value",
-                  header: "Giá trị cuối kỳ",
-                  render: (r) => formatCurrency(Number(r.closingValueVnd)),
+                  id: "in",
+                  header: "Tổng nhập / tăng",
+                  render: (r) => formatQuantity(Number(r.received) + Number(r.produced) + Number(r.transferIn)),
+                },
+                {
+                  id: "out",
+                  header: "Tổng xuất / giảm",
+                  render: (r) => formatQuantity(Number(r.transferOut) + Number(r.used) + Number(r.wasted) + Number(r.returned)),
+                },
+                {
+                  id: "closing",
+                  header: "Cuối kỳ & Giá trị",
+                  render: (r) => (
+                    <div>
+                      <div className="font-bold tabular-nums">{formatQuantity(r.closing)} {r.baseUnit}</div>
+                      <div className="text-xs text-[var(--muted)] tabular-nums">{formatCurrency(Number(r.closingValueVnd))}</div>
+                    </div>
+                  ),
+                },
+                {
+                  id: "actions",
+                  header: "Thao tác",
+                  className: "text-center w-20",
+                  render: (r) => (
+                    <RowActions
+                      label={`Chi tiết ${r.code}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                    >
+                      <button
+                        type="button"
+                        className="w-full rounded-lg px-2.5 py-2 text-left text-[var(--primary)] hover:bg-[var(--background)]"
+                        onClick={() => setDetail(r)}
+                      >
+                        Xem đầy đủ 10 chỉ tiêu
+                      </button>
+                    </RowActions>
+                  ),
                 },
               ]}
             />
+            {detail && (
+              <DetailModal
+                isOpen
+                onClose={() => setDetail(null)}
+                title={`Nhập xuất tồn · ${detail.code} ${detail.name}`}
+                subtitle={`${detail.warehouseName || warehouses.data?.find((w) => w.id === detail.warehouseId)?.code || "—"}${detail.lotCode ? ` · Lô ${detail.lotCode}` : ""} · ĐVT: ${detail.baseUnit}`}
+                size="md"
+                footer={<div className="flex justify-end"><button type="button" className="btn btn-secondary" onClick={() => setDetail(null)}>Đóng</button></div>}
+              >
+                <dl className="grid grid-cols-2 gap-3 text-sm">
+                  {fields.map(([key, label]) => (
+                    <div key={key}>
+                      <dt className="text-xs text-[var(--muted)]">{label}</dt>
+                      <dd className="font-semibold tabular-nums">{formatQuantity(detail[key])} {detail.baseUnit}</dd>
+                    </div>
+                  ))}
+                  <div className="col-span-2 pt-2 border-t border-[var(--border)]">
+                    <dt className="text-xs text-[var(--muted)]">Giá trị tồn cuối kỳ</dt>
+                    <dd className="font-bold text-[var(--primary)] tabular-nums">{formatCurrency(Number(detail.closingValueVnd))}</dd>
+                  </div>
+                </dl>
+              </DetailModal>
+            )}
           </>
         )}
       </div>

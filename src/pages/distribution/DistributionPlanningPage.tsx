@@ -2,6 +2,7 @@ import { ShortageInbox } from "./ShortageInbox";
 import DatePicker from "../../components/common/DatePicker";
 import PageFilter, { PageFilterField } from "../../components/common/PageFilter";
 import IngredientSearch from "../../components/common/IngredientSearch";
+import RowActions from "../../components/common/RowActions";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { useToast } from "../../components/common/useToast";
@@ -43,6 +44,7 @@ import {
 import { formatDate, formatNumber as numberLabel } from "../shared/formatters";
 const formatNumber = (n: number) => numberLabel(n, 3);
 type DistributionHistoryItem = { actionType: AllocationStatus };
+type HistoryRow = Awaited<ReturnType<typeof loadHistory>>[number];
 type Shift = string;
 
 type PlanningTab = "matrix" | "hierarchy" | "history" | "shifts";
@@ -93,6 +95,7 @@ export default function DistributionPlanningPage() {
     historyActionFilter: "all",
   });
 
+  const [historyDetail, setHistoryDetail] = useState<HistoryRow | null>(null);
   const selectedDate = ui.selectedDate || relativeDateISO(ui.dayOffset ?? 0, today);
   const horizonDays: HorizonDays = ui.horizon === 1 ? 1 : 7;
   const rangeFrom = horizonDays === 1 ? selectedDate : relativeDateISO(-3, selectedDate);
@@ -436,7 +439,7 @@ export default function DistributionPlanningPage() {
       const ing = getIngredient(data, h.ingredientId);
       const esc = (s: string) =>
         `"${String(s)
-          .replace(/^\s*[=+@-]/, "'String(s).")
+          .replace(/^\s*[=+@-]/, "'$&")
           .replace(/"/g, '""')}"`;
       return [
         h.date,
@@ -1048,31 +1051,33 @@ export default function DistributionPlanningPage() {
                 <thead>
                   <tr>
                     <th>Ngày &amp; Phiếu</th>
-                    <th>Chi nhánh</th>
-                    <th>Nguyên liệu</th>
-                    <th className="text-right">Đề xuất</th>
-                    <th className="text-right">Thực nhận</th>
+                    <th>Chi nhánh &amp; Nguyên liệu</th>
+                    <th className="text-right">Đề xuất / Thực nhận</th>
                     <th className="text-right">Tổng đã cấp</th>
                     <th>Loại biến động</th>
-                    <th>Người thực hiện &amp; Ghi chú</th>
+                    <th className="text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredHistory.map((item) => {
                     const ing = getIngredient(data, item.ingredientId);
+                    const storeName = getStore(data, item.storeId)?.name ?? item.storeId;
+                    const ingName = ing?.name ?? item.ingredientId;
                     return (
                       <tr key={item.id}>
                         <td>
                           <div className="font-mono font-semibold text-[var(--text)]">{item.ticketCode}</div>
                           <div className="text-[11px] text-[var(--muted)]">{formatDate(item.date)}</div>
                         </td>
-                        <td>{getStore(data, item.storeId)?.name ?? item.storeId}</td>
-                        <td>{ing?.name ?? item.ingredientId}</td>
-                        <td className="text-right tabular-nums">
-                          {formatNumber(item.proposed)} {item.unit}
+                        <td>
+                          <div className="font-medium text-[var(--text)]">{storeName}</div>
+                          <div className="text-[11px] text-[var(--muted)]">{ingName}</div>
                         </td>
-                        <td className="text-right tabular-nums text-sky-600 dark:text-sky-400 font-medium">
-                          {item.received === null ? "—" : formatNumber(item.received) + " " + item.unit}
+                        <td className="text-right tabular-nums">
+                          <div>{formatNumber(item.proposed)} {item.unit}</div>
+                          <div className="text-[11px] text-sky-600 dark:text-sky-400">
+                            Thực nhận: {item.received === null ? "—" : formatNumber(item.received) + " " + item.unit}
+                          </div>
                         </td>
                         <td className="text-right tabular-nums font-bold text-[var(--heading-color)]">
                           {formatNumber(item.totalDispatched)} {item.unit}
@@ -1083,11 +1088,19 @@ export default function DistributionPlanningPage() {
                             tone={ACTION_TONE[item.actionType]}
                           />
                         </td>
-                        <td className="max-w-[260px]">
-                          <div className="font-medium text-[var(--text)]">{item.actor}</div>
-                          <div className="text-[11px] text-[var(--muted)] truncate" title={item.note}>
-                            {item.note}
-                          </div>
+                        <td className="text-right">
+                          <RowActions
+                            label={`Thao tác ${item.ticketCode}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                          >
+                            <button
+                              type="button"
+                              className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                              onClick={() => setHistoryDetail(item)}
+                            >
+                              Xem chi tiết
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     );
@@ -1685,6 +1698,62 @@ export default function DistributionPlanningPage() {
           </div>
         </form>
       </DetailModal>
+
+      {historyDetail && (
+        <DetailModal
+          isOpen
+          onClose={() => setHistoryDetail(null)}
+          title={`Phiếu phân phối · ${historyDetail.ticketCode}`}
+          subtitle={`${formatDate(historyDetail.date)} · ${getStore(data, historyDetail.storeId)?.name ?? historyDetail.storeId}`}
+          badge={
+            <StatusPill
+              label={ACTION_LABEL[historyDetail.actionType]}
+              tone={ACTION_TONE[historyDetail.actionType]}
+            />
+          }
+          size="md"
+          footer={
+            <div className="flex justify-end">
+              <button type="button" className="btn btn-secondary" onClick={() => setHistoryDetail(null)}>
+                Đóng
+              </button>
+            </div>
+          }
+        >
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Chi nhánh</dt>
+              <dd className="font-semibold">{getStore(data, historyDetail.storeId)?.name ?? historyDetail.storeId}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Nguyên liệu</dt>
+              <dd className="font-semibold">{getIngredient(data, historyDetail.ingredientId)?.name ?? historyDetail.ingredientId}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Số lượng đề xuất</dt>
+              <dd className="tabular-nums">{formatNumber(historyDetail.proposed)} {historyDetail.unit}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Số lượng thực nhận</dt>
+              <dd className="tabular-nums text-sky-600 dark:text-sky-400 font-medium">
+                {historyDetail.received === null ? "—" : `${formatNumber(historyDetail.received)} ${historyDetail.unit}`}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Tổng đã cấp</dt>
+              <dd className="tabular-nums font-bold">{formatNumber(historyDetail.totalDispatched)} {historyDetail.unit}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Người thực hiện</dt>
+              <dd className="font-medium">{historyDetail.actor || "—"}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-[var(--muted)]">Ghi chú / Lô</dt>
+              <dd className="break-words">{historyDetail.note || "—"}</dd>
+            </div>
+          </dl>
+        </DetailModal>
+      )}
     </div>
   );
 }

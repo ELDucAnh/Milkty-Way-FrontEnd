@@ -1,6 +1,6 @@
 import { canVisit, homePath } from "../../utils/auth";
 import { loginErrorMessage, loginStaff } from "../../utils/backend-auth";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../../components/common/useToast";
 
@@ -13,10 +13,12 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [pending, setPending] = useState(false);
+  const submittingRef = useRef(false);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    if (pending) return;
+    if (pending || submittingRef.current) return;
+    submittingRef.current = true;
     setPending(true);
     try {
       await loginStaff(email, password, rememberMe);
@@ -26,6 +28,7 @@ export default function LoginPage() {
     } catch (error) {
       toast.warning(loginErrorMessage(error));
     } finally {
+      submittingRef.current = false;
       setPending(false);
     }
   }
@@ -74,6 +77,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="ten.nv@milktyway.vn"
+              maxLength={254}
               required
             />
           </div>
@@ -97,6 +101,7 @@ export default function LoginPage() {
                 className="form-input pr-10"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                maxLength={256}
                 required
               />
               <button

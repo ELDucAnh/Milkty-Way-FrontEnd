@@ -133,7 +133,7 @@ function PriceEditor({ mode, list, onClose, onReload, onSaved }: {
             });
         onSaved(result);
       }, (failure) => {
-        if (failure instanceof ApiError && failure.code === "CA_VERSION_CONFLICT") setStale(true);
+        if (failure instanceof ApiError && (failure.code === "CA_VERSION_CONFLICT" || failure.code === "CA_INVALID_STATE")) setStale(true);
       });
     })}>
       <fieldset className="grid gap-3 sm:grid-cols-2" disabled={saving || stale}>
@@ -156,7 +156,7 @@ function PriceEditor({ mode, list, onClose, onReload, onSaved }: {
             {(row.type === "variant" ? variants : values).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></label>
           {row.type === "option" && <label className="form-label">Món áp dụng<select className="form-input form-select" aria-label="Món áp dụng" value={row.productId} onChange={(event) => changeRow(row.key, { productId: event.target.value })}>
-            <option value="">Giá mặc định</option>{products.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            <option value="">Giá mặc định</option>{products.data?.filter((item) => item.type === "DRINK").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>}
           <label className="form-label">Giá (đ)<input className="form-input" type="number" required min={0} max={10000000} value={row.price} onChange={(event) => changeRow(row.key, { price: event.target.value })} /></label>
           <button type="button" className="btn btn-secondary btn-sm self-end" onClick={() => { setChanged(true); setRows((items) => items.filter((item) => item.key !== row.key)); }}>Bỏ dòng</button>
@@ -194,7 +194,7 @@ function EffectivePricesDialog({ onClose }: { onClose: () => void }) {
     </form>
     {result && <ul className="mt-3 space-y-1" aria-label="Kết quả giá hiệu lực">
       {result.variants.map((row) => <li key={row.variantId}>{row.sku} · {money(row.priceVnd)}</li>)}
-      {result.options.map((row) => <li key={row.optionValueId}>{row.code} · {money(row.priceVnd)} · {row.source === "OVERRIDE" ? "Giá riêng" : "Giá mặc định"}</li>)}
+      {result.options.map((row) => <li key={row.optionValueId}>{row.code} · {money(row.priceVnd)} · {row.source === "OVERRIDE" ? "Giá riêng" : row.source === "DEFAULT" ? "Giá mặc định" : "Chưa có giá"}</li>)}
     </ul>}
   </Modal>;
 }

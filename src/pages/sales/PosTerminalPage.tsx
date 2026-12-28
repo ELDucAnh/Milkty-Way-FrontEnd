@@ -168,6 +168,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     if (quoteInFlight.current) return "Đang cập nhật báo giá. Vui lòng thử lại.";
     if (items.length > MAX_CART_LINES) return `Giỏ hàng chỉ nhận tối đa ${MAX_CART_LINES} dòng.`;
     const { adding = false, customerPhone: nextPhone = items.length ? customerPhone : "" } = options;
+    const changingMember = options.customerPhone !== undefined;
     const nextCodes = options.promotionCodes ?? promotionCodes;
     const changingManual = options.manualDiscount !== undefined;
     const nextManual = changingManual ? options.manualDiscount ?? undefined : manualDiscount;
@@ -187,7 +188,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
     }
     quoteInFlight.current = true;
     setQuoting(true);
-    if (!adding && !changingManual) {
+    if (!adding && !changingManual && !changingMember) {
       setCart({ items, quote: null });
       setPromotionCodes(nextCodes);
     }
@@ -208,7 +209,7 @@ const salesPolicy=useInventoryQuery(getSales); const salesSettings=salesPolicy.d
       if (!options.promotionCodes && notice && notice !== (cart.quote && promotionNotice(cart.quote))) toast.info(notice);
     } catch (error) {
       const message = posOrderError(error);
-      if (adding || changingManual) return message;
+      if (adding || changingManual || changingMember) return message;
       setQuoteError(message);
       return message;
     } finally {

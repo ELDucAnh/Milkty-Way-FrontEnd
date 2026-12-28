@@ -28,9 +28,8 @@ import { canVisit, scopedBranch } from "../../utils/auth";
 import {
   formatCurrency,
   formatNumber,
-  getTodayISO,
-
 } from "../shared/formatters";
+import { vietnamToday } from "./report-api";
 import {
 
   type ExpiringLotRow,
@@ -58,7 +57,7 @@ export default function InventoryReportPage() {
   const toast = useToast();
 
   const branchScope = scopedBranch();
-  const today = getTodayISO();
+  const today = vietnamToday();
 
   const [ui, setUi] = usePageUiState<{
     branch: string;
@@ -117,11 +116,13 @@ export default function InventoryReportPage() {
     };
   }, [summary]);
 
+  const activeTab: InvTab = ui.tab === "ignored" && categorized.ignoredItems.length === 0 ? "low" : ui.tab;
+
   const filteredStockRows = useMemo(() => {
     const q = normalizeVi(ui.search.trim());
     let base: StockItemRow[] = [];
-    if (ui.tab === "low") base = categorized.lowItems;
-    else if (ui.tab === "ignored") base = categorized.ignoredItems;
+    if (activeTab === "low") base = categorized.lowItems;
+    else if (activeTab === "ignored") base = categorized.ignoredItems;
     else base = summary.stockItems;
 
     const searched = q
@@ -147,18 +148,18 @@ export default function InventoryReportPage() {
       return b.totalValue - a.totalValue;
     });
     return searched;
-  }, [categorized, ui.tab, ui.search, ui.sortBy]);
+  }, [categorized, activeTab, ui.search, ui.sortBy]);
 
   const filteredLots = useMemo(() => {
     const q = normalizeVi(ui.search.trim());
     const base: ExpiringLotRow[] =
-      ui.tab === "expired" ? categorized.expiredLots : categorized.expiringSoon;
+      activeTab === "expired" ? categorized.expiredLots : categorized.expiringSoon;
     return q
       ? base.filter((l) =>
         normalizeVi(`${l.batchId} ${l.name} ${l.warehouse}`).includes(q),
       )
       : base;
-  }, [categorized, ui.tab, ui.search]);
+  }, [categorized, activeTab, ui.search]);
 
   async function muteIngredientThreshold(row:StockItemRow) {
     const id = await summary.mute(row,"Ẩn cảnh báo từ báo cáo tồn kho");
@@ -169,7 +170,7 @@ export default function InventoryReportPage() {
 
   function restoreMuted(row:StockItemRow) {
     const rule = summary.matchingRule(row);
-    if (rule && (rule.warehouseId || window.confirm("Khôi phục cảnh báo toàn chuỗi?"))) void summary.restore(rule.id);
+    if (rule) void summary.restore(rule.id);
   }
 
   function undoLastMute() {
@@ -177,7 +178,10 @@ export default function InventoryReportPage() {
     setUndoMsg(null);
   }
 
+  const showLotsTable = activeTab === "expiring" || activeTab === "expired";
+
   function exportCsv() {
+    if (!summary.ready || (showLotsTable ? filteredLots.length === 0 : filteredStockRows.length === 0)) return;
     const header =
       "Ma NL,Ten nguyen lieu,Kho / Chi nhanh,Ton hien tai,Nguong an toan,Don vi,Gia tri ton VND,Trang thai";
     const esc = (s:string) => `"${String(s).replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
@@ -193,7 +197,7 @@ export default function InventoryReportPage() {
     a.href = url;
     a.download = `bao-cao-ton-kho-${activeBranch}-${today}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success("Đã xuất báo cáo tồn kho (.CSV).");
   }
 
@@ -202,8 +206,6 @@ export default function InventoryReportPage() {
     warning: "warning",
     danger: "danger",
   };
-
-  const showLotsTable = ui.tab === "expiring" || ui.tab === "expired";
 
   return (
     <div>
@@ -221,7 +223,7 @@ export default function InventoryReportPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={exportCsv} disabled={!summary.ready}
+            onClick={exportCsv} disabled={!summary.ready || (showLotsTable ? filteredLots.length === 0 : filteredStockRows.length === 0)}
           >
             Xuất CSV tồn kho
           </button>
@@ -312,7 +314,7 @@ export default function InventoryReportPage() {
           <PageFilterField label="Trạng thái tồn kho" wide>
             <SegmentedControl<InvTab>
               ariaLabel="Trạng thái tồn kho"
-              value={ui.tab}
+              value={activeTab}
               onChange={(next) => setUi((p) => ({ ...p, tab: next }))}
               options={[
                 {
@@ -365,9 +367,9 @@ export default function InventoryReportPage() {
           filteredStockRows.length === 0 ? (
             <EmptyState
               title="Không có mặt hàng nào trong mục lọc này."
-              actionLabel={ui.tab !== "all" ? "Xem tất cả tồn kho" : undefined}
+              actionLabel={activeTab !== "all" ? "Xem tất cả tồn kho" : undefined}
               onAction={
-                ui.tab !== "all"
+                activeTab !== "all"
                   ? () => setUi((p) => ({ ...p, tab: "all" }))
                   : undefined
               }
@@ -480,13 +482,22 @@ export default function InventoryReportPage() {
                               />
                             )}
                             {canMute && row.ignored && (summary.admin || summary.matchingRule(row)?.warehouseId) && (
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                onClick={() => restoreMuted(row)}
-                              >
-                                Khôi phục
-                              </button>
+                              summary.matchingRule(row)?.warehouseId ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => restoreMuted(row)}
+                                >
+                                  Khôi phục
+                                </button>
+                              ) : (
+                                <ConfirmInline
+                                  triggerLabel="Khôi phục"
+                                  confirmText="Khôi phục cảnh báo toàn chuỗi?"
+                                  tone="primary"
+                                  onConfirm={() => restoreMuted(row)}
+                                />
+                              )
                             )}
                           </div>
                         </td>

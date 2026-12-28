@@ -57,7 +57,7 @@ export default function RowActions({ label, className, children }: {
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>⋯</button>
     {open && createPortal(
       <div ref={menu} id={id} role="group" aria-label={label}
-        className="fixed z-50 w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl text-left text-xs overflow-y-auto"
+        className="fixed z-[200] w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl text-left text-xs overflow-y-auto"
         onClick={event => {
           event.stopPropagation();
           if (event.target instanceof Element && event.target.closest("button")) {

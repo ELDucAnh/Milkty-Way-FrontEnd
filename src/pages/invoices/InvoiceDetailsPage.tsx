@@ -2,8 +2,8 @@ import { getGeneral } from "../settings/chain-settings";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import "./invoice-print.css";
 import { useCallback, useRef, useState } from "react";
-import { canIssue, issueInvoice, loadBill, loadIssuedInvoice } from "./invoice-api";
-import { ConfirmInline } from "../../components/shared/ui-kit";
+import { canIssue, issueInvoice, loadBill, loadIssuedInvoice, type InvoiceBuyerInput } from "./invoice-api";
+import Modal from "../../components/common/Modal";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import { useToast } from "../../components/common/useToast";
@@ -31,18 +31,33 @@ export default function InvoiceDetailsPage() {
   const toast = useToast();
   const issueLock = useRef(false);
   const [issuing, setIssuing] = useState(false);
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [issueError, setIssueError] = useState("");
+  const [buyerForm, setBuyerForm] = useState({ name: "", taxCode: "", address: "", email: "" });
 
-  async function issue() {
+  async function issue(buyer?: InvoiceBuyerInput) {
     if (issueLock.current || !backendOrder || invoice || backendBill.loading || !canIssue(backendOrder)) return;
+    const taxCode = buyer?.taxCode?.trim() || "";
+    if (taxCode && !/^[0-9]{10}([0-9]{3})?$/.test(taxCode)) {
+      setIssueError("Mã số thuế phải gồm 10 hoặc 13 chữ số.");
+      return;
+    }
     issueLock.current = true;
     setIssuing(true);
+    setIssueError("");
     try {
-      const saved = await issueInvoice(backendOrder.id);
+      const saved = await issueInvoice(backendOrder.id, {
+        name: buyer?.name?.trim() || null,
+        taxCode: taxCode || null,
+        address: buyer?.address?.trim() || null,
+        email: buyer?.email?.trim() || null,
+      });
+      setIssueOpen(false);
       toast.success(`Đã phát hành hóa đơn ${saved.code}.`);
-    } catch (error) {
-      toast.error(orderReadError(error));
-    } finally {
       backendBill.reload();
+    } catch (error) {
+      setIssueError(orderReadError(error));
+    } finally {
       setIssuing(false);
       issueLock.current = false;
     }
@@ -153,10 +168,23 @@ export default function InvoiceDetailsPage() {
             {issuedId ? "Danh sách hóa đơn" : "Danh sách đơn"}
           </Link>
           {!invoice && !backendBill.loading && canIssue(backendOrder) && (
-            issuing ? <button className="btn btn-primary" disabled>Đang phát hành…</button> :
-              <ConfirmInline key={backendOrder.id} triggerLabel="Phát hành hóa đơn"
-                triggerClassName="btn btn-primary" confirmText={`Phát hành cho ${backendOrder.code}?`}
-                onConfirm={issue} />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={issuing}
+              onClick={() => {
+                setIssueError("");
+                setBuyerForm({
+                  name: backendOrder.customer?.name || backendOrder.recipient?.name || "",
+                  taxCode: "",
+                  address: backendOrder.recipient?.address || "",
+                  email: "",
+                });
+                setIssueOpen(true);
+              }}
+            >
+              {issuing ? "Đang phát hành…" : "Phát hành hóa đơn"}
+            </button>
           )}
           <div className="inline-flex rounded-lg shadow-sm border border-[var(--border)] overflow-hidden">
             <button
@@ -183,20 +211,6 @@ export default function InvoiceDetailsPage() {
               In K57
             </button>
           </div>
-          <button type="button" className="btn btn-secondary" disabled title="Chưa hỗ trợ in phiếu pha">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M9 11l3 3L22 4" />
-              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-            </svg>
-            In Phiếu Pha (KOT)
-          </button>
-          <button type="button" className="btn btn-primary" disabled title="Chưa hỗ trợ gửi hóa đơn điện tử">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-              <polyline points="22,6 12,13 2,6" />
-            </svg>
-            Gửi Cho Khách
-          </button>
           {canProcessOrder(backendOrder) && (
             <button type="button" className="btn btn-secondary" disabled={backendBill.loading} onClick={() => {
               setProcessingCode(orderId);
@@ -226,8 +240,8 @@ export default function InvoiceDetailsPage() {
             <div className="h-4 w-px bg-[var(--border)] hidden sm:block" />
             <div>
               <span className="text-[var(--muted)]">Ca: </span>
-              <span className="font-semibold text-[var(--text)]">
-                {backendOrder.shiftId ?? "—"}
+              <span className="font-semibold text-[var(--text)] font-mono">
+                {backendOrder.shiftId ? `#${backendOrder.shiftId.slice(0, 8)}` : "—"}
               </span>
             </div>
             <div className="h-4 w-px bg-[var(--border)] hidden sm:block" />
@@ -342,19 +356,22 @@ export default function InvoiceDetailsPage() {
               <span className="font-semibold text-[var(--text)]">{formatCurrency(subtotal)}</span>
             </div>
             {discount > 0 && (
-              <div className="flex justify-between text-[13px] text-emerald-600 font-semibold">
-                <span>Ưu đãi chiết khấu:</span>
-                <span>−{formatCurrency(discount)}</span>
+              <div className="space-y-0.5">
+                <div className="flex justify-between text-[13px] text-emerald-600 font-semibold">
+                  <span>Ưu đãi chiết khấu:</span>
+                  <span>−{formatCurrency(discount)}</span>
+                </div>
+                {backendOrder.manualDiscount && (
+                  <div className="text-[11px] text-[var(--muted)] text-right break-words">
+                    Giảm thủ công {backendOrder.manualDiscount.percent}% · {backendOrder.manualDiscount.reason}
+                  </div>
+                )}
               </div>
             )}
             {backendOrder.channel === "ONLINE" && <div className="flex justify-between text-[13px]">
               <span className="text-[var(--muted)]">Phí giao hàng:</span>
               <span className="font-semibold text-[var(--text)]">{formatCurrency(invoice?.shippingFeeVnd ?? backendOrder.shippingFeeVnd)}</span>
             </div>}
-            <div className="flex justify-between text-[13px]">
-              <span className="text-[var(--muted)]">Thuế VAT:</span>
-              <span className="font-semibold text-[var(--text)]">—</span>
-            </div>
             <div className="flex justify-between text-lg font-extrabold border-t-2 border-[var(--border)] pt-2.5 mt-1">
               <span className="text-[var(--text)]">Tổng Thanh Toán:</span>
               <span className="text-[var(--primary)] text-xl">{formatCurrency(total)}</span>
@@ -394,6 +411,42 @@ export default function InvoiceDetailsPage() {
       </div>
       {processingCode === orderId && <SalesOrderDialog key={orderId} detail={{ ...backendBill, data: backendOrder }} actionsOnly
         onClose={() => setProcessingCode(undefined)} />}
+      {issueOpen && (
+        <Modal isOpen title={`Phát hành hóa đơn · ${backendOrder.code}`} onClose={() => !issuing && setIssueOpen(false)}>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void issue(buyerForm);
+            }}
+          >
+            <p className="text-xs text-[var(--muted)]">Thông tin người mua không bắt buộc (chỉ điền nếu khách cần xuất theo tên công ty / mã số thuế).</p>
+            <fieldset className="space-y-3" disabled={issuing}>
+              <label className="form-label">
+                Tên người mua / Công ty
+                <input className="form-input mt-1" maxLength={200} value={buyerForm.name} onChange={(e) => setBuyerForm((cur) => ({ ...cur, name: e.target.value }))} />
+              </label>
+              <label className="form-label">
+                Mã số thuế (10 hoặc 13 chữ số)
+                <input className="form-input mt-1" maxLength={13} placeholder="VD: 0312345678" value={buyerForm.taxCode} onChange={(e) => setBuyerForm((cur) => ({ ...cur, taxCode: e.target.value }))} />
+              </label>
+              <label className="form-label">
+                Địa chỉ
+                <input className="form-input mt-1" maxLength={300} value={buyerForm.address} onChange={(e) => setBuyerForm((cur) => ({ ...cur, address: e.target.value }))} />
+              </label>
+              <label className="form-label">
+                Email nhận thông tin
+                <input type="email" className="form-input mt-1" maxLength={254} value={buyerForm.email} onChange={(e) => setBuyerForm((cur) => ({ ...cur, email: e.target.value }))} />
+              </label>
+              {issueError && <p role="alert" className="text-xs text-[var(--danger)]">{issueError}</p>}
+            </fieldset>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="btn btn-secondary" disabled={issuing} onClick={() => setIssueOpen(false)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={issuing}>{issuing ? "Đang phát hành…" : "Xác nhận phát hành"}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

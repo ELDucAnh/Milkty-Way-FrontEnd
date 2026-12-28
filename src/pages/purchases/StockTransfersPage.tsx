@@ -6,6 +6,8 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
+import RowActions from "../../components/common/RowActions";
+import { DetailModal } from "../../components/shared/ui-kit";
 import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
 import KpiIcon from "../shared/KpiIcon";
@@ -91,6 +93,7 @@ export default function StockTransfersPage() {
     status: "all",
   });
   const [createOpen, setCreateOpen] = useState(false);
+  const [detailTicket, setDetailTicket] = useState<AllocationTicket | null>(null);
   const [receiveTicket, setReceiveTicket] = useState<AllocationTicket | null>(null);
   const [receiveLines, setReceiveLines] = useState<Record<string, string>>({});
   const [receiveReason, setReceiveReason] = useState("");
@@ -415,126 +418,154 @@ export default function StockTransfersPage() {
           <h2 className="font-bold">Phiếu cấp phát theo ngày và ca</h2>
         </div>
         <DataTable>
-          <table className="w-full min-w-[1250px] text-sm text-left">
+          <table className="w-full text-sm text-left">
             <thead className="bg-[var(--background)] text-[var(--muted)]">
               <tr>
                 {[
                   "Mã phiếu",
-                  "Nguồn",
-                  "Cửa hàng nhận",
+                  "Nguồn → Cửa hàng",
                   "Ngày / ca",
-                  "Mẻ / nguyên liệu",
-                  "Đề xuất",
-                  "Thực cấp",
-                  "Thực nhận",
-                  "Giao / nhận",
+                  "Số dòng / hàng",
                   "Trạng thái",
                   "Thao tác",
                 ].map((label) => (
-                  <th key={label} className="px-3 py-3 font-semibold whitespace-nowrap">
+                  <th key={label} className={`px-3 py-3 font-semibold whitespace-nowrap${label === "Thao tác" ? " text-center w-20" : ""}`}>
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((ticket) => (
-                <tr key={ticket.id} className="border-t border-[var(--border)]">
-                  <td className="px-3 py-3 font-semibold">
-                    {ticket.code}
-                    <div className="text-xs text-[var(--muted)]">
-                      {ticket.planId ? `KH liên kết` : "Cấp phát thủ công"}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    {data.sources.find((w) => w.id === ticket.sourceId)?.name ?? ticket.sourceId}
-                  </td>
-                  <td className="px-3 py-3">
-                    {getStore(data, ticket.storeId)?.code} ·{" "}
-                    {getStore(data, ticket.storeId)?.name ?? ticket.storeId}
-                  </td>
-                  <td className="px-3 py-3">
-                    {formatDate(ticket.date)}
-                    <div>{ticket.shift}</div>
-                  </td>
-                  <td className="px-3 py-3">
-                    {ticket.lines.map((line) => (
-                      <div key={line.id}>
-                        {line.batchId} · {getIngredient(data, line.ingredientId)?.name}
-                      </div>
-                    ))}
-                  </td>
-                  <td className="px-3 py-3">
-                    {ticket.lines.map((line) => (
-                      <div key={line.id}>
-                        {line.proposedQuantity} {line.unit}
-                      </div>
-                    ))}
-                  </td>
-                  <td className="px-3 py-3">
-                    {ticket.lines.map((line) => (
-                      <div key={line.id}>{line.sentQuantity ? `${line.sentQuantity} ${line.unit}` : "—"}</div>
-                    ))}
-                  </td>
-                  <td className="px-3 py-3">
-                    {ticket.lines.map((line) => (
-                      <div key={line.id}>
-                        {line.receivedQuantity == null ? "—" : `${line.receivedQuantity} ${line.unit}`}
-
-                        {line.shortQuantity != null && line.shortQuantity > 0 && (
-                            <div className="text-xs text-[var(--danger)]">
-                              Thiếu {line.shortQuantity} {line.unit}
-                            </div>
-                          )}
-                      </div>
-                    ))}
-                  </td>
-                  <td className="px-3 py-3">
-                    Giao: {ticket.sender}
-                    <div>Nhận: {ticket.receiver}</div>
-                    {ticket.resolvedAt && <div>Xử lý: {ticket.resolver}</div>}
-                  </td>
-                  <td className="px-3 py-3">
-                    <Badge variant={STATUS_VARIANT[ticket.status]}>{STATUS_LABEL[ticket.status]}</Badge>
-                    {ticket.discrepancyReason && (
-                      <div className="text-xs text-[var(--danger)]">{ticket.discrepancyReason}</div>
-                    )}
-                    {ticket.discrepancyResolution && (
-                      <div className="text-xs text-[var(--muted)]">Đã xử lý · {ticket.discrepancyResolution}</div>
-                    )}
-                  </td>
-                  <td className="px-3 py-3">
-                    {ticket.status === "draft" && canDispatch && inScope(ticket.sourceId) && (
-                      <button
-                        disabled={busy}
-                        className="btn btn-secondary"
-                        onClick={() => requestDispatch(ticket)}
-                      >
-                        Gửi chờ xuất
-                      </button>
-                    )}
-                    {ticket.status === "pending-dispatch" && canDispatch && inScope(ticket.sourceId) && (
-                      <button disabled={busy} className="btn btn-primary" onClick={() => dispatch(ticket)}>
-                        Xuất giao
-                      </button>
-                    )}
-                    {ticket.status === "in-transit" && canReceive && inScope(ticket.storeId) && (
-                      <button disabled={busy} className="btn btn-primary" onClick={() => openReceive(ticket)}>
-                        Xác nhận nhận
-                      </button>
-                    )}
-                    {ticket.status === "discrepancy" && canResolve && inScope(ticket.storeId) && (
-                      <button disabled={busy} className="btn btn-primary" onClick={() => openReceive(ticket)}>
-                        Xử lý chênh lệch
-                      </button>
-                    )}
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--muted)]">
+                    Không có phiếu cấp phát phù hợp.
                   </td>
                 </tr>
-              ))}
+              ) : rows.map((ticket) => {
+                const sourceName = data.sources.find((w) => w.id === ticket.sourceId)?.name ?? ticket.sourceId;
+                const dest = getStore(data, ticket.storeId);
+                const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
+                return (
+                  <tr key={ticket.id} className="border-t border-[var(--border)]">
+                    <td className="px-3 py-3">
+                      <button type="button" className="font-semibold text-[var(--primary)] hover:underline" onClick={() => setDetailTicket(ticket)}>
+                        {ticket.code}
+                      </button>
+                      <div className="text-xs text-[var(--muted)]">
+                        {ticket.planId ? "KH liên kết" : "Cấp phát thủ công"}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div>{sourceName}</div>
+                      <div className="text-xs text-[var(--muted)]">→ {dest?.code} · {dest?.name ?? ticket.storeId}</div>
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <div>{formatDate(ticket.date)}</div>
+                      <div className="text-xs text-[var(--muted)]">{ticket.shift}</div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-semibold">{ticket.lines.length} dòng</div>
+                      <div className="text-xs text-[var(--muted)] truncate max-w-[200px]">
+                        {ticket.lines.map((l) => getIngredient(data, l.ingredientId)?.name).filter(Boolean).join(", ")}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <Badge variant={STATUS_VARIANT[ticket.status]}>{STATUS_LABEL[ticket.status]}</Badge>
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      <RowActions
+                        label={`Thao tác ${ticket.code}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                      >
+                        <button type="button" className={menuItem} onClick={() => setDetailTicket(ticket)}>
+                          Xem chi tiết
+                        </button>
+                        {ticket.status === "draft" && canDispatch && inScope(ticket.sourceId) && (
+                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => requestDispatch(ticket)}>
+                            Gửi chờ xuất
+                          </button>
+                        )}
+                        {ticket.status === "pending-dispatch" && canDispatch && inScope(ticket.sourceId) && (
+                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => dispatch(ticket)}>
+                            Xuất giao
+                          </button>
+                        )}
+                        {ticket.status === "in-transit" && canReceive && inScope(ticket.storeId) && (
+                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => openReceive(ticket)}>
+                            Xác nhận nhận
+                          </button>
+                        )}
+                        {ticket.status === "discrepancy" && canResolve && inScope(ticket.storeId) && (
+                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--danger)]`} onClick={() => openReceive(ticket)}>
+                            Xử lý chênh lệch
+                          </button>
+                        )}
+                      </RowActions>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </DataTable>
       </section>
+      {detailTicket && (
+        <DetailModal
+          isOpen
+          size="lg"
+          title={`Chi tiết phiếu cấp phát ${detailTicket.code}`}
+          subtitle={`${formatDate(detailTicket.date)} · ${detailTicket.shift}`}
+          onClose={() => setDetailTicket(null)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setDetailTicket(null)}>Đóng</button>
+            </div>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div><dt className="text-xs text-[var(--muted)]">Kho nguồn</dt><dd className="font-medium">{data.sources.find((w) => w.id === detailTicket.sourceId)?.name ?? detailTicket.sourceId}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Cửa hàng nhận</dt><dd className="font-medium">{getStore(data, detailTicket.storeId)?.code} · {getStore(data, detailTicket.storeId)?.name ?? detailTicket.storeId}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Giao / Nhận</dt><dd>Giao: {detailTicket.sender} · Nhận: {detailTicket.receiver}{detailTicket.resolvedAt ? ` · Xử lý: ${detailTicket.resolver}` : ""}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Trạng thái</dt><dd><Badge variant={STATUS_VARIANT[detailTicket.status]}>{STATUS_LABEL[detailTicket.status]}</Badge></dd></div>
+              {detailTicket.discrepancyReason && (
+                <div className="sm:col-span-2"><dt className="text-xs text-[var(--muted)]">Lý do chênh lệch</dt><dd className="text-[var(--danger)]">{detailTicket.discrepancyReason}</dd></div>
+              )}
+              {detailTicket.discrepancyResolution && (
+                <div className="sm:col-span-2"><dt className="text-xs text-[var(--muted)]">Kết quả xử lý</dt><dd>{detailTicket.discrepancyResolution}</dd></div>
+              )}
+            </dl>
+            <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[var(--background)] text-[var(--muted)]">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Mẻ / Nguyên liệu</th>
+                    <th className="px-3 py-2 font-semibold text-right">Đề xuất</th>
+                    <th className="px-3 py-2 font-semibold text-right">Thực cấp</th>
+                    <th className="px-3 py-2 font-semibold text-right">Thực nhận</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailTicket.lines.map((line) => (
+                    <tr key={line.id} className="border-t border-[var(--border)]">
+                      <td className="px-3 py-2">{line.batchId} · {getIngredient(data, line.ingredientId)?.name}</td>
+                      <td className="px-3 py-2 text-right">{line.proposedQuantity} {line.unit}</td>
+                      <td className="px-3 py-2 text-right">{line.sentQuantity ? `${line.sentQuantity} ${line.unit}` : "—"}</td>
+                      <td className="px-3 py-2 text-right">
+                        {line.receivedQuantity == null ? "—" : `${line.receivedQuantity} ${line.unit}`}
+                        {line.shortQuantity != null && line.shortQuantity > 0 && (
+                          <div className="text-[var(--danger)]">Thiếu {line.shortQuantity} {line.unit}</div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </DetailModal>
+      )}
       <Modal
         isOpen={createOpen}
         title="Tạo phiếu cấp phát theo ca"

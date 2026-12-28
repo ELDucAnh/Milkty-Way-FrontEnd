@@ -186,8 +186,9 @@ export default function Sidebar({ mobileOpen, onNavigate, collapsed = false }: S
     }),
   })).filter(section => section.entries.length > 0);
 
+  const targetHome = canVisit(homePath()) ? homePath() : "/profile";
   return <aside id="sidebar" className={`${mobileOpen ? "mobile-open" : ""} ${collapsed ? "collapsed" : ""}`} aria-label="Thanh điều hướng chính">
-    <NavLink onClick={onNavigate} end to={homePath()} id="sidebar-logo" className="flex items-center h-16 px-4 border-b" style={{ "borderColor": "var(--border)", "flexShrink": "0", "textDecoration": "none", "transition": "background 0.15s" }}>
+    <NavLink onClick={onNavigate} end to={targetHome} id="sidebar-logo" className="flex items-center h-16 px-4 border-b" style={{ "borderColor": "var(--border)", "flexShrink": "0", "textDecoration": "none", "transition": "background 0.15s" }}>
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex-shrink-0 w-10 h-10 flex items-center justify-center" style={{ "background": "linear-gradient(135deg,#22B573 0%,#16A34A 100%)", "borderRadius": "12px", "boxShadow": "0 2px 8px rgba(34,181,115,0.3)" }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -233,7 +234,7 @@ export default function Sidebar({ mobileOpen, onNavigate, collapsed = false }: S
 
     <div id="sidebar-user" className="p-3 border-t" style={{ "borderColor": "var(--border)", "flexShrink": "0" }}>
       <NavLink onClick={onNavigate} end to="/profile" className="flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--background)] transition-colors" style={{ "textDecoration": "none" }}>
-        <div className="flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold text-sm" style={{ "background": "var(--primary)" }}>{user.name.split(" ").slice(-2).map(part => part[0]).join("").toUpperCase()}</div>
+        <div className="flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold text-sm" style={{ "background": "var(--primary)" }}>{user.name.trim().split(/\s+/).slice(-2).map(part => part[0] ?? "").join("").toUpperCase()}</div>
         <div className="sidebar-label min-w-0">
           <div style={{ "fontSize": "13px", "fontWeight": "600", "color": "var(--text)", "whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis" }}>{user.name}</div>
           <div style={{ "fontSize": "11px", "color": "var(--muted)" }}>{user.roleLabel}</div>

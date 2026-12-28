@@ -1,5 +1,5 @@
 import { useToast } from "../../components/common/useToast";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { canVisit } from "../../utils/auth";
 import { staffRequest } from "../../utils/backend-auth";
@@ -39,6 +39,9 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
     return { rows, total, unreadCount: response.unreadCount ?? 0 };
   }, [staffId, expanded]);
   const { data, error, loading, reload } = useInventoryQuery(load, staffError, true);
+  const lastGoodRef = useRef<typeof data>(null);
+  if (data) lastGoodRef.current = data;
+  const stableData = data ?? (error ? lastGoodRef.current : null);
   const toast = useToast();
   const { run, busy } = useStaffAction(reload);
   useEffect(() => {
@@ -49,7 +52,7 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
       window.removeEventListener("milktyway:inbox", reload);
     };
   }, [reload]);
-  const rows = (data?.rows ?? []).map((n) => ({
+  const rows = (stableData?.rows ?? []).map((n) => ({
     ...n,
     time: formatDateTime(n.createdAt),
     unread: !n.readAt,
@@ -87,7 +90,13 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
   }
   function bulk(action: "READ" | "ARCHIVE_READ") {
     void run(async () => {
-      await writeOperation("/notifications/inbox", "POST", { action, before: new Date().toISOString() });
+      const timestamps = (stableData?.rows ?? [])
+        .map((n) => Date.parse(n.createdAt))
+        .filter((t) => Number.isFinite(t));
+      const before = timestamps.length
+        ? new Date(Math.max(...timestamps)).toISOString()
+        : new Date(Date.now() - 5000).toISOString();
+      await writeOperation("/notifications/inbox", "POST", { action, before });
       reload();
       toast.success(action === "ARCHIVE_READ" ? "Đã xóa tin nhắn đã đọc." : "Đã đánh dấu tất cả đã đọc.");
     });
@@ -97,8 +106,8 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
     error,
     loading,
     reload,
-    unreadCount: data?.unreadCount ?? 0,
-    total: data?.total ?? 0,
+    unreadCount: stableData?.unreadCount ?? 0,
+    total: stableData?.total ?? 0,
     busy,
     open,
     bulk,

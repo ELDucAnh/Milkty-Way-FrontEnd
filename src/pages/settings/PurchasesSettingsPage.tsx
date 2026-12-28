@@ -27,7 +27,7 @@ export default function PurchasesSettingsPage() {
 
       <InventoryError message={settings.error} retry={settings.reload} />
       {settings.loading && <p role="status">Đang tải cấu hình…</p>}
-      {value && <form onSubmit={event => {
+      {value && <form key={settings.data?.lockVersion ?? "new"} onSubmit={event => {
         event.preventDefault();
         const error = changed ? receivingScheduleError(changed) : "";
         setScheduleError(error);

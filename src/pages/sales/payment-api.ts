@@ -12,6 +12,9 @@ export type Refund = {
 export type Payment = OrderDetail["payments"][number] & {
   orderId: string; shiftId: string | null; createdAt: string; expiresAt: string | null;
   failureReason: string | null;
+  checkoutUrl?: string | null;
+  qrContent?: string | null;
+  qrDataUrl?: string | null;
 };
 export type PaymentHistory = Payment & { refunds: Refund[] };
 export type Reconciliation = {
@@ -70,10 +73,18 @@ type Attempt<T> = { key: string; input: T };
 const storageKey = (path: string) => `milktyway.payment.v1:${getBackendStaff()?.id}:${path}`;
 const refundPath = (id: string) => `/payments/${id}/refunds`;
 export function pendingRefund(id: string): Attempt<RefundInput> | null {
-  return JSON.parse(sessionStorage.getItem(storageKey(refundPath(id))) ?? "null");
+  try {
+    return JSON.parse(sessionStorage.getItem(storageKey(refundPath(id))) ?? "null");
+  } catch {
+    return null;
+  }
 }
 export function pendingCreation(orderId: string): Attempt<CreateInput> | null {
-  return JSON.parse(sessionStorage.getItem(storageKey(`/orders/${orderId}/payments`)) ?? "null");
+  try {
+    return JSON.parse(sessionStorage.getItem(storageKey(`/orders/${orderId}/payments`)) ?? "null");
+  } catch {
+    return null;
+  }
 }
 
 // A lost response must be replayed with the original actor, payload and key, even after reload.

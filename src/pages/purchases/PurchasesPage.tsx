@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import RowActions from "../../components/common/RowActions";
 import PurchaseDetails from "./PurchaseDetails";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -150,22 +151,18 @@ export default function PurchasesPage() {
           </div>
         </div>
         <DataTable>
-          <table className="w-full min-w-[1000px] text-sm text-left">
+          <table className="w-full text-sm text-left">
             <thead className="bg-[var(--background)] text-[var(--muted)]">
               <tr>
                 {[
                   "Mã PO",
                   "Nhà cung cấp",
-                  "Ngày đặt",
-                  "Dự kiến giao",
-                  "Kho nhận",
-                  "Dòng hàng",
-                  "Đặt / nhận",
+                  "Ngày đặt / Dự kiến",
                   "Tổng tiền",
                   "Trạng thái",
                   "Thao tác",
                 ].map((label) => (
-                  <th key={label} className="px-3 py-3 font-semibold whitespace-nowrap">
+                  <th key={label} className={`px-3 py-3 font-semibold whitespace-nowrap${label === "Thao tác" ? " text-center w-20" : ""}`}>
                     {label}
                   </th>
                 ))}
@@ -174,53 +171,58 @@ export default function PurchasesPage() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-[var(--muted)]">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--muted)]">
                     Không có đơn mua phù hợp.
                   </td>
                 </tr>
               ) : (
                 rows.map((order) => {
                   const receivedStatus = order.status;
+                  const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
                   return (
                     <tr key={order.id} className="border-t border-[var(--border)]">
-                      <td className="px-3 py-3 font-semibold">{order.code}</td>
-                      <td className="px-3 py-3">{order.supplier}</td>
-                      <td className="px-3 py-3">{formatDate(order.orderDate)}</td>
-                      <td className="px-3 py-3">{formatDate(order.expectedDelivery)}</td>
-                      <td className="px-3 py-3">Kho tổng</td>
-                      <td className="px-3 py-3">{order.lines.length}</td>
                       <td className="px-3 py-3">
-                        {order.lines
-                          .reduce((sum, line) => sum + line.orderedQuantity, 0)
-                          .toLocaleString("vi-VN")}{" "}
-                        /{" "}
-                        {order.lines
-                          .reduce((sum, line) => sum + line.receivedQuantity, 0)
-                          .toLocaleString("vi-VN")}
+                        <button type="button" className="font-semibold text-[var(--primary)] hover:underline" disabled={busy} onClick={() => setDetailId(order.id)}>
+                          {order.code}
+                        </button>
+                        <div className="text-xs text-[var(--muted)]">{order.lines.length} dòng · Kho tổng</div>
                       </td>
-                      <td className="px-3 py-3">{formatCurrency(order.total)}</td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3">{order.supplier}</td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div>{formatDate(order.orderDate)}</div>
+                        <div className="text-xs text-[var(--muted)]">Giao: {formatDate(order.expectedDelivery)}</div>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap font-semibold">{formatCurrency(order.total)}</td>
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <Badge
                           variant={
                             receivedStatus === "RECEIVED"
                               ? "success"
                               : receivedStatus === "PARTIAL"
                                 ? "info"
-                                : receivedStatus === "DRAFT"
-                                  ? "gray"
-                                  : "warning"
+                                : receivedStatus === "CANCELLED"
+                                  ? "danger"
+                                  : receivedStatus === "DRAFT"
+                                    ? "gray"
+                                    : "warning"
                           }
                         >
                           {STATUS_LABEL[receivedStatus]}
                         </Badge>
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex flex-wrap gap-2">
-                          <button className="btn btn-secondary" disabled={busy} onClick={() => setDetailId(order.id)}>Chi tiết</button>
+                      <td className="px-3 py-3 text-center">
+                        <RowActions
+                          label={`Thao tác ${order.code}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                        >
+                          <button type="button" className={menuItem} disabled={busy} onClick={() => setDetailId(order.id)}>
+                            Xem chi tiết
+                          </button>
                           {manage && receivedStatus === "DRAFT" && (
                             <button
+                              type="button"
                               disabled={busy}
-                              className="btn btn-secondary"
+                              className={`${menuItem} text-[var(--primary)]`}
                               onClick={() => run(() => placeOrder(order.source), "Đã đặt hàng")}
                             >
                               Xác nhận đặt
@@ -228,13 +230,14 @@ export default function PurchasesPage() {
                           )}
                           {receive && ["PLACED", "PARTIAL"].includes(receivedStatus) && (
                             <button
-                              className="btn btn-secondary"
+                              type="button"
+                              className={`${menuItem} text-[var(--primary)]`}
                               onClick={() => navigate("/purchases/receipts?order=" + order.id)}
                             >
-                              Kiểm nhận
+                              Kiểm nhận hàng
                             </button>
                           )}
-                        </div>
+                        </RowActions>
                       </td>
                     </tr>
                   );

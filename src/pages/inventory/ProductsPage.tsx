@@ -30,6 +30,7 @@ import {
 import {
   can,
   canAtBranch,
+  canVisit,
   isCashier,
   isManager,
   isWarehouse,
@@ -131,7 +132,7 @@ export default function ProductsPage() {
     (branchScope
       ? canAtBranch("product.lockAtBranch", branchScope)
       : can("product.lockAtBranch"));
-  const canAdminLock = !branchScope && can("product.manage");
+  const canAdminLock = !branchScope && canOperate("catalog.branchAvailability");
   const canReportShortage =
     (isCashier() || isWarehouse()) && can("order.reportShortage");
 
@@ -311,6 +312,9 @@ export default function ProductsPage() {
         </div>
 
         <div className="page-header-actions">
+          {canVisit("/inventory/price-lists") && (
+            <Link className="btn btn-secondary" to="/inventory/price-lists">Bảng giá</Link>
+          )}
           {canManageProducts && (
             <Link className="btn btn-secondary" to="/inventory/option-groups">Quản lý tùy chọn</Link>
           )}
@@ -336,7 +340,7 @@ export default function ProductsPage() {
             setCheckedIds([]);
           }}
           stores={data.stores}
-          allLabel="Toàn chuỗi (12 CN)"
+          allLabel={`Toàn chuỗi (${data.stores.length} CN)`}
           info={<InfoTip
               title="Quy tắc thực đơn theo chi nhánh"
             summary="Mặc định mỗi chi nhánh chỉ thấy các món đang mở bán tại quầy của mình. Món đang tạm khóa được ẩn đi để tránh nhầm lẫn, bật 'Hiện món tạm khóa' để kiểm tra."
@@ -704,10 +708,17 @@ export default function ProductsPage() {
                         >
                           <button
                             type="button"
+                            onClick={() => navigate(`/inventory/products/${encodeURIComponent(product.id)}`)}
+                            className="w-full rounded-lg px-2.5 py-1.5 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
+                          >
+                            Mở cấu hình &amp; chi tiết
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setSelected(product)}
                             className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--background)]"
                           >
-                            Xem chi tiết
+                            Xem nhanh
                           </button>
                           {canManageProducts && (
                             <button
@@ -841,15 +852,27 @@ export default function ProductsPage() {
         footer={
           selected && (
             <>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const id = selected.id;
+                  setSelected(null);
+                  navigate(`/inventory/products/${encodeURIComponent(id)}`);
+                }}
+              >
+                Mở cấu hình &amp; chi tiết
+              </button>
               {canReportShortage && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-secondary btn-sm"
                   onClick={() => {
-                    toast.warning(
-                      `Đã gửi cảnh báo món "${selected.name}" hết nguyên liệu cho Quản lý!`,
+                    toast.info(
+                      `Chuyển sang mục Nguyên liệu để gửi báo thiếu chính thức cho món "${selected.name}".`,
                     );
                     setSelected(null);
+                    navigate("/stores/ingredients");
                   }}
                 >
                   Báo hết NL cho quản lý

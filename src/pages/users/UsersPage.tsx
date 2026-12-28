@@ -1,5 +1,6 @@
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import RowActions from "../../components/common/RowActions";
 import { branchTerminal } from "../../utils/branch-terminal";
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -14,7 +15,7 @@ import { listShifts, type ShiftRecord } from "../sales/payment-api";
 import RosterButton from "./RosterButton";
 import { formatDateTime } from "../../utils/format";
 import { InventoryError, useInventoryQuery, useInventorySave } from "../inventory/inventory-ui";
-import { scopedBranch } from "../../utils/auth";
+import { canVisit, scopedBranch } from "../../utils/auth";
 import { loadStaffProfile, type Profile } from "./StaffProfile";
 import { staffError, useStaffAction } from "../shared/useStaffAction";
 import { ApiError, getBackendStaff } from "../../utils/backend-auth";
@@ -286,12 +287,19 @@ export default function UsersPage() {
         </div>
         <div className="page-header-actions">
           <RosterButton management />
-          <Link to="/users/roles" className="btn btn-secondary">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            </svg>
-            Phân Quyền Vai Trò
-          </Link>
+          {canVisit("/users/operations") && (
+            <Link to="/users/operations" className="btn btn-secondary">
+              Phân công &amp; Vận hành TK
+            </Link>
+          )}
+          {canVisit("/users/roles") && (
+            <Link to="/users/roles" className="btn btn-secondary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              Phân Quyền Vai Trò
+            </Link>
+          )}
           {canAddEmployee && (<button
             type="button"
             className="btn btn-primary"
@@ -420,25 +428,17 @@ export default function UsersPage() {
               <caption className="sr-only">Danh sách nhân sự chuỗi MilktyWay</caption>
               <thead>
                 <tr>
-                  <th className="w-10">
-                    <input type="checkbox" aria-label="Chọn tất cả" />
-                  </th>
                   <th>Nhân Viên</th>
-                  <th>Mã Nhân Sự</th>
-                  <th>Vai Trò Nghiệp Vụ</th>
-                  <th>Chi Nhánh Công Tác</th>
-                  <th>Thông Tin Liên Hệ</th>
-                  <th className="text-center">Trạng Thái Ca</th>
-                  <th>Tài khoản</th>
-                  <th>Thao Tác</th>
+                  <th>Mã NV</th>
+                  <th>Vai Trò</th>
+                  <th>Chi Nhánh</th>
+                  <th>Tài khoản &amp; Ca</th>
+                  <th className="!text-center whitespace-nowrap">Thao Tác</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredEmployees.map((emp) => (
                   <tr key={emp.id}>
-                    <td>
-                      <input type="checkbox" aria-label={`Chọn ${emp.name}`} />
-                    </td>
                     <td>
                       <div className="flex items-center gap-3">
                         <div
@@ -446,36 +446,47 @@ export default function UsersPage() {
                         >
                           {emp.initials}
                         </div>
-                        <div>
-                          <div className="font-bold text-[var(--text)]">{emp.name}</div>
-                          <div className="text-[11px] text-[var(--muted)]">{emp.email}</div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[var(--text)] truncate">{emp.name}</div>
+                          <div className="text-[11px] text-[var(--muted)] truncate">{emp.email}</div>
                         </div>
                       </div>
                     </td>
-                    <td className="font-mono text-xs font-semibold">{emp.code}</td>
+                    <td className="font-mono text-xs font-semibold whitespace-nowrap">{emp.code}</td>
                     <td>
                       <Badge variant={emp.roleTone}>{emp.role}</Badge>
                     </td>
                     <td>
                       <Badge variant={emp.branchBadge}>{emp.branch}</Badge>
                     </td>
-                    <td className="text-xs">{emp.phone}</td>
-                    <td className="text-center">
-                      <Badge variant={emp.shiftTone}>{emp.shiftStatus}</Badge>
-                    </td>
-                    <td className="text-xs text-[var(--muted)]">{emp.status}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-icon-sm"
-                        onClick={() => setSelectedId(emp.id)}
-                        aria-label={`Xem hồ sơ chi tiết ${emp.name}`}
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="text-xs text-[var(--muted)]">{emp.status}</span>
+                        <Badge variant={emp.shiftTone}>{emp.shiftStatus}</Badge>
+                      </div>
+                    </td>
+                    <td className="text-center">
+                      <RowActions
+                        label={`Thao tác ${emp.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      </button>
+                        <button
+                          type="button"
+                          className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                          onClick={() => setSelectedId(emp.id)}
+                        >
+                          Xem hồ sơ chi tiết
+                        </button>
+                        {canVisit("/users/operations") && (
+                          <button
+                            type="button"
+                            className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                            onClick={() => navigate("/users/operations")}
+                          >
+                            Phân công / Khóa tài khoản
+                          </button>
+                        )}
+                      </RowActions>
                     </td>
                   </tr>
                 ))}
@@ -515,20 +526,22 @@ export default function UsersPage() {
               <button type="submit" form="edit-employee" className="btn btn-primary" disabled={save.busy}>Lưu thay đổi</button>
             </div>
           ) : <div className={`grid gap-2 w-full sm:flex sm:flex-wrap sm:justify-between sm:items-center ${editable ? "grid-cols-2" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-            <button
-              type="button"
-              className={`btn btn-secondary max-sm:whitespace-normal max-sm:px-2 ${editable ? "col-span-full" : ""}`}
-              onClick={() => {
-                setSelectedId(null);
-                navigate("/users/roles");
-              }}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              Ma Trận Phân Quyền Vai Trò
-            </button>
+            {canVisit("/users/roles") && (
+              <button
+                type="button"
+                className={`btn btn-secondary max-sm:whitespace-normal max-sm:px-2 ${editable ? "col-span-full" : ""}`}
+                onClick={() => {
+                  setSelectedId(null);
+                  navigate("/users/roles");
+                }}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                Ma Trận Phân Quyền Vai Trò
+              </button>
+            )}
             {editable && <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}>Sửa hồ sơ</button>}
             <button
               type="button"

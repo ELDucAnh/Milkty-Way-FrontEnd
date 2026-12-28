@@ -544,8 +544,8 @@ export default function StoreIngredientsPage() {
                           {formatNumber(Number(lot.quantity))} {detailRow.ingredient.baseUnit}
                         </div>
                         <StatusPill
-                          label={lot.expiryDate && lot.expiryDate<=today ? "Hết hạn" : lot.quality==="PASS" ? "Đạt QC" : "Tạm giữ"}
-                          tone={lot.quality==="PASS" && !lot.isLocked && (!lot.expiryDate || lot.expiryDate>today) ? "success" : "danger"}
+                          label={lot.expiryDate && lot.expiryDate <= today ? "Hết hạn" : lot.isLocked ? "Đang khóa" : lot.quality === "PASS" ? "Đạt QC" : "Tạm giữ"}
+                          tone={lot.quality === "PASS" && !lot.isLocked && (!lot.expiryDate || lot.expiryDate > today) ? "success" : "danger"}
                         />
                       </div>
                     </div>

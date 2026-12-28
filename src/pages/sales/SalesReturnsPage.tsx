@@ -1,34 +1,43 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import RowActions from "../../components/common/RowActions";
 import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
 import Badge, { type BadgeVariant } from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
 import StatCard from "../../components/common/StatCard";
 import { useToast } from "../../components/common/useToast";
-import { SegmentedControl } from "../../components/shared/ui-kit";
+import { DetailModal, SegmentedControl } from "../../components/shared/ui-kit";
 import { ApiError } from "../../utils/backend-auth";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { inventoryError } from "../inventory/inventory-api";
 import { reportBranches } from "../reports/report-ui";
-import { canOperate, inBranchScope, operationPage, writeOperation } from "../shared/operations-api";
+import { canOperate, inBranchScope, operationPage, readOperation, writeOperation } from "../shared/operations-api";
 import KpiIcon from "../shared/KpiIcon";
 import {
   getOrder,
   listOrders,
   orderBillPath,
+  orderChannels,
   orderPaymentStatuses,
   orderReadError,
+  orderStatuses,
   type OrderSummary,
 } from "./order-api";
-import { orderColumns } from "./OrderColumns";
 import PaymentDialog from "./PaymentDialog";
-import { formatDateTime } from "./sales-support";
+import { formatCurrency, formatDateTime } from "./sales-support";
 import { CreateSalesReturn, SalesReturnPanel } from "./SalesReturnPanel";
 import "./sales-returns.css";
 
-type ComplaintCategory = "QUALITY" | "DELIVERY" | "SERVICE" | "OTHER";
+type ComplaintCategory =
+  | "PRODUCT_QUALITY"
+  | "WRONG_ITEM"
+  | "MISSING_ITEM"
+  | "DELIVERY"
+  | "SERVICE"
+  | "PAYMENT"
+  | "OTHER";
 type ComplaintStatus = "OPEN" | "RESOLVED" | "REJECTED";
 
 interface ComplaintRow {
@@ -41,15 +50,18 @@ interface ComplaintRow {
   response: string | null;
   respondedAt: string | null;
   createdAt: string;
-  customer: { id: string; name: string | null; phone: string | null };
+  customer: { name: string | null; phone: string | null };
   respondedBy: { id: string; fullName: string } | null;
   lockVersion: number;
 }
 
 const CATEGORY_LABEL: Record<ComplaintCategory, string> = {
-  QUALITY: "Chất lượng đồ uống",
+  PRODUCT_QUALITY: "Chất lượng đồ uống",
+  WRONG_ITEM: "Sai món / sai tùy chọn",
+  MISSING_ITEM: "Thiếu món / thiếu topping",
   DELIVERY: "Giao hàng",
   SERVICE: "Thái độ phục vụ",
+  PAYMENT: "Thanh toán",
   OTHER: "Khác",
 };
 
@@ -87,6 +99,7 @@ function RefundDetails({ id, close, refresh }: { id: string; close: () => void; 
 
 export default function SalesReturnsPage() {
   const toast = useToast();
+  const navigate = useNavigate();
   const canHandleComplaints = canOperate("complaints.handle");
   const canReadPayments = canOperate("payments.read");
   const [activeTab, setActiveTab] = useState<"complaints" | "refunds" | "returns">(
@@ -96,6 +109,7 @@ export default function SalesReturnsPage() {
   // --- Shared Branch Catalog & Payment Modal ---
   const branches = useInventoryQuery(reportBranches);
   const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [detailRefundOrder, setDetailRefundOrder] = useState<OrderSummary | null>(null);
   const [returnOrder, setReturnOrder] = useState<OrderSummary>();
   const [returnId, setReturnId] = useState("");
   const [relatedOrderId, setRelatedOrderId] = useState("");
@@ -109,6 +123,7 @@ export default function SalesReturnsPage() {
   const [respondText, setRespondText] = useState("");
   const [respondError, setRespondError] = useState("");
   const [submittingRespond, setSubmittingRespond] = useState(false);
+  const respondBusyRef = useRef(false);
 
   const loadComplaints = useCallback(() => {
     if (!canHandleComplaints) return Promise.resolve({ data: [] as ComplaintRow[], meta: { page: 1, pageSize: PAGE_SIZE, total: 0 } });
@@ -140,11 +155,17 @@ export default function SalesReturnsPage() {
     setRespondStatus(row.status === "REJECTED" ? "REJECTED" : "RESOLVED");
     setRespondText(row.response ?? "");
     setRespondError("");
+    void readOperation<ComplaintRow>(`/complaints/${encodeURIComponent(row.id)}`)
+      .then((fresh) => {
+        setResponding((current) => (current?.id === fresh.id ? fresh : current));
+      })
+      .catch(() => { /* Keep row snapshot if detail reload fails temporarily. */ });
   }
 
   async function submitComplaintResponse(event: FormEvent) {
     event.preventDefault();
-    if (!responding || submittingRespond || !respondText.trim()) return;
+    if (!responding || submittingRespond || respondBusyRef.current || !respondText.trim()) return;
+    respondBusyRef.current = true;
     setSubmittingRespond(true);
     setRespondError("");
     try {
@@ -162,11 +183,14 @@ export default function SalesReturnsPage() {
       complaints.reload();
     } catch (error) {
       if (error instanceof ApiError && error.code === "OR_VERSION_CONFLICT") {
-        setRespondError("Khiếu nại vừa được nhân sự khác cập nhật. Tải lại danh sách trước khi gửi.");
+        setRespondError("Khiếu nại vừa được nhân sự khác cập nhật. Đang tải lại dữ liệu mới.");
+        complaints.reload();
       } else {
-        setRespondError(inventoryError(error));
+        setRespondError(orderReadError(error));
+        if (error instanceof ApiError && error.status === 409) complaints.reload();
       }
     } finally {
+      respondBusyRef.current = false;
       setSubmittingRespond(false);
     }
   }
@@ -200,16 +224,18 @@ export default function SalesReturnsPage() {
     refundOrders.reload();
   };
 
+  const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
+  const paymentVariants = { UNPAID: "warning", PAID: "success", VOIDED: "gray", PARTIALLY_REFUNDED: "warning", REFUNDED: "info" } as const;
   const complaintColumns: DataTableColumn<ComplaintRow>[] = [
     {
       id: "order",
-      header: "Đơn hàng",
+      header: "Đơn hàng & CN",
       render: (row) => (
         <div>
           <Link className="font-semibold text-[var(--primary)] hover:underline" to={orderBillPath(row.order.code)}>
             {row.order.code}
           </Link>
-          <div className="text-[11px] text-[var(--muted)]">{row.branch.code} · {row.branch.name}</div>
+          <div className="text-[11px] text-[var(--muted)]">{row.branch.code} · {formatDateTime(row.createdAt)}</div>
         </div>
       ),
     },
@@ -230,9 +256,9 @@ export default function SalesReturnsPage() {
     },
     {
       id: "content",
-      header: "Nội dung khiếu nại",
+      header: "Nội dung",
       render: (row) => (
-        <div className="max-w-[300px]">
+        <div className="max-w-[260px]">
           <p className="text-sm line-clamp-2">{row.content}</p>
           {row.response && (
             <p className="text-xs text-[var(--muted)] mt-1 line-clamp-1">
@@ -241,12 +267,6 @@ export default function SalesReturnsPage() {
           )}
         </div>
       ),
-    },
-    {
-      id: "created",
-      header: "Thời gian gửi",
-      className: "whitespace-nowrap text-xs text-[var(--muted)]",
-      render: (row) => formatDateTime(row.createdAt),
     },
     {
       id: "status",
@@ -259,54 +279,86 @@ export default function SalesReturnsPage() {
     {
       id: "actions",
       header: "Thao tác",
-      className: "whitespace-nowrap",
+      className: "text-center w-20 whitespace-nowrap",
       render: (row) => (
-        <div className="flex flex-wrap gap-1.5">
+        <RowActions
+          label={`Thao tác ${row.order.code}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+        >
           <button
             type="button"
-            className={`btn btn-sm ${row.status === "OPEN" ? "btn-primary" : "btn-secondary"}`}
+            className={`${menuItem} text-[var(--primary)]`}
             onClick={() => openRespondModal(row)}
           >
-            {row.status === "OPEN" ? "Phản hồi" : "Xem xử lý"}
+            {row.status === "OPEN" ? "Phản hồi khiếu nại" : "Xem chi tiết xử lý"}
           </button>
           {canReadPayments && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setSelectedOrderId(row.order.id)}
-            >
-              Hoàn tiền / GD
+            <button type="button" className={menuItem} onClick={() => setSelectedOrderId(row.order.id)}>
+              Hoàn tiền / Giao dịch
             </button>
           )}
-        </div>
+          <button type="button" className={menuItem} onClick={() => navigate(orderBillPath(row.order.code))}>
+            Xem Bill
+          </button>
+        </RowActions>
       ),
     },
   ];
 
   const refundColumns: DataTableColumn<OrderSummary>[] = [
-    ...orderColumns,
+    {
+      id: "code",
+      header: "Mã đơn",
+      className: "whitespace-nowrap",
+      render: (row) => (
+        <div>
+          <span className="font-mono font-bold text-[var(--primary)]">{row.code}</span>
+          <div className="text-xs text-[var(--muted)]">{orderStatuses[row.status]}</div>
+        </div>
+      ),
+    },
+    { id: "branch", header: "Chi nhánh", render: (row) => row.branch.code },
+    {
+      id: "customer",
+      header: "Khách hàng",
+      render: (row) => (
+        <div>
+          <div className="font-semibold text-sm">{row.customerName || row.recipientName || "Khách vãng lai"}</div>
+          {row.customerPhone && <div className="text-xs text-[var(--muted)]">{row.customerPhone}</div>}
+        </div>
+      ),
+    },
+    { id: "total", header: "Tổng tiền", className: "whitespace-nowrap", render: (row) => <strong>{formatCurrency(row.totalVnd)}</strong> },
+    {
+      id: "payment",
+      header: "Thanh toán",
+      render: (row) => <Badge variant={paymentVariants[row.paymentStatus]}>{orderPaymentStatuses[row.paymentStatus]}</Badge>,
+    },
     {
       id: "refund-action",
       header: "Thao tác",
-      className: "whitespace-nowrap",
+      className: "text-center w-20 whitespace-nowrap",
       render: (row) => (
-        <div className="refund-actions flex flex-wrap items-center gap-1.5">
-          <Link className="btn btn-secondary btn-sm" to={orderBillPath(row.code)}>
-            Xem Bill
-          </Link>
+        <RowActions
+          label={`Thao tác ${row.code}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+        >
+          <button type="button" className={menuItem} onClick={() => setDetailRefundOrder(row)}>Xem tóm tắt</button>
+          <button type="button" className={menuItem} onClick={() => navigate(orderBillPath(row.code))}>Xem Bill</button>
           {canReadPayments && row.paymentStatus !== "UNPAID" && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setSelectedOrderId(row.id)}
-            >
-              {row.paymentStatus === "REFUNDED" ? "Chi tiết hoàn" : "Hoàn tiền"}
+            <button type="button" className={`${menuItem} text-[var(--primary)]`} onClick={() => setSelectedOrderId(row.id)}>
+              {row.paymentStatus === "REFUNDED"
+                ? "Chi tiết hoàn"
+                : canOperate("payments.refund")
+                  ? "Hoàn tiền"
+                  : "Xem giao dịch"}
             </button>
           )}
           {canOperate("returns.create") && inBranchScope(row.branch.id) && row.status === "COMPLETED" &&
-            (row.paymentStatus === "PAID" || row.paymentStatus === "PARTIALLY_REFUNDED") &&
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReturnOrder(row)}>Lập phiếu đổi trả</button>}
-        </div>
+            (row.paymentStatus === "PAID" || row.paymentStatus === "PARTIALLY_REFUNDED") && (
+              <button type="button" className={menuItem} onClick={() => setReturnOrder(row)}>Lập phiếu đổi trả</button>
+            )}
+        </RowActions>
       ),
     },
   ];
@@ -618,7 +670,7 @@ export default function SalesReturnsPage() {
               </div>
               <div className="text-[var(--muted)]">
                 Chi nhánh: {responding.branch.code} · {responding.branch.name} · Phân loại:{" "}
-                {CATEGORY_LABEL[responding.category]}
+                {CATEGORY_LABEL[responding.category] ?? responding.category}
               </div>
               <p className="text-sm text-[var(--text)] pt-1">{responding.content}</p>
             </div>
@@ -714,6 +766,40 @@ export default function SalesReturnsPage() {
           close={() => setSelectedOrderId("")}
           refresh={refreshAll}
         />
+      )}
+      {detailRefundOrder && (
+        <DetailModal
+          isOpen
+          title={`Tóm tắt đơn ${detailRefundOrder.code}`}
+          subtitle={`${detailRefundOrder.branch.code} · ${detailRefundOrder.branch.name}`}
+          onClose={() => setDetailRefundOrder(null)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setDetailRefundOrder(null)}>Đóng</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const code = detailRefundOrder.code;
+                  setDetailRefundOrder(null);
+                  navigate(orderBillPath(code));
+                }}
+              >
+                Xem Bill
+              </button>
+            </div>
+          }
+        >
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div><dt className="text-xs text-[var(--muted)]">Khách hàng</dt><dd className="font-semibold">{detailRefundOrder.customerName || detailRefundOrder.recipientName || "Khách vãng lai"}</dd></div>
+            <div><dt className="text-xs text-[var(--muted)]">Số điện thoại</dt><dd className="font-mono">{detailRefundOrder.customerPhone || "—"}</dd></div>
+            <div><dt className="text-xs text-[var(--muted)]">Kênh bán</dt><dd>{orderChannels[detailRefundOrder.channel]}</dd></div>
+            <div><dt className="text-xs text-[var(--muted)]">Thời gian tạo</dt><dd>{formatDateTime(detailRefundOrder.createdAt)}</dd></div>
+            <div><dt className="text-xs text-[var(--muted)]">Trạng thái đơn</dt><dd>{orderStatuses[detailRefundOrder.status]}</dd></div>
+            <div><dt className="text-xs text-[var(--muted)]">Thanh toán</dt><dd><Badge variant={paymentVariants[detailRefundOrder.paymentStatus]}>{orderPaymentStatuses[detailRefundOrder.paymentStatus]}</Badge></dd></div>
+            <div className="sm:col-span-2"><dt className="text-xs text-[var(--muted)]">Tổng tiền</dt><dd className="text-base font-bold text-[var(--primary)]">{formatCurrency(detailRefundOrder.totalVnd)}</dd></div>
+          </dl>
+        </DetailModal>
       )}
     </div>
   );

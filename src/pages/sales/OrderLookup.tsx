@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
-import { Link } from "react-router-dom";
+import RowActions from "../../components/common/RowActions";
+import Badge from "../../components/common/Badge";
+import { DetailModal } from "../../components/shared/ui-kit";
+import { Link, useNavigate } from "react-router-dom";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
 import StatCard from "../../components/common/StatCard";
@@ -10,12 +13,17 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { reportBranches, useCsvExport } from "../reports/report-ui";
 import { canOperate } from "../shared/operations-api";
 import KpiIcon from "../shared/KpiIcon";
-import { countOrdersByPayment, getOrder, listOrders, orderBillPath, orderChannels, orderPaymentStatuses,
-    orderReadError, paymentCountStatuses, type OrderSummary } from "./order-api";
-import { orderColumns } from "./OrderColumns";
+import {
+    countOrdersByPayment, getOrder, listOrders, orderBillPath, orderChannels, orderPaymentStatuses,
+    orderReadError, orderStatuses, paymentCountStatuses, type OrderSummary,
+} from "./order-api";
+import { formatCurrency, formatDateTime } from "./sales-support";
 import PaymentDialog from "./PaymentDialog";
 
 const pageSize = 10;
+const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
+const paymentVariants = { UNPAID: "warning", PAID: "success", VOIDED: "gray", PARTIALLY_REFUNDED: "warning", REFUNDED: "info" } as const;
+const channelVariants = { COUNTER: "gray", TAKEAWAY: "info", ONLINE: "purple" } as const;
 
 function RefundDetails({ id, close, refresh }: { id: string; close: () => void; refresh: () => void }) {
     const load = useCallback(() => getOrder(id), [id]);
@@ -31,10 +39,12 @@ function RefundDetails({ id, close, refresh }: { id: string; close: () => void; 
 }
 
 export default function OrderLookup({ returns = false }: { returns?: boolean }) {
+    const navigate = useNavigate();
     const [search, setSearch] = useState("");
     const [filters, setFilters] = useState({ q: "", branchId: "", channel: "", paymentStatus: "" });
     const [page, setPage] = useState(1);
     const [selected, setSelected] = useState("");
+    const [detailRow, setDetailRow] = useState<OrderSummary | null>(null);
     const branches = useInventoryQuery(reportBranches);
     const { exporting, exportCsv } = useCsvExport();
     const showStats = !isCashier();
@@ -64,16 +74,46 @@ export default function OrderLookup({ returns = false }: { returns?: boolean }) 
     }
 
     const columns: DataTableColumn<OrderSummary>[] = [
-        ...orderColumns,
         {
-            id: "action", header: "Thao tác", className: "whitespace-nowrap",
-            render: row => <div className="flex gap-2">
-                <Link className="btn btn-secondary btn-sm" to={orderBillPath(row.code)}>Xem Bill</Link>
-                {returns && canOperate("payments.read") && row.paymentStatus !== "UNPAID" &&
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelected(row.id)}>
-                        Giao dịch
-                    </button>}
-            </div>,
+            id: "code", header: "Mã đơn", className: "whitespace-nowrap",
+            render: row => (
+                <div>
+                    <span className="font-mono font-bold text-[var(--primary)]">{row.code}</span>
+                    <div className="text-xs text-[var(--muted)]">{orderStatuses[row.status]}</div>
+                </div>
+            ),
+        },
+        { id: "branch", header: "Chi nhánh", render: row => row.branch.code },
+        {
+            id: "customer", header: "Khách hàng",
+            render: row => (
+                <div>
+                    <div className="font-semibold text-sm">{row.customerName || row.recipientName || "Khách vãng lai"}</div>
+                    {row.customerPhone && <div className="text-xs text-[var(--muted)]">{row.customerPhone}</div>}
+                </div>
+            ),
+        },
+        { id: "total", header: "Tổng tiền", className: "whitespace-nowrap", render: row => <strong>{formatCurrency(row.totalVnd)}</strong> },
+        {
+            id: "payment", header: "Thanh toán",
+            render: row => <Badge variant={paymentVariants[row.paymentStatus]}>{orderPaymentStatuses[row.paymentStatus]}</Badge>,
+        },
+        {
+            id: "action", header: "Thao tác", className: "text-center w-20 whitespace-nowrap",
+            render: row => (
+                <RowActions
+                    label={`Thao tác ${row.code}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                >
+                    <button type="button" className={menuItem} onClick={() => setDetailRow(row)}>Xem chi tiết</button>
+                    <button type="button" className={`${menuItem} text-[var(--primary)]`} onClick={() => navigate(orderBillPath(row.code))}>
+                        Xem Bill / Hóa đơn
+                    </button>
+                    {returns && canOperate("payments.read") && row.paymentStatus !== "UNPAID" && (
+                        <button type="button" className={menuItem} onClick={() => setSelected(row.id)}>Giao dịch</button>
+                    )}
+                </RowActions>
+            ),
         },
     ];
     return <>
@@ -82,10 +122,11 @@ export default function OrderLookup({ returns = false }: { returns?: boolean }) 
                 <ManagementBreadcrumb groupTo={returns ? "/sales" : undefined} />
                 <h1 className="page-title">{returns ? "Khiếu nại và hoàn tiền" : "Hóa Đơn & Chứng Từ"}</h1>
                 <p className="page-subtitle">{returns
-                    ? "Xem giao dịch để kiểm tra và hoàn tiền theo đơn. Chưa hỗ trợ đổi món hoặc nhập lại kho."
-                    : "Tra cứu Bill theo đơn hàng. Chưa hỗ trợ phát hành hóa đơn điện tử hoặc ghi công nợ."}</p>
+                    ? "Xem giao dịch để kiểm tra và hoàn tiền theo đơn."
+                    : "Tra cứu Bill theo đơn hàng và mở trang phát hành hóa đơn chứng từ."}</p>
             </div>
             <div className="page-header-actions">
+                {!returns && <Link className="btn btn-primary" to="/invoices?issued=1">Hóa đơn đã phát hành</Link>}
                 {!returns && canOperate("reports.read") && <button type="button" className="btn btn-secondary"
                     disabled={exporting || !orders.data || search.trim() !== filters.q} onClick={() => exportCsv("orders", filters)}>Xuất CSV đơn hàng</button>}
             </div>
@@ -145,6 +186,32 @@ export default function OrderLookup({ returns = false }: { returns?: boolean }) 
                 pageSize={pageSize} columns={columns} data={orders.data?.data} rowKey={row => row.id} caption="Tra cứu đơn hàng"
                 emptyMessage={orders.error ? "Chưa tải được đơn hàng." : "Không có đơn hàng phù hợp."} />
         </section>
+        {detailRow && (
+            <DetailModal
+                isOpen
+                title={`Tóm tắt đơn ${detailRow.code}`}
+                subtitle={`${detailRow.branch.code} · ${detailRow.branch.name}`}
+                onClose={() => setDetailRow(null)}
+                footer={
+                    <div className="flex justify-end gap-2">
+                        <button type="button" className="btn btn-secondary" onClick={() => setDetailRow(null)}>Đóng</button>
+                        <button type="button" className="btn btn-primary" onClick={() => { const code = detailRow.code; setDetailRow(null); navigate(orderBillPath(code)); }}>
+                            Xem Bill / Hóa đơn
+                        </button>
+                    </div>
+                }
+            >
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                    <div><dt className="text-xs text-[var(--muted)]">Khách hàng</dt><dd className="font-semibold">{detailRow.customerName || detailRow.recipientName || "Khách vãng lai"}</dd></div>
+                    <div><dt className="text-xs text-[var(--muted)]">Số điện thoại</dt><dd className="font-mono">{detailRow.customerPhone || "—"}</dd></div>
+                    <div><dt className="text-xs text-[var(--muted)]">Kênh bán</dt><dd><Badge variant={channelVariants[detailRow.channel]}>{orderChannels[detailRow.channel]}</Badge></dd></div>
+                    <div><dt className="text-xs text-[var(--muted)]">Thời gian tạo</dt><dd>{formatDateTime(detailRow.createdAt)}</dd></div>
+                    <div><dt className="text-xs text-[var(--muted)]">Trạng thái đơn</dt><dd>{orderStatuses[detailRow.status]}</dd></div>
+                    <div><dt className="text-xs text-[var(--muted)]">Thanh toán</dt><dd><Badge variant={paymentVariants[detailRow.paymentStatus]}>{orderPaymentStatuses[detailRow.paymentStatus]}</Badge></dd></div>
+                    <div className="sm:col-span-2"><dt className="text-xs text-[var(--muted)]">Tổng tiền</dt><dd className="text-base font-bold text-[var(--primary)]">{formatCurrency(detailRow.totalVnd)}</dd></div>
+                </dl>
+            </DetailModal>
+        )}
         {selected && canOperate("payments.read") && <RefundDetails key={selected} id={selected} close={() => setSelected("")} refresh={refresh} />}
     </>;
 }

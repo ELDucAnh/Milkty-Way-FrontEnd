@@ -7,6 +7,7 @@ import Badge from "../../components/common/Badge";
 import DatePicker from "../../components/common/DatePicker";
 import type { BadgeVariant } from "../../components/common/Badge";
 import Modal from "../../components/common/Modal";
+import { DetailModal } from "../../components/shared/ui-kit";
 import { useToast } from "../../components/common/useToast";
 import { ApiError, getBackendBranchId, getBackendStaff } from "../../utils/backend-auth";
 import { useInventoryQuery } from "../inventory/inventory-ui";
@@ -24,11 +25,12 @@ const variants: Record<Expense["status"], BadgeVariant> = {
 
 function inferExpenseCategory(reason: string, fallback: Expense["category"] = "SUPPLIES"): Expense["category"] {
   const normalized = reason.trim().toLocaleLowerCase("vi-VN");
-  if (/mặt bằng|thuê nhà|thuê quán|rent/.test(normalized)) return "RENT";
-  if (/lương|thưởng|nhân sự|barista|thu ngân|payroll/.test(normalized)) return "PAYROLL";
-  if (/điện|nước|internet|wifi|utilities/.test(normalized)) return "UTILITIES";
-  if (/bảo trì|sửa chữa|sửa máy|tủ đông|tủ lạnh|máy ép|maintenance/.test(normalized)) return "MAINTENANCE";
+  if (/mặt bằng|thuê nhà|thuê quán|phí dịch vụ tòa nhà|\brent\b/.test(normalized)) return "RENT";
+  if (/lương|thưởng|phụ cấp|payroll/.test(normalized)) return "PAYROLL";
+  if (/tiền điện|tiền nước|nước làm đá|điện nước|internet|wifi|utilities/.test(normalized)) return "UTILITIES";
+  if (/bảo trì|sửa chữa|sửa máy|tủ đông|tủ lạnh|máy ép|máy pha|maintenance/.test(normalized)) return "MAINTENANCE";
   if (/hủy|cận date|hết hạn|hỏng|waste/.test(normalized)) return "WASTE";
+  if (/mua |ly |nắp|ống hút|túi |bao bì|rửa chén|vật tư|văn phòng phẩm|supplies/.test(normalized)) return "SUPPLIES";
   return fallback;
 }
 
@@ -98,18 +100,19 @@ export default function ExpensesPage() {
   const [attachment, setAttachment] = useState<File | null>(null);
   const [removeAttachment, setRemoveAttachment] = useState(false);
   const [review, setReview] = useState<{ item: Expense; action: Action } | null>(null);
+  const [detail, setDetail] = useState<Expense | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
 
   function rowActions(exp: Expense) {
     const pending = exp.status === "PENDING";
     const canReview = pending && canApprove;
-    const canEdit = pending && canCreate && (canApprove || exp.createdBy?.id === staffId);
+    const canEdit = pending && canCreate && (getBackendStaff()?.role === "ADMIN" || exp.createdBy?.id === staffId);
     const canVoid = exp.status === "APPROVED" && canApprove;
-    if (!canReview && !canEdit && !canVoid) return "—";
     return (
       <RowActions label={`Thao tác ${exp.code}`}
         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold">
+        <button type="button" className={menuItem} onClick={() => setDetail(exp)}>Xem chi tiết</button>
         {canReview && <>
           <button type="button" className={`${menuItem} text-[var(--primary)]`} onClick={() => setReview({ item: exp, action: "approve" })}>Duyệt chi</button>
           <button type="button" className={menuItem} onClick={() => setReview({ item: exp, action: "reject" })}>Từ chối</button>
@@ -150,8 +153,11 @@ export default function ExpensesPage() {
       } else if (editor) {
         const reasonText = value("reason");
         const detailText = value("description");
-        const combinedDescription = (detailText ? `${reasonText} — ${detailText}` : reasonText).slice(0, 500);
         const editingSplit = editing ? splitExpenseReason(editing) : null;
+        const combinedDescription =
+          editing && editingSplit && !editingSplit.explicit && reasonText === editingSplit.reason && detailText === editing.description
+            ? editing.description
+            : (detailText ? `${reasonText} — ${detailText}` : reasonText).slice(0, 500);
         const inferredCategory =
           editing && editingSplit && reasonText === editingSplit.reason
             ? editing.category
@@ -351,23 +357,18 @@ export default function ExpensesPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Mã Phiếu Chi</th>
-                  <th>Chi Nhánh</th>
-                  <th>Lý Do Chi</th>
-                  <th>Diễn Giải Nội Dung</th>
-                  <th className="text-right">Số Tiền Chi</th>
-                  <th>Ngày Chi</th>
-                  <th>Người Lập</th>
-                  <th>Phê Duyệt</th>
-                  <th>Chứng Từ</th>
-                  <th>Trạng Thái</th>
-                  <th className="sticky right-0 !bg-[var(--background)] !text-center whitespace-nowrap">Thao tác</th>
+                  <th>Mã phiếu &amp; Ngày</th>
+                  <th>Chi nhánh</th>
+                  <th>Lý do chi</th>
+                  <th className="text-right">Số tiền chi</th>
+                  <th>Trạng thái</th>
+                  <th className="!text-center whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredExpenses.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="text-center py-8 text-[var(--muted)]">
+                    <td colSpan={6} className="text-center py-8 text-[var(--muted)]">
                       {expenses.data && "Không tìm thấy khoản chi phù hợp."}
                     </td>
                   </tr>
@@ -376,38 +377,31 @@ export default function ExpensesPage() {
                     const parsed = splitExpenseReason(exp);
                     return (
                     <tr key={exp.id}>
-                      <td className="font-mono font-bold text-[var(--text)]">{exp.code}</td>
-                      <td>{exp.branch.code} — {exp.branch.name}</td>
                       <td>
-                        <span className="font-medium text-[var(--text)]">{parsed.reason}</span>
+                        <button
+                          type="button"
+                          className="font-mono font-bold text-[var(--primary)] hover:underline"
+                          onClick={() => setDetail(exp)}
+                        >
+                          {exp.code}
+                        </button>
+                        <div className="text-xs text-[var(--muted)]">{exp.expenseDate.split("-").reverse().join("/")}</div>
                       </td>
-                      <td className="text-xs max-w-xs">{parsed.detail}</td>
-                      <td className="text-right font-bold text-[var(--danger)]">
+                      <td>
+                        <div className="font-medium text-[var(--text)]">{exp.branch.code} — {exp.branch.name}</div>
+                        <div className="text-xs text-[var(--muted)]">{exp.createdBy?.name || "—"}</div>
+                      </td>
+                      <td className="max-w-xs">
+                        <div className="font-medium text-[var(--text)] truncate">{parsed.reason}</div>
+                        <div className="text-xs text-[var(--muted)] truncate">{categories[exp.category]}</div>
+                      </td>
+                      <td className="text-right font-bold text-[var(--danger)] tabular-nums">
                         {exp.amountVnd.toLocaleString("vi-VN")} ₫
-                      </td>
-                      <td className="text-xs text-[var(--muted)]">{exp.expenseDate.split("-").reverse().join("/")}</td>
-                      <td className="text-xs">{exp.createdBy?.name || "—"}</td>
-                      <td className="text-xs text-[var(--muted)]">
-                        {exp.reviewedBy?.name || "—"}
-                        {exp.reviewNote && <div>{exp.reviewNote}</div>}
-                        {exp.voidReason && <div>{exp.voidedBy?.name} · {exp.voidReason}</div>}
-                      </td>
-                      <td>
-                        {(exp.attachmentName || exp.attachment?.name) ? <span className="text-[var(--primary)] text-xs flex items-center gap-1 break-all">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                            <polyline points="14 2 14 8 20 8" />
-                          </svg>
-                          {exp.attachmentName || exp.attachment?.name}
-                        </span> : "—"}
-                        {canUseFiles && exp.attachmentFileId && <div className="mt-1">
-                          <AttachmentDownload id={exp.attachmentFileId} label="Tải chứng từ" name={exp.code} />
-                        </div>}
                       </td>
                       <td>
                         <Badge variant={variants[exp.status]}>{statuses[exp.status]}</Badge>
                       </td>
-                      <td className="sticky right-0 bg-[var(--surface)] text-center">{rowActions(exp)}</td>
+                      <td className="text-center">{rowActions(exp)}</td>
                     </tr>
                     );
                   })
@@ -543,6 +537,70 @@ export default function ExpensesPage() {
           </div>
         </form>
       </Modal>
+      {detail && (() => {
+        const parsed = splitExpenseReason(detail);
+        return (
+          <DetailModal
+            isOpen
+            onClose={() => setDetail(null)}
+            title={`Chi tiết phiếu chi · ${detail.code}`}
+            subtitle={`${detail.branch.code} — ${detail.branch.name} · ${detail.expenseDate.split("-").reverse().join("/")}`}
+            badge={<Badge variant={variants[detail.status]}>{statuses[detail.status]}</Badge>}
+            size="md"
+            footer={<div className="flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setDetail(null)}>Đóng</button>
+            </div>}
+          >
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Danh mục</dt>
+                <dd className="font-medium">{categories[detail.category]}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Số tiền chi</dt>
+                <dd className="font-bold text-[var(--danger)] tabular-nums">{formatCurrency(detail.amountVnd)}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Lý do chi</dt>
+                <dd className="font-medium">{parsed.reason}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Diễn giải nội dung</dt>
+                <dd className="whitespace-pre-wrap">{parsed.detail || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Người lập</dt>
+                <dd className="font-medium">{detail.createdBy?.name || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Người phê duyệt</dt>
+                <dd className="font-medium">{detail.reviewedBy?.name || "—"}</dd>
+              </div>
+              {detail.reviewNote && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-[var(--muted)]">Ghi chú phê duyệt</dt>
+                  <dd>{detail.reviewNote}</dd>
+                </div>
+              )}
+              {detail.voidReason && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-[var(--muted)]">Hủy phiếu</dt>
+                  <dd>{detail.voidedBy?.name ? `${detail.voidedBy.name} · ` : ""}{detail.voidReason}</dd>
+                </div>
+              )}
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Chứng từ đính kèm</dt>
+                <dd className="space-y-1.5">
+                  <div>{detail.attachmentName || detail.attachment?.name || "Chưa có chứng từ"}</div>
+                  {canUseFiles && detail.attachmentFileId && (
+                    <AttachmentDownload id={detail.attachmentFileId} label="Tải chứng từ" name={detail.code} />
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </DetailModal>
+        );
+      })()}
       {review && <Modal open onClose={close} title={actions[review.action] + " · " + review.item.code}
         footer={<div className="flex justify-end gap-2">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>Quay lại</button>

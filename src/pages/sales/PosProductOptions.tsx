@@ -123,11 +123,11 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
                           {label}
                         </label>
                       )}
-                      {current > 0 && config.maxQuantityPerValue > 1 && (
+                      {current > 0 && Math.min(config.maxQuantityPerValue, 10) > 1 && (
                         <div className="pos-quantity-stepper">
                           <button type="button" aria-label={`Giảm phần ${name}`} disabled={current <= 1} onClick={() => setChoice(optionId, current - 1)}>−</button>
                           <strong>{current}</strong>
-                          <button type="button" aria-label={`Tăng phần ${name}`} disabled={current >= config.maxQuantityPerValue} onClick={() => setChoice(optionId, current + 1)}>+</button>
+                          <button type="button" aria-label={`Tăng phần ${name}`} disabled={current >= Math.min(config.maxQuantityPerValue, 10)} onClick={() => setChoice(optionId, current + 1)}>+</button>
                         </div>
                       )}
                     </div>
