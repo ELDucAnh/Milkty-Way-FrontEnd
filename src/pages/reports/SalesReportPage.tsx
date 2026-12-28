@@ -7,7 +7,7 @@ import { getBackendBranchId } from "../../utils/backend-auth";
 import { formatCurrency, formatNumber } from "../shared/formatters";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { percentLabel } from "../sales/useDashboardReports";
-import { salesPeriod, vietnamToday, type ProductReport, type SalesReport } from "./report-api";
+import { channelShares, salesPeriod, vietnamToday, type ProductReport, type SalesReport } from "./report-api";
 import { reportBranches, ReportStatus, useCsvExport, useReport } from "./report-ui";
 
 export default function SalesReportPage() {
@@ -28,10 +28,8 @@ export default function SalesReportPage() {
   const { exportCsv, exporting } = useCsvExport();
   const totals = trend.data?.totals;
   const change = trend.data?.changePercent.netSalesVnd;
-  const share = (key: string) => {
-    const value = channels.data?.rows.find(row => row.key === key)?.sharePercent;
-    return value == null ? "—" : formatNumber(value) + "%";
-  };
+  const shares = channelShares(channels.data?.rows ?? []);
+  const leading = shares && shares.online > shares.offline ? "online" : "offline";
   const daily = (groupBy === "hour" ? trend : hours).data;
   // Six non-overlapping four-hour windows include the entire Vietnam business day.
   const windows = daily ? Array.from({ length: 6 }, (_, i) => {
@@ -241,30 +239,34 @@ export default function SalesReportPage() {
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[15px] font-bold text-[var(--text)] mb-0">Tỷ Trọng Kênh Bán</h3>
-              <span className="badge badge-success">Đa Kênh</span>
+              <span className="text-xs text-[var(--muted)]">Doanh thu thuần</span>
             </div>
             <div className="h-[180px] flex items-center justify-center">
-              <div className="relative w-36 h-36 rounded-full border-8 border-[#22B573] flex items-center justify-center shadow-inner">
+              <div className="relative w-36 h-36 flex items-center justify-center">
+                <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full -rotate-90" aria-hidden="true">
+                  <circle cx="50" cy="50" r="45" stroke={shares ? "#3B82F6" : "var(--border)"} strokeWidth="8" fill="none" />
+                  {shares && <circle cx="50" cy="50" r="45" stroke="#22B573" strokeWidth="8" fill="none"
+                    pathLength="100" strokeDasharray={`${shares.offline} ${shares.online}`} />}
+                </svg>
                 <div className="text-center">
-                  <div className="text-2xl font-black text-[var(--text)]">{share("COUNTER")}</div>
-                  <div className="text-[10px] text-[var(--muted)]">Tại quầy POS</div>
+                  <div className="text-2xl font-black text-[var(--text)]">{shares ? formatNumber(shares[leading]) + "%" : "—"}</div>
+                  <div className="text-xs text-[var(--muted)]">
+                    {shares ? (leading === "online" ? "Online" : "Offline") : channels.loading ? "Đang tải…" : "Chưa có tỷ trọng"}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
           <div className="space-y-1.5 border-t border-[var(--border)] pt-3 mt-3 text-xs">
-            <div className="flex justify-between">
-              <span className="text-[#22B573] font-semibold">Tại quầy (Counter POS)</span>
-              <span className="font-bold">{share("COUNTER")}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#3B82F6] font-semibold">Đơn mang đi (Takeaway)</span>
-              <span className="font-bold">{share("TAKEAWAY")}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#F59E0B] font-semibold">Đặt Online / App Delivery</span>
-              <span className="font-bold">{share("ONLINE")}</span>
-            </div>
+            {(["offline", "online"] as const).map(key => (
+              <div className="flex justify-between" key={key}>
+                <span className="flex items-center gap-2 font-semibold">
+                  <span className={`w-2.5 h-2.5 rounded-full ${key === "offline" ? "bg-[#22B573]" : "bg-[#3B82F6]"}`} />
+                  {key === "online" ? "Online" : "Offline"}
+                </span>
+                <span className="font-bold">{shares ? formatNumber(shares[key]) + "%" : "—"}</span>
+              </div>
+            ))}
           </div>
         </div>
       </div>

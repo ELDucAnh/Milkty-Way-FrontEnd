@@ -112,6 +112,7 @@ export function useStockAlerts(scope: string, branchFilter?: { id?: string }) {
         ignoredAt: formatDate(r.updatedAt.slice(0, 10)),
       }));
     return {
+      warehouses: all,
       visibleWarehouses: visible,
       stores,
       catalog,

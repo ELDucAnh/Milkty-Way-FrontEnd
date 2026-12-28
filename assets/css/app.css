@@ -3866,6 +3866,28 @@ a:focus-visible {
   white-space: nowrap;
 }
 
+/* Keep the leading label column and spanning rows in their original layout. */
+@media screen {
+  table > :is(thead, tbody, tfoot) > tr > :is(th, td):not(:first-child, [colspan]) {
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  tr > :is(th, td):not(:first-child, [colspan]) > :is(.text-left, .text-right, .data-table-value) {
+    text-align: center;
+  }
+
+  tr > :is(th, td):not(:first-child, [colspan]) > :is(.flex, .inline-flex):not(.flex-col, .justify-between),
+  td:not(:first-child, [colspan]) > .data-table-value > .flex:not(.flex-col, .justify-between) {
+    justify-content: center;
+  }
+
+  td:not(:first-child, [colspan]) > .flex-col,
+  td:not(:first-child, [colspan]) > .data-table-value > .flex-col {
+    align-items: center;
+  }
+}
+
 @media screen and (max-width: 639px) {
   .data-table-stacked thead {
     position: absolute;
@@ -3898,6 +3920,7 @@ a:focus-visible {
 
   .data-table-stacked td[data-label]::before {
     content: attr(data-label);
+    text-align: left;
     font-weight: 600;
     color: var(--muted);
   }
