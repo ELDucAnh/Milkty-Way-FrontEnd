@@ -538,7 +538,7 @@ function Roster({
                     render: (s) => (
                       <Badge
                         variant={
-                          s.status === "CANCELLED" ? "gray" : hasPending(changes, s) ? "warning" : "success"
+                          s.status === "CANCELLED" ? "danger" : hasPending(changes, s) ? "warning" : "success"
                         }
                       >
                         {s.status === "CANCELLED"

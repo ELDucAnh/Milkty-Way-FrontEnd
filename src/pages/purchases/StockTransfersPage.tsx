@@ -429,7 +429,7 @@ export default function StockTransfersPage() {
                   "Trạng thái",
                   "Thao tác",
                 ].map((label) => (
-                  <th key={label} className={`px-3 py-3 font-semibold whitespace-nowrap${label === "Thao tác" ? " text-center w-20" : ""}`}>
+                  <th key={label} className={`px-3 py-3 font-semibold whitespace-nowrap${label === "Thao tác" ? " text-right" : ""}`}>
                     {label}
                   </th>
                 ))}
@@ -473,35 +473,57 @@ export default function StockTransfersPage() {
                     <td className="px-3 py-3 whitespace-nowrap">
                       <Badge variant={STATUS_VARIANT[ticket.status]}>{STATUS_LABEL[ticket.status]}</Badge>
                     </td>
-                    <td className="px-3 py-3 text-center">
-                      <RowActions
-                        label={`Thao tác ${ticket.code}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
-                      >
-                        <button type="button" className={menuItem} onClick={() => setDetailTicket(ticket)}>
-                          Xem chi tiết
-                        </button>
+                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         {ticket.status === "draft" && canDispatch && inScope(ticket.sourceId) && (
-                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => requestDispatch(ticket)}>
+                          <button type="button" disabled={busy} className="btn btn-secondary btn-sm whitespace-nowrap" onClick={() => requestDispatch(ticket)}>
                             Gửi chờ xuất
                           </button>
                         )}
                         {ticket.status === "pending-dispatch" && canDispatch && inScope(ticket.sourceId) && (
-                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => dispatch(ticket)}>
-                            Xuất giao
+                          <button type="button" disabled={busy} className="btn btn-primary btn-sm whitespace-nowrap" onClick={() => dispatch(ticket)}>
+                            Duyệt xuất
                           </button>
                         )}
                         {ticket.status === "in-transit" && canReceive && inScope(ticket.storeId) && (
-                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => openReceive(ticket)}>
+                          <button type="button" disabled={busy} className="btn btn-primary btn-sm whitespace-nowrap" onClick={() => openReceive(ticket)}>
                             Xác nhận nhận
                           </button>
                         )}
                         {ticket.status === "discrepancy" && canResolve && inScope(ticket.storeId) && (
-                          <button type="button" disabled={busy} className={`${menuItem} text-[var(--danger)]`} onClick={() => openReceive(ticket)}>
-                            Xử lý chênh lệch
+                          <button type="button" disabled={busy} className="btn btn-danger btn-sm whitespace-nowrap" onClick={() => openReceive(ticket)}>
+                            Duyệt chênh lệch
                           </button>
                         )}
-                      </RowActions>
+                        <RowActions
+                          label={`Thao tác ${ticket.code}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                        >
+                          <button type="button" className={menuItem} onClick={() => setDetailTicket(ticket)}>
+                            Xem chi tiết
+                          </button>
+                          {ticket.status === "draft" && canDispatch && inScope(ticket.sourceId) && (
+                            <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => requestDispatch(ticket)}>
+                              Gửi chờ xuất
+                            </button>
+                          )}
+                          {ticket.status === "pending-dispatch" && canDispatch && inScope(ticket.sourceId) && (
+                            <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => dispatch(ticket)}>
+                              Duyệt xuất
+                            </button>
+                          )}
+                          {ticket.status === "in-transit" && canReceive && inScope(ticket.storeId) && (
+                            <button type="button" disabled={busy} className={`${menuItem} text-[var(--primary)]`} onClick={() => openReceive(ticket)}>
+                              Xác nhận nhận
+                            </button>
+                          )}
+                          {ticket.status === "discrepancy" && canResolve && inScope(ticket.storeId) && (
+                            <button type="button" disabled={busy} className={`${menuItem} text-[var(--danger)]`} onClick={() => openReceive(ticket)}>
+                              Duyệt chênh lệch
+                            </button>
+                          )}
+                        </RowActions>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -518,7 +540,27 @@ export default function StockTransfersPage() {
           subtitle={`${formatDate(detailTicket.date)} · ${detailTicket.shift}`}
           onClose={() => setDetailTicket(null)}
           footer={
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              {detailTicket.status === "draft" && canDispatch && inScope(detailTicket.sourceId) && (
+                <button type="button" disabled={busy} className="btn btn-secondary" onClick={() => { setDetailTicket(null); requestDispatch(detailTicket); }}>
+                  Gửi chờ xuất
+                </button>
+              )}
+              {detailTicket.status === "pending-dispatch" && canDispatch && inScope(detailTicket.sourceId) && (
+                <button type="button" disabled={busy} className="btn btn-primary" onClick={() => { setDetailTicket(null); dispatch(detailTicket); }}>
+                  Duyệt xuất
+                </button>
+              )}
+              {detailTicket.status === "in-transit" && canReceive && inScope(detailTicket.storeId) && (
+                <button type="button" disabled={busy} className="btn btn-primary" onClick={() => { setDetailTicket(null); openReceive(detailTicket); }}>
+                  Xác nhận nhận
+                </button>
+              )}
+              {detailTicket.status === "discrepancy" && canResolve && inScope(detailTicket.storeId) && (
+                <button type="button" disabled={busy} className="btn btn-danger" onClick={() => { setDetailTicket(null); openReceive(detailTicket); }}>
+                  Duyệt chênh lệch
+                </button>
+              )}
               <button type="button" className="btn btn-secondary" onClick={() => setDetailTicket(null)}>Đóng</button>
             </div>
           }

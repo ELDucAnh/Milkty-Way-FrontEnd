@@ -20,7 +20,7 @@ import { AttachmentDownload, AttachmentInput } from "../../components/shared/Pri
 import { privateFileError, withPrivateUpload } from "../shared/private-files-api";
 
 const variants: Record<Expense["status"], BadgeVariant> = {
-  APPROVED: "success", PENDING: "warning", REJECTED: "danger", VOIDED: "gray",
+  APPROVED: "success", PENDING: "warning", REJECTED: "danger", VOIDED: "danger",
 };
 
 function inferExpenseCategory(reason: string, fallback: Expense["category"] = "SUPPLIES"): Expense["category"] {
