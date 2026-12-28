@@ -342,7 +342,7 @@ export default function SalesReturnsPage() {
         <SalesReturnPanel key={relatedOrderId} branches={branches.data ?? []} selectedId={returnId}
           relatedOrderId={relatedOrderId} open={setReturnId} />
       </>}
-      {returnOrder && <CreateSalesReturn order={returnOrder} close={() => setReturnOrder(undefined)}
+      {returnOrder && <CreateSalesReturn order={returnOrder} close={() => setReturnOrder(undefined)} refreshOrders={refundOrders.reload}
         onCreated={row => {
           setReturnOrder(undefined);
           setRelatedOrderId("");

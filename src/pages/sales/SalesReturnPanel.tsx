@@ -8,15 +8,16 @@ import { useToast } from "../../components/common/useToast";
 import { ApiError } from "../../utils/backend-auth";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import type { BranchRef } from "../reports/report-api";
+import { formatQuantity } from "../shared/formatters";
 import { canOperate, inBranchScope, readOperation } from "../shared/operations-api";
-import { getOrder, orderBillPath, type OrderSummary } from "./order-api";
+import { getOrder, orderBillPath, orderPaymentMethods, type OrderSummary } from "./order-api";
 import { canUsePaymentShift, cashMethod, checkPaymentShift, listCurrentOpenShifts, refundable, type PaymentHistory } from "./payment-api";
 import { loadPosMenu, loadPosMenuProduct, MAX_CART_LINES, type CartLine, type MenuProduct } from "./pos-catalog-api";
 import PosProductOptions from "./PosProductOptions";
 import { formatCurrency, formatDateTime } from "./sales-support";
 import {
   completeSalesReturn, createSalesReturn, decideSalesReturn, dispositions, getReturnableItems, getSalesReturn,
-  listReturns, matchesReplacement, returnError, returnStatuses, type CompleteReturnInput, type ReturnInput, type SalesReturn,
+  listReturns, pendingSalesReturn, replacementError, restockError, returnError, returnStatuses, type CompleteReturnInput, type ReturnInput, type SalesReturn,
 } from "./sales-return-api";
 
 const PAGE_SIZE = 10;
@@ -87,42 +88,55 @@ export function SalesReturnPanel({ branches, selectedId, relatedOrderId, open }:
   </>;
 }
 
-export function CreateSalesReturn({ order, close, onCreated, onCheck }: {
+export function CreateSalesReturn({ order, close, onCreated, onCheck, refreshOrders }: {
   order: OrderSummary; close: () => void; onCreated: (row: SalesReturn) => void; onCheck: () => void;
+  refreshOrders: () => void;
 }) {
   const toast = useToast();
   const load = useCallback(() => getReturnableItems(order.id), [order.id]);
   const query = useInventoryQuery(load, returnError);
   const [mode, setMode] = useState<ReturnInput["mode"]>("REFUND");
   const [reason, setReason] = useState("");
-  const [lines, setLines] = useState<Record<string, { quantity: string; disposition: "NO_RESTOCK" | "DISCARD" }>>({});
+  const [lines, setLines] = useState<Record<string, {
+    quantity: string; disposition: ReturnInput["lines"][number]["disposition"]; stockItems?: NonNullable<ReturnInput["lines"][number]["stockItems"]>;
+  }>>({});
   const [replacements, setReplacements] = useState<CartLine[]>([]);
   const [product, setProduct] = useState<MenuProduct | null>(null);
   const [productBusy, setProductBusy] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [uncertain, setUncertain] = useState(false);
+  const [pending, setPending] = useState(() => pendingSalesReturn(order.id));
   const [error, setError] = useState("");
   const saving = useRef(false);
   const loadMenu = useCallback(() => mode === "EXCHANGE" ? loadPosMenu(order.branch.id) : Promise.resolve(null), [order.branch.id, mode]);
   const menu = useInventoryQuery(loadMenu, returnError);
+  const lots = query.data?.canRestock ? (query.data.restockableLots ?? []).filter(lot => Number(lot.maxQuantity) > 0) : [];
   const requested = (query.data?.items ?? []).flatMap(item => {
     const line = lines[item.orderItemId];
     const quantity = Number(line?.quantity);
-    return quantity > 0 ? [{ orderItemId: item.orderItemId, quantity, disposition: line.disposition }] : [];
+    return quantity > 0 ? [{
+      orderItemId: item.orderItemId, quantity, disposition: line.disposition,
+      ...(line.disposition === "RESTOCK" && { stockItems: line.stockItems }),
+    }] : [];
   });
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.current || uncertain || !query.data?.eligible || !canOperate("returns.create") || !inBranchScope(order.branch.id)) return;
+    if (saving.current || !canOperate("returns.create") || !inBranchScope(order.branch.id)) return;
     const note = reason.trim();
-    if (note.length < 3 || note.length > 300 || !requested.length || (mode === "EXCHANGE" && !replacements.length)) {
+    if (!pending && !query.data?.eligible) return;
+    if (!pending && (note.length < 3 || note.length > 300 || !requested.length || (mode === "EXCHANGE" && !replacements.length))) {
       setError("Chọn món trả, nhập lý do từ 3 đến 300 ký tự và chọn món thay nếu đổi món.");
+      return;
+    }
+    const stockError = pending ? "" : restockError(requested, lots);
+    if (stockError) {
+      setError(stockError);
       return;
     }
     saving.current = true;
     setBusy(true);
     setError("");
     try {
-      const row = await createSalesReturn({
+      const row = await createSalesReturn(pending?.input ?? {
         orderId: order.id, mode, reason: note, lines: requested,
         ...(mode === "EXCHANGE" ? { replacementLines: replacements.map(line => ({
           variantId: line.variantId, quantity: line.quantity,
@@ -132,11 +146,13 @@ export function CreateSalesReturn({ order, close, onCreated, onCheck }: {
       toast.success(`Đã lập phiếu ${row.code}.`);
       onCreated(row);
     } catch (failure) {
-      if (outcomeUncertain(failure)) {
-        setUncertain(true);
-        setError("Chưa xác nhận được kết quả. Kiểm tra danh sách phiếu của đơn trước khi lập lại.");
+      const unresolved = pendingSalesReturn(order.id);
+      setPending(unresolved);
+      if (unresolved) {
+        setError(`${failure instanceof ApiError ? returnError(failure) : "Chưa xác nhận được kết quả."} Kiểm tra danh sách phiếu hoặc gửi lại đúng yêu cầu đã lưu.`);
       } else {
-        setError(returnError(failure));
+        setError(returnError(failure, query.data?.restockableLots));
+        if (failure instanceof ApiError && failure.status === 409) refreshOrders();
         query.reload();
       }
     } finally {
@@ -148,9 +164,9 @@ export function CreateSalesReturn({ order, close, onCreated, onCheck }: {
     <Modal open title={`Lập phiếu đổi trả · ${order.code}`} size="lg" onClose={() => { if (!saving.current && !productBusy) close(); }}>
       <InventoryError message={query.error} retry={query.reload} />
       {query.loading && <p role="status">Đang kiểm tra các dòng có thể trả…</p>}
-      {query.data && !query.data.eligible && <InventoryError message="Chỉ lập phiếu cho đơn đã hoàn tất và đã thanh toán hoặc hoàn một phần." />}
-      {query.data?.eligible && <form className="space-y-3" onSubmit={submit}>
-        <fieldset className="space-y-3" disabled={busy || uncertain || productBusy}>
+      {!pending && !error && query.data && !query.data.eligible && <InventoryError message="Chỉ lập phiếu cho đơn đã hoàn tất và đã thanh toán hoặc hoàn một phần." />}
+      {!pending && query.data?.eligible && <form className="space-y-3" onSubmit={submit}>
+        <fieldset className="space-y-3" disabled={busy || productBusy}>
           <p className="text-sm">Còn có thể hoàn qua thanh toán {formatCurrency(query.data.refundableVnd)}.</p>
           {query.data.items.map(item => {
             const line = lines[item.orderItemId] ?? { quantity: "", disposition: "NO_RESTOCK" };
@@ -158,7 +174,9 @@ export function CreateSalesReturn({ order, close, onCreated, onCheck }: {
             return <div className="grid gap-2 sm:grid-cols-3 border-b border-[var(--border)] pb-2" key={item.orderItemId}>
               <div className="text-sm"><strong>{item.productName}</strong> · {item.sku}
                 <p className="text-xs">Mua {item.quantity} · Đã trả {item.returnedQuantity} · Đang giữ {item.heldQuantity} · Còn {item.remainingQuantity}</p>
-                <p className="text-xs">Tối đa {formatCurrency(item.maxRefundVnd)}</p>
+                <p className="text-xs">Tối đa {formatCurrency(item.maxRefundVnd)}
+                  {item.returnedVnd !== undefined && <> · Đã hoàn {formatCurrency(item.returnedVnd)} · Đang giữ {formatCurrency(item.heldVnd ?? 0)}</>}
+                </p>
               </div>
               <label className="form-label">Số lượng trả
                 <input className="form-input" type="number" step={1} min={0} max={Math.min(99, item.remainingQuantity)}
@@ -166,10 +184,43 @@ export function CreateSalesReturn({ order, close, onCreated, onCheck }: {
               </label>
               <label className="form-label">Xử lý món
                 <select className="form-input form-select" value={line.disposition} disabled={!item.remainingQuantity}
-                  onChange={event => update({ disposition: event.target.value === "DISCARD" ? "DISCARD" : "NO_RESTOCK" })}>
+                  onChange={event => update({ disposition: event.target.value as typeof line.disposition, stockItems: undefined })}>
                   <option value="NO_RESTOCK">Giữ riêng</option><option value="DISCARD">Hủy bỏ</option>
+                  {(lots.length > 0 || line.disposition === "RESTOCK") && <option value="RESTOCK" disabled={!lots.length}>Nhập lại kho</option>}
                 </select>
               </label>
+              {line.disposition === "RESTOCK" && <div className="min-w-0 sm:col-span-3 space-y-2">
+                {(line.stockItems ?? []).map((stock, index) => {
+                  const selected = query.data?.restockableLots?.find(lot => lot.lotId === stock.lotId);
+                  const hintId = `restock-${item.orderItemId}-${index}`;
+                  const changeStock = (change: Partial<typeof stock>) => update({
+                    stockItems: line.stockItems?.map((entry, i) => i === index ? { ...entry, ...change } : entry),
+                  });
+                  return <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] items-end">
+                    <label className="form-label min-w-0 col-span-2 sm:col-span-1">Lô nhập lại
+                      <select className="form-input form-select" required value={stock.lotId} aria-describedby={selected ? hintId : undefined}
+                        onChange={event => changeStock({ lotId: event.target.value })}>
+                        <option value="">Chọn lô</option>
+                        {stock.lotId && !lots.some(lot => lot.lotId === stock.lotId) && <option value={stock.lotId} disabled>Lô không còn khả dụng</option>}
+                        {lots.map(lot => <option key={lot.lotId} value={lot.lotId}>
+                          {lot.lotCode}{lot.lotId !== stock.lotId && ` · ${lot.itemName} · ${formatQuantity(lot.maxQuantity)} ${lot.unitCode}`}
+                        </option>)}
+                      </select>
+                    </label>
+                    <label className="form-label">Lượng nhập lại
+                      <input className="form-input" inputMode="decimal" value={stock.quantity} required aria-describedby={selected ? hintId : undefined}
+                        onChange={event => changeStock({ quantity: event.target.value.replace(",", ".") })} />
+                    </label>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() =>
+                      update({ stockItems: line.stockItems?.filter((_, i) => i !== index) })}>Bỏ lô</button>
+                    {selected && <p id={hintId} className="col-span-full min-w-0 [overflow-wrap:anywhere] text-xs text-[var(--muted)]">
+                      {selected.itemName} · Tối đa {formatQuantity(selected.maxQuantity)} {selected.unitCode} · Lô {selected.lotCode}
+                    </p>}
+                  </div>;
+                })}
+                <button type="button" className="btn btn-secondary btn-sm" disabled={!lots.length || (line.stockItems?.length ?? 0) >= 20}
+                  onClick={() => update({ stockItems: [...(line.stockItems ?? []), { lotId: "", quantity: "" }] })}>Thêm lô</button>
+              </div>}
             </div>;
           })}
           <label className="form-label">Loại phiếu
@@ -199,12 +250,16 @@ export function CreateSalesReturn({ order, close, onCreated, onCheck }: {
             <textarea className="form-input" rows={2} required minLength={3} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} />
           </label>
         </fieldset>
-        <button type="submit" className="btn btn-primary" disabled={busy || uncertain || productBusy || !requested.length}>Lập phiếu</button>
+        <button type="submit" className="btn btn-primary" disabled={busy || productBusy || !requested.length}>Lập phiếu</button>
       </form>}
-      <InventoryError message={error} />
-      {uncertain && <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={onCheck}>Kiểm tra phiếu của đơn</button>}
+      {error && <div className="mt-3 [overflow-wrap:anywhere]"><InventoryError message={error} /></div>}
+      {pending && <form className="flex flex-wrap gap-2 mt-2" onSubmit={submit}>
+        <p className="w-full text-sm">Đang chờ xác nhận phiếu đã gửi. Gửi lại sẽ dùng đúng nội dung và mã yêu cầu đã lưu.</p>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !Array.isArray(query.data?.restockableLots)}>Gửi lại yêu cầu lập phiếu</button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onCheck}>Kiểm tra phiếu của đơn</button>
+      </form>}
     </Modal>
-    {product && menu.data && <PosProductOptions product={product} groups={menu.data.optionGroups} busy={busy}
+    {product && menu.data && <PosProductOptions hidePreparationNote product={product} groups={menu.data.optionGroups} busy={busy}
       onClose={() => setProduct(null)} onAdd={async line => {
         setReplacements(current => [...current, line]);
         setProduct(null);
@@ -218,6 +273,9 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
   const load = useCallback(() => getSalesReturn(id), [id]);
   const query = useInventoryQuery(load, returnError);
   const row = query.data;
+  const stockOrderId = row?.lines.some(line => line.stockItems?.length) ? row.order.id : undefined;
+  const loadLots = useCallback(async () => stockOrderId ? (await getReturnableItems(stockOrderId)).restockableLots : undefined, [stockOrderId]);
+  const lots = useInventoryQuery(loadLots, returnError);
   const canDecide = !!row && row.status === "PENDING" && canOperate("returns.approve") && inBranchScope(row.branch.id);
   const canComplete = !!row && row.status === "APPROVED" && canOperate("payments.refund") && inBranchScope(row.branch.id);
   const branchId = row?.branch.id;
@@ -232,7 +290,7 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [retry, setRetry] = useState<CompleteReturnInput>();
+  const [retry, setRetry] = useState(false);
   const busyRef = useRef(false);
   const allowedShifts = (shifts.data ?? []).filter(shift => canUsePaymentShift(shift));
 
@@ -249,59 +307,57 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
         await decideSalesReturn(row, decision, note);
         toast.success(decision === "APPROVE" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
       } else {
-        if (retry && retry.lockVersion !== row.lockVersion) throw new Error("Phiếu đã thay đổi. Kiểm tra giao dịch trước khi tiếp tục.");
+        const pendingParts = row.refundPlan?.filter(part => part.status === "PENDING") ?? [];
+        const pendingVnd = row.pendingRefundVnd ?? row.refundVnd;
+        const hasPlan = row.pendingRefundVnd !== undefined &&
+          pendingParts.reduce((sum, part) => sum + part.amountVnd - part.refundedVnd, 0) === pendingVnd;
         const payments = row.refundVnd > 0 && canOperate("payments.read")
           ? await readOperation<PaymentHistory[]>(`/orders/${encodeURIComponent(row.order.id)}/payments`) : null;
-        if (payments?.some(payment => payment.refunds.some(refund => refund.reason.startsWith(`Trả hàng ${row.code}:`)))) {
-          const latest = await getSalesReturn(id);
+        const knownRefunds = new Set(row.refunds.map(refund => refund.id));
+        if (payments?.some(payment => payment.refunds.some(refund =>
+          !knownRefunds.has(refund.id) && refund.reason.startsWith(`Trả hàng ${row.code}:`)))) {
           query.reload();
           refresh();
-          if (latest.status === "COMPLETED") return;
-          throw new Error("Đã có giao dịch hoàn cho phiếu này. Cần đối soát trước khi gửi lại.");
+          throw new Error("Có giao dịch hoàn chưa được liên kết với phiếu. Cần đối soát trước khi tiếp tục.");
         }
-        if (retry && row.refundVnd > 0 && !payments) throw new Error("Cần kiểm tra lịch sử giao dịch trước khi gửi lại.");
-        if (!retry) {
-          const shift = allowedShifts.find(item => item.id === shiftId);
-          if (shiftId && !shift) throw new Error("Ca không còn khả dụng. Chọn lại ca đang mở.");
-          if (shift) await checkPaymentShift(shift);
-          if (!shift && row.refundVnd > 0) {
-            // Verify cash legs before sending a write that may settle several payments.
-            if (payments) {
-              let left = row.refundVnd;
-              for (const payment of [...payments].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-                const part = Math.min(left, Math.max(0, refundable(payment)));
-                if (part > 0 && cashMethod(payment.method)) throw new Error("Chọn ca đang mở để hoàn tiền mặt.");
-                left -= part;
-              }
-            } else {
-              const order = await getOrder(row.order.id);
-              if (order.payments.some(payment => payment.status === "SUCCEEDED" && cashMethod(payment.method))) {
-                throw new Error("Chọn ca đang mở để hoàn tiền mặt.");
-              }
-            }
-          }
-          if (row.mode === "EXCHANGE" && !replacementCode.trim()) throw new Error("Nhập mã đơn POS thay thế đã thanh toán.");
-          const replacement = row.mode === "EXCHANGE" ? await getOrder(replacementCode.trim().toUpperCase()) : undefined;
-          if (replacement && !matchesReplacement(row, replacement)) {
-            throw new Error("Đơn POS thay thế cần cùng chi nhánh, đã thanh toán và khớp món, tùy chọn, số lượng và tổng tiền trên phiếu.");
-          }
-          submitted = { lockVersion: row.lockVersion, shiftId: shift?.id, replacementOrderId: replacement?.id };
-        } else submitted = retry;
+        if (!hasPlan && !payments && pendingVnd > 0) {
+          throw new Error("Phiếu thiếu kế hoạch hoàn. Cần người có quyền xem giao dịch kiểm tra trước khi tiếp tục.");
+        }
+        const shift = allowedShifts.find(item => item.id === shiftId);
+        if (shiftId && !shift) throw new Error("Ca không còn khả dụng. Chọn lại ca đang mở.");
+        if (shift) await checkPaymentShift(shift);
+        if (!shift && pendingVnd > 0) {
+          let left = pendingVnd;
+          const requiresCash = hasPlan ? pendingParts.some(part => part.method === "CASH" || part.method === "COD") :
+            [...(payments ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).some(payment => {
+              const part = Math.min(left, Math.max(0, refundable(payment)));
+              left -= part;
+              return part > 0 && cashMethod(payment.method);
+            });
+          if (requiresCash) throw new Error("Chọn ca đang mở để hoàn tiền mặt.");
+        }
+        if (row.mode === "EXCHANGE" && !replacementCode.trim()) throw new Error("Nhập mã đơn POS thay thế đã thanh toán.");
+        const replacement = row.mode === "EXCHANGE" ? await getOrder(replacementCode.trim().toUpperCase()) : undefined;
+        if (replacement) {
+          const mismatch = replacementError(row, replacement);
+          if (mismatch) throw new Error(mismatch);
+        }
+        submitted = { lockVersion: row.lockVersion, shiftId: shift?.id, replacementOrderId: replacement?.id };
         await completeSalesReturn(id, submitted);
-        setRetry(undefined);
+        setRetry(false);
         toast.success("Đã hoàn tất phiếu.");
       }
       query.reload();
       refresh();
     } catch (failure) {
       if (submitted && outcomeUncertain(failure)) {
-        setRetry(submitted);
+        setRetry(true);
         setError("Chưa xác nhận được kết quả hoàn tất. Đang kiểm tra lại phiếu trước khi cho phép gửi lại.");
         query.reload();
         refresh();
       } else {
-        setError(failure instanceof ApiError ? returnError(failure) : failure instanceof Error ? failure.message : returnError(failure));
-        if (failure instanceof ApiError && ([403, 404, 409].includes(failure.status) || canComplete)) {
+        setError(failure instanceof ApiError ? returnError(failure, lots.data ?? undefined) : failure instanceof Error ? failure.message : returnError(failure));
+        if (failure instanceof ApiError && ([403, 404, 409].includes(failure.status) || canComplete || failure.code?.startsWith("OR_RETURN_"))) {
           query.reload();
           shifts.reload();
           refresh();
@@ -320,27 +376,44 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
       <p className="break-words">{row.reason}</p>
       <ul className="space-y-1">{row.lines.map(line => <li key={line.id}>
         {line.quantity} × {line.productName} · {line.sku} · {dispositions[line.disposition]} · {formatCurrency(line.amountVnd)}
-        {line.stockItems?.map(item => <div key={item.lotId}>Lô {item.lotId} · {item.quantity}</div>)}
+        {line.stockItems?.map((item, index) => {
+          const lot = lots.data?.find(entry => entry.lotId === item.lotId);
+          return <div key={index} className="break-words text-xs text-[var(--muted)]">
+            {lot ? `Lô ${lot.lotCode} · ${lot.itemName}` : lots.loading ? "Đang tải lô…" : "Chưa có mã lô"} · {formatQuantity(item.quantity)} {lot?.unitCode}
+          </div>;
+        })}
       </li>)}</ul>
+      <InventoryError message={lots.error} retry={lots.reload} />
       <p className="font-semibold">Tiền hoàn {formatCurrency(row.refundVnd)}</p>
       {row.mode === "EXCHANGE" && <>
-        <p>Đơn thay thế {row.replacementOrder ? <Link to={orderBillPath(row.replacementOrder.code)}>{row.replacementOrder.code}</Link> : "chưa liên kết"} · Tổng {formatCurrency(row.replacementTotalVnd ?? 0)}</p>
+        <p>Đơn thay thế {row.replacementOrder ? <Link to={orderBillPath(row.replacementOrder.code)}>{row.replacementOrder.code}</Link> : "chưa liên kết"}
+          {row.replacementSubtotalVnd != null && <> · Tạm tính {formatCurrency(row.replacementSubtotalVnd)}</>}
+          {row.replacementTotalVnd != null && <> · Tổng theo báo giá {formatCurrency(row.replacementTotalVnd)}</>}
+        </p>
         <ul>
           {row.replacementLines.map((line, index) => {
             const product = menu.data?.products.find(item => item.variants.some(variant => variant.id === line.variantId));
             const variant = product?.variants.find(item => item.id === line.variantId);
             const optionNames = (line.options ?? []).map(option => {
               const value = menu.data?.optionGroups.flatMap(group => group.values).find(item => item.id === option.optionValueId);
-              return `${value?.name ?? "Tùy chọn ngoài menu"} × ${option.quantity ?? 1}`;
+              return `${value?.name ?? option.code ?? "Tùy chọn ngoài menu"} × ${option.quantity ?? 1}${option.isDefaultApplied ? " (mặc định)" : ""}`;
             });
-            return <li key={index}>{line.quantity} × {product?.name ?? (menu.loading ? "Đang tải món thay thế…" : "Món ngoài menu")}
-              {variant ? ` · ${variant.displayName}` : ""}{optionNames.length ? ` · ${optionNames.join(", ")}` : ""}
+            return <li key={index}>{line.quantity} × {line.productName ?? product?.name ?? (menu.loading ? "Đang tải món thay thế…" : "Món ngoài menu")}
+              {line.sku || variant ? ` · ${line.sku ?? variant?.displayName}` : ""}{optionNames.length ? ` · ${optionNames.join(", ")}` : ""}
+              {line.lineTotalVnd != null && ` · ${formatCurrency(line.lineTotalVnd)}`}
             </li>;
           })}
         </ul>
-        {row.differenceVnd !== null && <p>{row.differenceVnd > 0 ? "Khách trả thêm " : row.differenceVnd < 0 ? "Trả lại khách " : "Chênh lệch "}{formatCurrency(Math.abs(row.differenceVnd))}</p>}
+        {row.differenceVnd !== null && <p>Chênh lệch theo báo giá {formatCurrency(row.differenceVnd)}{row.differenceVnd > 0 ? " · Khách trả thêm" : row.differenceVnd < 0 ? " · Trả lại khách" : ""}</p>}
       </>}
-      {!!row.refunds.length && <p>Đã ghi nhận {row.refunds.length} giao dịch hoàn · {formatCurrency(row.refunds.reduce((sum, refund) => sum + refund.amountVnd, 0))}</p>}
+      {!!row.refunds.length && <p>Đã ghi nhận {row.refunds.length} giao dịch hoàn · {formatCurrency(row.refundedVnd ?? row.refunds.reduce((sum, refund) => sum + refund.amountVnd, 0))}</p>}
+      {row.status === "APPROVED" && row.pendingRefundVnd !== undefined && <p>Còn phải hoàn {formatCurrency(row.pendingRefundVnd)}</p>}
+      {!!row.refundPlan?.length && (row.status === "APPROVED" || row.status === "COMPLETED") && <ul className="space-y-1">
+        {row.refundPlan.map(part => <li key={part.paymentId}>
+          {orderPaymentMethods[part.method as keyof typeof orderPaymentMethods] ?? part.method} · Đã hoàn {formatCurrency(part.refundedVnd)}
+          {" · Còn "}{formatCurrency(Math.max(0, part.amountVnd - part.refundedVnd))}
+        </li>)}
+      </ul>}
       <ul className="space-y-1 border-t border-[var(--border)] pt-2">
         {row.history.map(entry => <li className="break-words" key={entry.action}>
           {entry.action === "CREATED" ? "Đã lập" : returnStatuses[entry.action]} · {entry.by?.name || "—"} · {formatDateTime(entry.at)}
@@ -348,7 +421,7 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
         </li>)}
       </ul>
       {(canDecide || canComplete) && <form className="space-y-3" onSubmit={submit}>
-        <fieldset className="space-y-3" disabled={busy || !!retry}>
+        <fieldset className="space-y-3" disabled={busy}>
           {canDecide ? <>
             <label className="form-label">Quyết định
               <select className="form-input form-select" value={decision} onChange={event => setDecision(event.target.value === "REJECT" ? "REJECT" : "APPROVE")}>
@@ -373,11 +446,11 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
             </label>}
           </>}
         </fieldset>
-        <button type="submit" className="btn btn-primary" disabled={busy || (canComplete && !retry && shifts.loading)}>
+        <button type="submit" className="btn btn-primary" disabled={busy || (canComplete && shifts.loading)}>
           {busy ? "Đang xử lý…" : canDecide ? decision === "REJECT" ? "Từ chối phiếu" : "Duyệt phiếu" : retry ? "Gửi lại yêu cầu hoàn tất" : "Hoàn tất phiếu"}
         </button>
       </form>}
     </div>}
-    {row?.status !== "COMPLETED" && <InventoryError message={error} />}
+    {error && row?.status !== "COMPLETED" && <div className="mt-3 [overflow-wrap:anywhere]"><InventoryError message={error} /></div>}
   </Modal>;
 }

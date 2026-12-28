@@ -1,12 +1,14 @@
 # MilktyWay · Tổng kết tích hợp API FE nội bộ
 
-**Mốc đối chiếu** · FE nội bộ `THuong` tại `933d349` cùng thay đổi local 11A–11J và bản sửa sau 11K. Kiểm thử 11K dùng [BE `cbca3ec`](https://github.com/AnnieEvar/MilktyWay-BE/tree/cbca3ec) trên cơ sở dữ liệu thử riêng. Phạm vi gồm Admin, quản lý chi nhánh, thu ngân và kho. Các kết quả lịch sử giữ theo mốc nghiệm thu tương ứng.
+**Mốc đối chiếu** · Đợt 12F ngày 28/12/2026 dùng FE nội bộ `THuong` trên nền `06fba63` cùng thay đổi local 12A–12E và [BE `59a9c17`](https://github.com/AnnieEvar/MilktyWay-BE/tree/59a9c17) trên PostgreSQL thử riêng. Các kết quả lịch sử giữ theo mốc nghiệm thu tương ứng.
 
 ## 1. Kết quả và cách đọc
 
+**Đợt 12 đã kiểm tra 9/9 API thay đổi, không có tuyến mới.** FE tạm khóa giải phóng phiếu đã duyệt trong lúc chờ kiểm thử lại bản sửa BE. Xem [kết quả 12F](#12-đổi-trả-báo-cáo-và-điểm-hội-viên) và [kế hoạch kiểm thử lại](#kế-hoạch-tích-hợp-sau-12f).
+
 **Đợt 11 đã nối 8/8 API mới**. Cả 8 có phản hồi thành công trên BE local. FE đã sửa và kiểm thử lại 2 lỗi luồng và 7 vấn đề giao diện phát hiện trong 11K. Xem [kết quả 11K](#11-tích-hợp-đợt-11a-đến-11k) và [việc cần BE xử lý](API_CAN_BE_BO_SUNG.md).
 
-**Tổng theo danh mục kế hoạch là 261/262** cặp phương thức và đường dẫn. API tùy chọn `POST /catalog/price-quotes` chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Số này thể hiện phạm vi tích hợp qua các đợt, không phải số API đã chạy lại trong 11K.
+**Tổng theo danh mục kế hoạch là 261/262** cặp phương thức và đường dẫn. API tùy chọn `POST /catalog/price-quotes` chưa nối. POS dùng `POST /orders/quote` để báo giá toàn giỏ. Đây là tổng tích lũy theo danh mục kế hoạch. Đợt 12F tập trung vào những API của đợt 12.
 
 | Phạm vi | Đã nối / danh mục | Căn cứ |
 |---|---:|---|
@@ -17,6 +19,7 @@
 | Đợt 9A–9F | 14 / 14 | 5 API quầy và bàn giao, 4 API quyền và nhật ký, 2 API OTP và 3 API tệp. Cả 14 có phản hồi thành công từ BE local. |
 | Đợt 10A–10E | 0 endpoint mới | Đã kiểm thử 24/24 API hiện có gồm 7 ở 10A, 8 ở 10B và 9 ở 10C. Tổng danh mục vẫn là 253 / 254. |
 | Đợt 11A–11K | 8 / 8 | 1 API trả phiếu bàn giao, 1 API đổi trạng thái quầy và 6 API đổi trả theo dòng. |
+| Đợt 12A–12F | 0 endpoint mới | 6 API đổi trả, 1 API hoàn giao dịch, 2 API báo cáo đã có trong danh mục. |
 | Hội viên và khiếu nại dành cho nhân viên | 6 / 8 ngoài danh mục trên | Đối chiếu mã FE tại mục 4, tách khỏi số 261/262. |
 
 Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1`. Thay đổi ID, tham số lọc hoặc trang không tạo thêm API. Không tính OPTIONS, tài nguyên trang mô phỏng, lời gọi chuẩn bị dữ liệu thử hoặc thao tác chỉ có trên web customer. Bằng chứng một phản hồi thành công chưa bao quát mọi vai trò, trường hợp lỗi và thay đổi trạng thái.
@@ -69,7 +72,7 @@ Quy ước đếm theo phương thức HTTP + mẫu đường dẫn sau `/api/v1
 | Hoàn tiền | Tính phần còn hoàn theo từng giao dịch, nhập số tiền và lý do, tải lại sau xử lý. Nút hoàn gắn đúng giao dịch khi lịch sử có nhiều khoản thu. |
 | Đối soát | Lấy dữ liệu thanh toán theo ca qua `GET /cash-shifts/:shiftId/reconciliation`. Tách số tiền dự kiến với số thực đếm và số liệu kiểm kê hàng hóa. |
 | Hóa đơn | [Invoice API](src/pages/invoices/invoice-api.ts) tra cứu, phát hành theo đơn, liệt kê và xem chi tiết chứng từ. Phân biệt Bill xem trước, hóa đơn BE đã phát hành và lịch sử trên máy. |
-| Trả hàng bán | [Trả hàng bán](src/pages/sales/SalesReturnsPage.tsx) hỗ trợ hoàn theo giao dịch và [phiếu trả hoặc đổi món theo dòng](src/pages/sales/SalesReturnPanel.tsx). Khi hoàn tất phiếu, BE tự hoàn tiền. Chưa bật nhập lại kho theo lô. |
+| Trả hàng bán | [Trả hàng bán](src/pages/sales/SalesReturnsPage.tsx) hỗ trợ hoàn theo giao dịch và [phiếu trả hoặc đổi món theo dòng](src/pages/sales/SalesReturnPanel.tsx). Khi hoàn tất phiếu, BE tự hoàn tiền. Đã bật nhập lại khi BE cho phép và còn lô hợp lệ. FE đọc tiến độ hoàn theo phương thức và kiểm tra đơn POS thay thế. |
 
 ### Khuyến mãi, báo cáo và chi phí
 
@@ -111,7 +114,7 @@ Các chứng từ có phiên bản phải dùng phiên bản BE trả về. Khi 
 |---|---|
 | POS | Giữ, tìm, lấy lại, sửa, hủy và chốt giỏ đã tích hợp. Đợt 9A đã xác nhận giữ lại cùng giỏ sau khi xóa hết mã. Đợt 11H đã nối giảm thủ công. Giỏ giữ chưa lưu khoản này. VAT và thiết bị quầy ngoài phạm vi đợt 11. |
 | Nhân sự | Đã nối ma trận quyền động, nhật ký và OTP. Cần xác nhận SMTP triển khai. |
-| Thu ngân và chứng từ | Đã nối trạng thái quầy và bàn giao hai người. Đợt 11 đã nối chọn quản lý theo ca, trả phiếu, tạm ngưng quầy và đổi trả theo dòng. Còn giới hạn nhập lại lô và hoàn nhiều phương thức ở mục 11. |
+| Thu ngân và chứng từ | Đã nối trạng thái quầy và bàn giao hai người. Đợt 11 đã nối chọn quản lý theo ca, trả phiếu, tạm ngưng quầy và đổi trả theo dòng. Đã thử nhập lại lô và tiếp tục khoản hoàn còn thiếu trên phiếu mới. Xem mục 12 về dữ liệu cũ và thao tác đồng thời. |
 | Danh mục và kho | Đã nối chứng nhận lô, tên người thao tác và báo cáo theo lô. Mẻ `FAILED` đã có bộ lọc và số đếm riêng trong thẻ **Tạm giữ QC**. |
 | Chi phí và ưu đãi | Đã nối chứng từ và đồng bộ quy định viết tay. Cần cấu hình kho tệp khi triển khai. Quà theo SKU riêng còn chờ quyết định. |
 
@@ -607,6 +610,8 @@ FE giữ nguyên bố cục. Dữ liệu đơn và ca lấy từ BE. [Màn POS](
 
 ## 11. Tích hợp đợt 11A đến 11K
 
+Kết quả lịch sử trên `cbca3ec`. Mục 12 cập nhật quy tắc đối chiếu món thay thế, hoàn nhiều phương thức, nhập lại lô, CSV và điểm.
+
 ### Tám API mới
 
 Đối chiếu [thay đổi BE từ 871b632 đến cbca3ec](https://github.com/AnnieEvar/MilktyWay-BE/compare/871b632...cbca3ec) với [API quầy và bàn giao](src/pages/sales/cash-handover-api.ts) và [API đổi trả](src/pages/sales/sales-return-api.ts). Cột HTTP ghi phản hồi thành công trong nhật ký BE của đợt 11K.
@@ -657,3 +662,53 @@ FE giữ nguyên bố cục. Dữ liệu đơn và ca lấy từ BE. [Màn POS](
 | BE · Tài chính | Hoàn nhiều phương thức | Có thể hoàn qua thẻ rồi lỗi thiếu ca tiền mặt, để phiếu ở trạng thái đã duyệt. FE chặn các trường hợp nhận biết được. Cần BE bảo đảm không hoàn lặp và cho phép tiếp tục phần thiếu. |
 
 **Phạm vi UI** · Không thêm trang, mục sidebar hay thay đổi CSS chung trong đợt 11. Tab phiếu, popup lập và duyệt, trường lý do, nút trả phiếu, nút trạng thái quầy và thao tác chứng từ phục vụ các API đã nối. Nút nhập nội dung cũ chỉ xuất hiện khi có dữ liệu phù hợp. Kiểm tra lại trên Chromium ở 13 chiều rộng từ 320 đến 1.920 px, cả hai bảng đổi trả đều không tràn ngang hoặc che nút thao tác. Xem [danh sách cần BE bổ sung](API_CAN_BE_BO_SUNG.md) về hoàn dở dang, lô nhập lại, món thay, xuất CSV và điểm.
+
+## 12. Đổi trả, báo cáo và điểm hội viên
+
+### Phạm vi 12A–12E
+
+Đối chiếu [thay đổi BE từ `cbca3ec` đến `59a9c17`](https://github.com/AnnieEvar/MilktyWay-BE/compare/cbca3ec...59a9c17). Cả 9 cặp phương thức và đường dẫn bên dưới có điểm gọi FE và đã nhận phản hồi thành công trên BE thử. Một API có thể phục vụ nhiều bước. Các thao tác còn bị chặn được ghi riêng bên dưới.
+
+| Đợt | API sau `/api/v1` | Hành vi đã kiểm tra |
+|---|---|---|
+| 12A, 12C | `GET /orders/:orderId/returnable-items` | Đọc lượng và tiền đã trả, đang giữ, còn lại và trần hoàn của đơn. Lô thuộc cấp đơn. Chỉ cho nhập lại khi có quyền, đúng chi nhánh, có `canRestock` và lô còn hạn mức. |
+| 12A, 12C, 12D | `POST /returns` | Lưu nội dung cùng `Idempotency-Key` theo người, đơn và phiên tab. Hỗ trợ 201 và 200 khi gửi lại. Kiểm tra tối đa 20 mục lô mỗi dòng, lượng dương tới 3 chữ số thập phân, cộng theo lô toàn phiếu. Gửi món, biến thể, lượng và tùy chọn cho phiếu đổi. |
+| 12B | `GET /returns` | Tìm theo mã, đơn gốc, chi nhánh, ngày và trạng thái. Làm mới danh sách sau quyết định hoặc hoàn tất. |
+| 12B, 12D | `GET /returns/:returnId` | Popup đọc `refundPlan`, `refundedVnd`, `pendingRefundVnd`, món sau báo giá, tùy chọn mặc định, tạm tính và chênh lệch. Đọc lại sau lỗi để biết khoản còn thiếu. |
+| 12B, 12C | `POST /returns/:returnId/decision` | Duyệt hoặc từ chối phiếu chờ bằng `lockVersion`. Từ chối trả lại lượng lô đang giữ. Chưa mở `REJECT` cho phiếu đã duyệt. |
+| 12B, 12D | `POST /returns/:returnId/complete` | Yêu cầu ca khi còn tiền mặt hoặc COD. Đổi món cần `replacementOrderId`. So từng dòng, lượng, tùy chọn và `replacementSubtotalVnd` với tạm tính trước giảm. BE ghi tiền, tồn và điểm. |
+| 12B | `POST /payments/:paymentId/refunds` | Chỉ dùng cho hoàn riêng. Khi gặp 422 `PA_REFUND_EXCEEDS_PAYMENT`, hiển thị số giữ và số có thể hoàn từ chi tiết lỗi của giao dịch. |
+| 12E | `GET /reports/customers` | Đối chiếu doanh thu hội viên, khách vãng lai, hạng, VIP/Gold và Top với doanh thu bán hàng cùng kỳ, cùng chi nhánh. |
+| 12E | `GET /reports/export` | Tải ba loại CSV qua giao diện. Kiểm tra giảm thủ công ở đơn hàng và bán hàng, tiền hoàn và dòng tổng bán hàng, doanh thu thuần khách hàng. |
+
+API hỗ trợ đã có gồm `GET /orders/:idOrCode`, `GET /orders/:orderId/payments`, `GET /reports/sales` và `GET /customers/:customerId/loyalty-transactions`. [Báo cáo khách hàng](src/pages/reports/CustomerReportPage.tsx) và [Khách hàng](src/pages/sales/CustomersPage.tsx) dùng chung [lịch sử điểm](src/pages/sales/LoyaltyHistoryTable.tsx) theo `members.read`. FE hiển thị kết quả BE trả về.
+
+### Nghiệm thu 12F
+
+- **Môi trường** · PostgreSQL riêng, 21 migration đến `202612280002_returns_reliability`. Build React và 24/24 tệp kiểm thử FE đạt. Bổ sung hồi quy [đổi trả](scripts/line-returns-api.test.mjs), [Payment](scripts/payment-api.test.mjs) và [CSV](scripts/report-api.test.mjs). Bản BE thử đạt 34 kiểm thử đơn vị Order, Report, Loyalty và 31 kiểm thử tích hợp Payment, Report. Bộ tái hiện lỗi trên DB riêng ghi nhận 5 lỗi ở bản BE `59a9c17`.
+- **Lập và hoàn phiếu** · Chromium ngắt phản hồi sau khi BE đã lưu, tải lại và gửi cùng khóa. Hai lần nhận cùng ID, DB có một phiếu. Thử lỗi ở khoản tiền mặt sau khi đã hoàn thẻ 10.000 đ, gửi lại chỉ ghi phần thiếu. Nhập 1,250 đơn vị đúng một lần. Đơn thử có bút toán xuất lô được tạo trong DB thử. Trên phiếu khác, lượng còn nhập từ 1,250 xuống 0,050 khi giữ 1,200 và trở lại 1,250 sau từ chối.
+- **Phân quyền** · Thu ngân lập phiếu, không có nút duyệt. Quản lý cùng chi nhánh duyệt, bị chặn khi thiếu ca, hoàn riêng vượt phần khả dụng trả 422 và hoàn 1.000 đ hợp lệ thành công. Quản lý có `payments.refund` nhưng thiếu `payments.read` vẫn hoàn tất theo kế hoạch đầy đủ. Quản lý chi nhánh khác đọc phiếu nhận 404. Admin xem được lịch sử điểm, quản lý thiếu `members.read` bị khóa nút và API trả 403.
+- **Đổi món** · Thử lập phiếu từ menu, đối chiếu đơn đã giảm giá, chặn sai số lượng, BE từ chối tái dùng đơn đã gắn khi gửi tuần tự. Không có khoản hoàn mới cho phiếu bị chặn.
+- **Báo cáo và điểm** · Tổng doanh thu hội viên và khách vãng lai khớp `netSalesVnd`. Đổi Top 1 sang Top 100 giữ nguyên tổng, theo hạng và VIP/Gold. Chuyển ngày hoàn sang hôm sau vẫn trừ theo ngày bán. Đối chiếu cả đơn vừa giảm thủ công vừa hoàn một phần. Điểm tích ban đầu được dựng trong DB thử. Mức đã lưu 20.000 đ/điểm và đơn cũ thiếu mức dùng 10.000 đ/điểm cho kết quả đúng sau hoàn một phần. Đã kiểm tra hoàn hết về 0 ở mức 20.000 đ.
+- **Dữ liệu và UI** · Chưa thấy dữ liệu nghiệp vụ giả thay API ở các luồng 12A–12E. `sessionStorage` lưu yêu cầu chờ. Payment chạy mô phỏng trên BE thử, không chuyển tiền thật. Các điều khiển thêm nằm trong popup đổi trả, phục vụ chọn lô và phục hồi yêu cầu. Có thêm nội dung tiến độ, báo giá, lỗi và hai nhãn nhật ký. Không thêm tuyến trang, sidebar, CSS chung hoặc thay bố cục báo cáo. Ba trạng thái lập phiếu nhập lô, xem chi tiết và xem đổi món đều không tràn ngang tại 320, 375, 390, 640, 768, 1.024, 1.280, 1.366 và 1.920 px.
+
+### Kết quả sau sửa 12F
+
+| Nơi xử lý | Hiện tượng | Kết quả |
+|---|---|---|
+| FE · Gửi lại | Máy khác đã hoàn hết đơn khi đang lập phiếu. | Xóa yêu cầu chờ khi BE trả 409 `OR_RETURN_ORDER_NOT_PAID` hoặc `OR_RETURN_ORDER_NOT_COMPLETED`, tải lại đơn và hạn mức. Vẫn giữ khóa khi mất phản hồi hoặc xung đột khóa. |
+| FE · Chi tiết lô | Phiếu chỉ chứa ID lô. | Tra lô theo đơn gốc, hiển thị mã lô, nguyên liệu, lượng và đơn vị. Khi không tìm thấy, báo thiếu mã lô. |
+| FE · Chọn lô | Màn hẹp cắt thông tin, hạn mức có thể đổi khi đang nhập. | Hiển thị thông tin đầy đủ dưới ô chọn. Khi vượt mức, nêu mã lô và giới hạn trên toàn phiếu. Đã thử hạn mức giảm từ 2 g còn 0,5 g giữa hai phiên. |
+| FE · Món thay | BE chưa lưu ghi chú trên phiếu đổi. | Ẩn ô ghi chú riêng khi chọn món thay. Đã thử nhập ghi chú ở POS và kiểm tra nội dung trong giỏ. |
+
+### Kế hoạch tích hợp sau 12F
+
+BE đã báo sửa 5 lỗi từng phát hiện trên `59a9c17`. FE cần ghi nhận mã commit mới, áp dụng migration tương ứng trên DB thử và kiểm tra lại các trường hợp dưới đây trước khi xác nhận hoàn tất.
+
+| Ưu tiên | Tình huống | Điều kiện nghiệm thu |
+|---|---|---|
+| P0 | Từ chối và hoàn tất cùng phiếu đồng thời | Phiếu bị từ chối không phát sinh hoàn tiền, nhập kho hoặc điều chỉnh điểm. Khi đã bắt đầu hoàn, phải chặn từ chối. Chỉ mở thao tác giải phóng phiếu đã duyệt sau khi kiểm tra đạt. |
+| P0 | Hai phiếu đổi cùng chọn một đơn thay thế | Chỉ một phiếu được liên kết. Phiếu còn lại bị chặn trước khi ghi tiền, kho và điểm. |
+| P0 | Phiếu cũ đã hoàn một phần | Nhận đúng khoản đã hoàn, chỉ tiếp tục phần thiếu và không ghi lặp. |
+| P1 | Hai yêu cầu lập phiếu cùng khóa và nội dung | Chỉ tạo một phiếu. Hai phản hồi trả cùng ID, không báo vượt số lượng. |
+| P1 | Phiếu đổi cũ thiếu tùy chọn mặc định | Chấp nhận cấu hình tương đương đã xác minh, vẫn chặn sai món, lượng hoặc phụ thu. |

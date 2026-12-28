@@ -92,6 +92,28 @@ await assert.rejects(api.downloadCsv("sales", {}), /Invalid CSV/);
 reply = () => new Response("", { headers: { "Content-Type": "text/csv" } });
 await assert.rejects(api.downloadCsv("sales", {}), /Empty CSV/);
 assert.deepEqual(downloads, ["test.csv"]);
+const scope = { branchId, from: "2026-12-01", to: "2026-12-28" };
+const createUrl = URL.createObjectURL;
+let savedCsv;
+URL.createObjectURL = blob => {
+  savedCsv = blob;
+  return createUrl(blob);
+};
+for (const [report, params, columns] of [
+  ["sales", { groupBy: "day" }, "Giảm thủ công,Tiền hoàn,Doanh thu thuần"],
+  ["orders", { channel: "COUNTER" }, "Mã đơn,Giảm thủ công"],
+  ["customers", { limit: "5000" }, "Tên,Doanh thu thuần"],
+]) {
+  const csv = "\uFEFF" + columns + "\r\n";
+  reply = () => new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8" } });
+  await api.downloadCsv(report, { ...scope, ...params });
+  assert.deepEqual(requests.pop(), {
+    method: "GET", path: "/api/v1/reports/export", filters: { report, ...scope, ...params }, body: undefined,
+  });
+  assert.equal(downloads.at(-1), report + ".csv");
+  assert.deepEqual(Buffer.from(await savedCsv.arrayBuffer()), Buffer.from(csv));
+}
+URL.createObjectURL = createUrl;
 console.log("PASS report periods, expenses, version conflicts and authenticated CSV");
 
 const totals = { grossSalesVnd: 100, discountVnd: 10, refundedVnd: 20, netSalesVnd: 70, averageOrderVnd: 23 };

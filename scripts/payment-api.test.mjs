@@ -153,6 +153,16 @@ status = 409;
 await assert.rejects(api.refundPayment(id, input), { code: "PA_SHIFT_CLOSED" });
 assert.notEqual(requests.at(-1).key, first.key);
 assert.equal(storage.size, 0);
+for (const refundableVnd of [0, 5000]) {
+  globalThis.fetch = async () => Response.json({ error: {
+    code: "PA_REFUND_EXCEEDS_PAYMENT", message: "Vượt số dư.",
+    details: { reservedVnd: 15000, refundableVnd },
+  } }, { status: 422 });
+  await assert.rejects(api.refundPayment(id, input), error =>
+    api.paymentError(error) === `Giao dịch đang giữ 15.000 đ cho phiếu trả. Có thể hoàn riêng tối đa ${refundableVnd.toLocaleString("vi-VN")} đ.`);
+  assert.equal(api.pendingRefund(id), null);
+}
+globalThis.fetch = paymentFetch;
 const paid = { status: "SUCCEEDED", amountVnd: 40000, refunds: [input, input] };
 assert.equal(api.refundable(paid), 20000);
 assert.equal(api.refundable({ ...paid, status: "VOIDED" }), 0);

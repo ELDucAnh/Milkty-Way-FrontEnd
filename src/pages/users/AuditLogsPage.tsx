@@ -22,6 +22,8 @@ const labels: Record<string, string> = {
   SALES_RETURN_APPROVED: "Duyệt phiếu đổi trả",
   SALES_RETURN_REJECTED: "Từ chối phiếu đổi trả",
   SALES_RETURN_COMPLETED: "Hoàn tất phiếu đổi trả",
+  SALES_RETURN_RELEASED: "Giải phóng phiếu đổi trả",
+  SALES_RETURN_REPLANNED: "Cập nhật kế hoạch hoàn tiền",
 };
 const filterFields = [
   ["actorId", "Mã người thao tác", uuidPattern],
