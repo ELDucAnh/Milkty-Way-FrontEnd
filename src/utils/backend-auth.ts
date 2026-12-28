@@ -171,8 +171,10 @@ export function refreshStaffPermissions(): Promise<void> {
     const existing = currentStaff();
     if (!existing || existing.staffId !== actor.id) return;
     staff = profile;
-    if (profile.permissions.join() !== actor.permissions.join())
-      setBackendSession({ staff: existing, permissions: profile.permissions });
+    if (profile.permissions.join() !== actor.permissions.join() || profile.fullName !== existing.name) {
+      setBackendSession({ staff: { ...existing, name: profile.fullName }, permissions: profile.permissions });
+      if (profile.fullName !== existing.name) window.dispatchEvent(new Event("milktyway:profile-updated"));
+    }
   })().finally(() => { permissionsRefresh = undefined; });
   return permissionsRefresh;
 }
@@ -387,6 +389,8 @@ export function logoutStaff(): Promise<void> {
 
 export function loginErrorMessage(error: unknown): string {
   if (isUnauthorized(error)) return "Email hoặc mật khẩu chưa đúng, hoặc tài khoản đã bị khóa.";
+  if (error instanceof ApiError && (error.status === 400 || error.status === 422))
+    return "Thông tin đăng nhập không hợp lệ. Vui lòng kiểm tra lại email và mật khẩu.";
   if (error instanceof ApiError && error.status === 429) return "Bạn thử đăng nhập quá nhiều lần. Vui lòng đợi rồi thử lại.";
   return "Không đăng nhập được vào máy chủ. Vui lòng kiểm tra kết nối và thử lại.";
 }

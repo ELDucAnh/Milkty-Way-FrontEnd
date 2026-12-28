@@ -307,8 +307,9 @@ const backendPagePermissions: Array<[RegExp, string]> = [
   [/^\/sales\/pos$/, "orders.pos"],
   [/^\/sales\/preparation$/, "orders.kitchen"],
   [/^\/sales(?:\/returns)?$|^\/invoices(?:\/|$)/, "orders.read"],
-  [/^\/inventory\/(?:ingredients|stock-adjustment|units)$|^\/(?:stores|purchases|suppliers|distribution)(?:\/|$)|^\/production\/batches$/, "inventory.read"],
-  [/^\/reports\/inventory-report$/, "reports.inventory"],
+  [/^\/(?:marketing(?:\/|$)|sales\/promotions$)/, "promotions.read"],
+  [/^\/inventory\/(?:ingredients|stock-adjustment|units)$|^\/(?:stores|purchases|suppliers|distribution)(?:\/|$)|^\/production\/(?:batches|planning)$/, "inventory.read"],
+  [/^\/reports\/(?:inventory|purchase|supplier)-report$/, "inventory.read"],
   [/^\/expenses(?:\/expenses)?$/, "reports.read"],
   [/^\/dashboard$|^\/reports(?:\/|$)/, "reports.read"],
 ];
@@ -324,6 +325,11 @@ export function canVisit(
     if (normalized === "/users/roles") return role === "owner";
     if (normalized === "/users/audit-logs") return (role === "owner" || (role === "manager" && !!backendSession.staff.branchId)) &&
       backendSession.permissions.includes("audit.read");
+    if (normalized === "/customers") {
+      return ["members.read", "members.lookup", "members.enroll"].some((permission) =>
+        backendSession?.permissions.includes(permission),
+      );
+    }
     if ((role === "cashier" || role === "manager") && !backendSession.staff.branchId) {
       return false;
     }
@@ -443,6 +449,7 @@ const backendActionPermissions: Partial<Record<Action, string>> = {
   "order.create": "orders.pos",
   "order.reportShortage": "inventory.reportShortage",
   "payment.refundReview": "payments.refund",
+  "complaint.handle": "complaints.handle",
   "user.manageBranch": "users.updateAccess",
   "role.assign": "users.updateAccess",
   "staff.assignBranch": "staffAssignments.create",

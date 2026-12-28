@@ -5,7 +5,7 @@ import { counterLabel } from "../../utils/counters";
 import { ApiError, getBackendBranchId, getBackendStaff } from "../../utils/backend-auth";
 import { branchTerminal } from "../../utils/branch-terminal";
 import type { Terminal } from "../shared/operations-api";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { canAtBranch, currentStaff, displayName } from "../../utils/auth";
 import { openCashShift, type terminalStatusLabel } from "./cash-handover-api";
 
@@ -30,6 +30,7 @@ export function OpenCashShiftForm({ onSaved, onConflict, terminals }: ActionProp
   const inactive = displayed && (!displayed.isActive || displayed.liveStatus === "INACTIVE");
   const available = terminal?.liveStatus === "AVAILABLE";
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [openingCash, setOpeningCash] = useState("");
   const [error, setError] = useState("");
 
@@ -37,7 +38,8 @@ export function OpenCashShiftForm({ onSaved, onConflict, terminals }: ActionProp
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !terminal || !available) return;
+    if (saving || savingRef.current || !terminal || !available) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await openCashShift(terminal, grantedId, openingAmount(openingCash, required));
@@ -46,7 +48,10 @@ export function OpenCashShiftForm({ onSaved, onConflict, terminals }: ActionProp
       setError(inventoryError(error));
       if (error instanceof ApiError && [403, 404, 409].includes(error.status)) onConflict();
     }
-    finally { setSaving(false); }
+    finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
   return (
     <section className="card mb-6">
@@ -83,6 +88,7 @@ export function OpenCashShiftForm({ onSaved, onConflict, terminals }: ActionProp
               className="form-input"
               type="number"
               min="0"
+              max="2000000000"
               step="1"
 required={required} placeholder={required?"":"Không bắt buộc"}
               value={openingCash}

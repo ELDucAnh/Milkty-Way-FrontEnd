@@ -196,7 +196,7 @@ export default function ShiftReconciliationPage() {
       const stale =
         lines.length !== row.countIds.length ||
         lines.some((c) => data?.lots.get(c.lotId)?.lockVersion !== c.lotVersion);
-      const hidden = lines.length !== row.countIds.length || data?.blind;
+      const hidden = lines.length !== row.countIds.length || (!!data?.blind && !canApprove && row.status !== "APPROVED");
       return {
         row,
         id: row.id,
@@ -264,7 +264,7 @@ export default function ShiftReconciliationPage() {
             lotVersion: c.lotVersion,
             counted: c.counted,
             reason: c.reason,
-            theoretical: data?.blind ? null : c.theoretical,
+            theoretical: data?.blind && !canApprove && row.status !== "APPROVED" ? null : c.theoretical,
             stale: false,
           }))
         : buildSessionLines(row.warehouseId, snapshots);
@@ -397,6 +397,7 @@ export default function ShiftReconciliationPage() {
   }, [scopedReconciliations, ui.tab, ui.search, ui.sortBy]);
 
   function exportCsv() {
+    if (!enrichedRows.length) return;
     const header =
       "Ngay,Ca,Chi nhanh,Nguoi mo ca,Nguoi kiem ke,Nguoi duyet,Ly do giao ca,Chenh lech VND,Trang thai";
     const esc = (s: string) => '"' + (/^[\s]*[=+@-]/.test(s) ? "'" : "") + s.replace(/"/g, '""') + '"';
@@ -434,7 +435,7 @@ export default function ShiftReconciliationPage() {
           <p className="page-subtitle">Biên bản kho và thanh toán theo ca được đối soát riêng.</p>
         </div>
         <div className="page-header-actions flex-wrap">
-          <button type="button" className="btn btn-secondary" onClick={exportCsv}>
+          <button type="button" className="btn btn-secondary" disabled={enrichedRows.length === 0} onClick={exportCsv}>
             Xuất CSV
           </button>
           {canOperateBranch && (
@@ -949,8 +950,6 @@ export default function ShiftReconciliationPage() {
               <thead>
                 <tr>
                   <th>Nguyên liệu tại quầy</th>
-                  <th className="text-right">Đầu ca</th>
-                  <th className="text-right">Bán + Hủy</th>
                   <th className="text-right">Lý thuyết</th>
                   <th className="text-right">Thực đếm</th>
                   <th className="text-right">Chênh lệch</th>
@@ -969,8 +968,6 @@ export default function ShiftReconciliationPage() {
                         <div className="font-semibold text-[var(--text)]">{lot?.itemName ?? line.lotId}</div>
                           <div className="text-xs text-[var(--muted)]">{lot?.code ?? line.lotId} · {lot?.baseUnit ?? "—"}{line.stale && " · Đếm lại"}</div>
                         </td>
-                        <td className="text-right">—</td>
-                        <td className="text-right">—</td>
                       <td className="text-right tabular-nums font-medium">{line.theoretical ?? "—"}</td>
                       <td className="text-right">
                         <input

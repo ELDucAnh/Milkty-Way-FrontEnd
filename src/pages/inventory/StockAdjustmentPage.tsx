@@ -4,7 +4,9 @@ import DatePicker from "../../components/common/DatePicker";
 import { useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
+import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
+import { DetailModal } from "../../components/shared/ui-kit";
 import KpiIcon from "../shared/KpiIcon";
 import { formatCurrency } from "../shared/formatters";
 import { documentCode, purchaseRights, validQty } from "../purchases/purchase-api";
@@ -46,6 +48,7 @@ export default function StockAdjustmentPage() {
   const [reason, setReason] = useState(REASONS[4]);
   const [note, setNote] = useState("");
   const [search, setSearch] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
   const eligibleLots = data?.sheet.filter((l) => l.warehouseId === current?.id) ?? [];
   const selectedLot = eligibleLots.find((l) => l.id === lotId) ?? eligibleLots[0];
   const [code, setCode] = useState(() => documentCode("KK"));
@@ -329,115 +332,123 @@ export default function StockAdjustmentPage() {
           </div>
         </div>
         <DataTable>
-          <table className="w-full min-w-[1500px] text-sm text-left">
+          <table className="w-full text-sm text-left">
             <thead className="bg-[var(--background)] text-[var(--muted)]">
               <tr>
                 {[
                   "Mã phiếu",
-                  "Ngày / vị trí",
-                  "Ca",
+                  "Ngày & vị trí",
                   "Nguyên liệu / lô",
-                  "Đầu",
-                  "Nhận",
-                  "Tiêu hao thực",
-                  "Hủy",
-                  "Lý thuyết",
-                  "Thực đếm",
-                  "Chênh lệch",
-                  "Giá trị",
-                  "Nguyên nhân",
-                  "Người đếm / duyệt",
+                  "Thực đếm / chênh lệch",
                   "Trạng thái",
                   "Thao tác",
                 ].map((label) => (
-                  <th key={label} className="px-3 py-3 font-semibold whitespace-nowrap">
+                  <th
+                    key={label}
+                    className={`px-3 py-3 font-semibold whitespace-nowrap ${label === "Thao tác" ? "text-center" : ""}`}
+                  >
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
+              {counts.length === 0 && (
+                <tr className="border-t border-[var(--border)]">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--muted)]">
+                    Chưa có phiếu kiểm kê phù hợp.
+                  </td>
+                </tr>
+              )}
               {counts.map((record) => {
                 const lot = data.lots.get(record.lotId);
                 const location = data.warehouses.find((w) => w.id === lot?.warehouseId)?.name ?? "—";
                 const stale = record.status === "PENDING" && lot?.lockVersion !== record.lotVersion;
-                const hidden = data.blind;
+                const canApprove =
+                  record.status === "PENDING" &&
+                  !stale &&
+                  canApproveCount(rights, data.countApproval) &&
+                  record.countedBy !== rights.actor?.id;
+                const hidden = data.blind && record.status === "PENDING" && !canApprove;
                 const variance = hidden ? 0 : Number(record.variance);
                 return (
                   <tr key={record.id} className="border-t border-[var(--border)]">
-                    <td className="px-3 py-3 font-semibold">{record.code}</td>
                     <td className="px-3 py-3">
-                      {record.date}
-                      <div className="text-xs text-[var(--muted)]">{location}</div>
-                    </td>
-                    <td className="px-3 py-3">{record.shift ?? "—"}</td>
-                    <td className="px-3 py-3">
-                      {lot?.itemName}
-                      <div className="text-xs text-[var(--muted)]">{lot?.code ?? record.lotId}</div>
-                    </td>
-                    {[
-                      // A count snapshot does not contain the opening balance or shift movements.
-                      "—", "—", "—", "—",
-                      hidden ? "—" : record.theoretical,
-                    ].map((value, i) => (
-                      <td key={i} className="px-3 py-3">
-                        {value}
-                      </td>
-                    ))}
-                    <td className="px-3 py-3">{record.counted}</td>
-                    <td
-                      className={`px-3 py-3 font-semibold ${variance > 0 ? "text-[var(--danger)]" : variance < 0 ? "text-[var(--info)]" : "text-[var(--success)]"}`}
-                    >
-                      {hidden
-                        ? "—"
-                        : variance > 0
-                          ? `Thiếu ${variance}`
-                          : variance < 0
-                            ? `Thừa ${Math.abs(variance)}`
-                            : "Khớp"}
+                      <button
+                        type="button"
+                        className="font-semibold text-[var(--primary)] hover:underline text-left"
+                        onClick={() => setDetailId(record.id)}
+                      >
+                        {record.code}
+                      </button>
+                      <div className="text-xs text-[var(--muted)]">{record.reason}</div>
                     </td>
                     <td className="px-3 py-3">
-                      {hidden ? "—" : formatCurrency(variance * Number(record.unitCost))}
-                    </td>
-                    <td className="px-3 py-3">{record.reason}</td>
-                    <td className="px-3 py-3">
-                      {record.countedByName?.trim() || "—"}
+                      <div>{record.date}</div>
                       <div className="text-xs text-[var(--muted)]">
-                        {record.approvedBy ? record.approvedByName?.trim() || "—" : "Chưa duyệt"}
+                        {location}
+                        {record.shift ? ` · ${record.shift}` : ""}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-medium">{lot?.itemName ?? "—"}</div>
+                      <div className="text-xs text-[var(--muted)] font-mono">{lot?.code ?? record.lotId}</div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-medium tabular-nums">
+                        {record.counted} {lot?.baseUnit ?? ""}
+                      </div>
+                      <div
+                        className={`text-xs font-semibold ${hidden ? "text-[var(--muted)]" : variance > 0 ? "text-[var(--danger)]" : variance < 0 ? "text-[var(--info)]" : "text-[var(--success)]"}`}
+                      >
+                        {hidden
+                          ? "Ẩn khi kiểm kê mù"
+                          : variance > 0
+                            ? `Thiếu ${variance}`
+                            : variance < 0
+                              ? `Thừa ${Math.abs(variance)}`
+                              : "Khớp"}
                       </div>
                     </td>
                     <td className="px-3 py-3">
                       <Badge variant={record.status === "APPROVED" ? "success" : "warning"}>
                         {record.status === "APPROVED" ? "Đã duyệt" : "Chờ duyệt"}
                       </Badge>
-                    </td>
-                    <td className="px-3 py-3">
-                      {record.status === "PENDING" &&
-                      !stale &&
-                      canApproveCount(rights, data.countApproval) &&
-                      record.countedBy !== rights.actor?.id ? (
-                        <button
-                          className="btn btn-secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(
-                              () => saveFlow("counts/" + record.id + "/approve", {}),
-                              "Đã duyệt điều chỉnh.",
-                              reset,
-                            )
-                          }
-                        >
-                          Duyệt điều chỉnh
-                        </button>
-                      ) : (
-                        <span className="text-xs text-[var(--muted)]">
-                          {stale
-                            ? "Lô đã thay đổi, cần đếm lại"
-                            : record.status === "PENDING"
-                              ? "Chờ quản lý duyệt"
-                              : "—"}
-                        </span>
+                      {stale && (
+                        <div className="text-[11px] text-[var(--danger)] mt-1">
+                          Lô đã thay đổi, cần đếm lại
+                        </div>
                       )}
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      <RowActions
+                        label={`Thao tác ${record.code}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                      >
+                        <button
+                          type="button"
+                          className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                          onClick={() => setDetailId(record.id)}
+                        >
+                          Xem chi tiết
+                        </button>
+                        {canApprove && (
+                          <button
+                            type="button"
+                            className="w-full rounded-lg px-2.5 py-2 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(
+                                () => saveFlow("counts/" + record.id + "/approve", {}),
+                                "Đã duyệt điều chỉnh.",
+                                reset,
+                              )
+                            }
+                          >
+                            Duyệt điều chỉnh
+                          </button>
+                        )}
+                      </RowActions>
                     </td>
                   </tr>
                 );
@@ -446,6 +457,126 @@ export default function StockAdjustmentPage() {
           </table>
         </DataTable>
       </section>
+      {(() => {
+        const record = detailId ? data.standalone.find((c) => c.id === detailId) : undefined;
+        if (!record) return null;
+        const lot = data.lots.get(record.lotId);
+        const location = data.warehouses.find((w) => w.id === lot?.warehouseId)?.name ?? "—";
+        const stale = record.status === "PENDING" && lot?.lockVersion !== record.lotVersion;
+        const canApprove =
+          record.status === "PENDING" &&
+          !stale &&
+          canApproveCount(rights, data.countApproval) &&
+          record.countedBy !== rights.actor?.id;
+        const hidden = data.blind && record.status === "PENDING" && !canApprove;
+        const variance = hidden ? 0 : Number(record.variance);
+        return (
+          <DetailModal
+            isOpen
+            onClose={() => setDetailId(null)}
+            title={`Phiếu kiểm kê · ${record.code}`}
+            subtitle={`${record.date} · ${location}${record.shift ? ` · ${record.shift}` : ""}`}
+            badge={
+              <Badge variant={record.status === "APPROVED" ? "success" : "warning"}>
+                {record.status === "APPROVED" ? "Đã duyệt" : "Chờ duyệt"}
+              </Badge>
+            }
+            size="md"
+            footer={
+              <div className="flex justify-end gap-2">
+                {canApprove && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() => {
+                      setDetailId(null);
+                      void run(
+                        () => saveFlow("counts/" + record.id + "/approve", {}),
+                        "Đã duyệt điều chỉnh.",
+                        reset,
+                      );
+                    }}
+                  >
+                    Duyệt điều chỉnh
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary" onClick={() => setDetailId(null)}>
+                  Đóng
+                </button>
+              </div>
+            }
+          >
+            {stale && (
+              <p className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger)]">
+                Tồn sổ của lô đã thay đổi sau thời điểm kiểm đếm. Cần lập phiếu đếm lại.
+              </p>
+            )}
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Nguyên liệu / lô</dt>
+                <dd className="font-semibold">
+                  {lot?.itemName ?? "—"} <span className="font-mono text-xs text-[var(--muted)]">({lot?.code ?? record.lotId})</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Ca kiểm kê</dt>
+                <dd className="font-medium">{record.shift ?? "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Tồn lý thuyết (khi gửi)</dt>
+                <dd className="font-medium tabular-nums">
+                  {hidden ? "Ẩn khi kiểm kê mù" : `${record.theoretical} ${lot?.baseUnit ?? ""}`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Tồn thực đếm</dt>
+                <dd className="font-semibold tabular-nums">
+                  {record.counted} {lot?.baseUnit ?? ""}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Chênh lệch</dt>
+                <dd
+                  className={`font-semibold ${hidden ? "text-[var(--muted)]" : variance > 0 ? "text-[var(--danger)]" : variance < 0 ? "text-[var(--info)]" : "text-[var(--success)]"}`}
+                >
+                  {hidden
+                    ? "Ẩn khi kiểm kê mù"
+                    : variance > 0
+                      ? `Thiếu ${variance}`
+                      : variance < 0
+                        ? `Thừa ${Math.abs(variance)}`
+                        : "Khớp"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Giá trị chênh lệch</dt>
+                <dd className="font-medium tabular-nums">
+                  {hidden ? "—" : formatCurrency(variance * Number(record.unitCost))}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Người kiểm đếm</dt>
+                <dd className="font-medium">{record.countedByName?.trim() || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Người duyệt</dt>
+                <dd className="font-medium">
+                  {record.approvedBy ? record.approvedByName?.trim() || "—" : "Chưa duyệt"}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Nguyên nhân</dt>
+                <dd className="font-medium">{record.reason}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--muted)]">Ghi chú / chứng từ</dt>
+                <dd className="whitespace-pre-wrap">{record.note?.trim() || "—"}</dd>
+              </div>
+            </dl>
+          </DetailModal>
+        );
+      })()}
     </div>
   );
 }

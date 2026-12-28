@@ -23,7 +23,7 @@ export default function InventorySettingsPage() {
 
       <InventoryError message={settings.error} retry={settings.reload} />
       {settings.loading && <p role="status">Đang tải cấu hình…</p>}
-      {value && <form onSubmit={settings.submit} className="max-w-4xl">
+      {value && <form key={settings.data?.lockVersion ?? "new"} onSubmit={settings.submit} className="max-w-4xl">
         <fieldset disabled={settings.saving || settings.readOnly} className="space-y-6">
         {/* Quy tắc FEFO & Xuất kho */}
         <div className="card">

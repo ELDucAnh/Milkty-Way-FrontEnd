@@ -1,23 +1,25 @@
 import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { getBackendStaff } from "../../utils/backend-auth";
+import { ApiError, getBackendStaff } from "../../utils/backend-auth";
 import {
-    can, isCashier, scopedBranch, currentStaff,
+    can, canVisit, isCashier, scopedBranch, currentStaff,
 } from "../../utils/auth";
-import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
+import { inventoryError, listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { useInventoryQuery } from "../inventory/inventory-ui";
-import { canOperate, inBranchScope, listTerminals, type Terminal } from "../shared/operations-api";
+import { canOperate, inBranchScope, listTerminals, writeOperation, type Terminal } from "../shared/operations-api";
 import { canUsePaymentShift, listShifts } from "./payment-api";
 import { ShiftPayments, useReconciliation } from "./ShiftPayments";
 import ShiftHandoverForm from "./ShiftHandoverForm";
 import {
-    canReviewHandovers, getTerminalStatus, handoverMode,
+    canReviewHandovers, getTerminalStatus, handoverMode, setTerminalStatus,
     shiftStatus, shiftStatusLabel, terminalStatusLabel,
 } from "./cash-handover-api";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import type { DataTableColumn } from "../../components/common/DataTable";
+import Modal from "../../components/common/Modal";
+import RowActions from "../../components/common/RowActions";
 import { useToast } from "../../components/common/useToast";
 import {
     formatCurrency,
@@ -44,6 +46,7 @@ async function loadShiftSnapshot() {
       liveStatus: await getTerminalStatus(terminal.id).then(state => state.status, () => undefined),
     })));
     return {
+      id,
       code,
       name,
       terminals: terminalStates,
@@ -52,7 +55,7 @@ async function loadShiftSnapshot() {
   }));
   return {
     defaultBranch: branches[0]?.code ?? "",
-    branches: data.map(({ code, name }) => ({ code, name })),
+    branches: data.map(({ id, code, name }) => ({ id, code, name })),
     terminals: new Map(data.map(({ code, terminals }) => [code, terminals])),
     allTerminals: data.flatMap(({ terminals }) => terminals),
     shifts: data.flatMap(({ code, shifts }) => shifts.map(row => ({
@@ -77,6 +80,13 @@ export default function ShiftsPage() {
     const [handoverSearch, setHandoverSearch] = useState("");
     const [handoverBranch, setHandoverBranch] = useState(() => scopedBranch() || "ALL");
     const [handoverStatus, setHandoverStatus] = useState<HandoverFilter>("ALL");
+    const [createTerminalOpen, setCreateTerminalOpen] = useState(false);
+    const [newTerminalBranchId, setNewTerminalBranchId] = useState("");
+    const [newTerminalCode, setNewTerminalCode] = useState("");
+    const [terminalBusy, setTerminalBusy] = useState(false);
+    const [terminalError, setTerminalError] = useState("");
+    const [statusTerminal, setStatusTerminal] = useState<(Terminal & { branchCode: string; branchName: string; liveStatus?: keyof typeof terminalStatusLabel }) | null>(null);
+    const [statusReason, setStatusReason] = useState("");
     const reloadSnapshot = shiftSnapshot.reload;
 
     useEffect(() => {
@@ -154,6 +164,7 @@ export default function ShiftsPage() {
         }
         scrollAfterLoad.current = !!shift;
         shiftSnapshot.reload();
+        reconciliation.reload();
         toast.success(message);
     }
 
@@ -187,24 +198,22 @@ export default function ShiftsPage() {
     const columns: readonly DataTableColumn<CashShift>[] = [
         {
             id: "id",
-            header: "Mã ca",
+            header: "Mã ca & Quầy",
             render: (shift) => (
-                <button
-                    type="button"
-                    className="text-[var(--primary)] font-semibold"
-                    title={shift.id}
-                    aria-label={`Chọn ca ${shiftLabel(shift)}`}
-                    aria-pressed={selectedShift?.id === shift.id}
-                    onClick={() => showHandover(shift)}
-                >
-                    {shiftLabel(shift)}
-                </button>
+                <div>
+                    <button
+                        type="button"
+                        className="text-[var(--primary)] font-semibold hover:underline"
+                        title={shift.id}
+                        aria-label={`Chọn ca ${shiftLabel(shift)}`}
+                        aria-pressed={selectedShift?.id === shift.id}
+                        onClick={() => showHandover(shift)}
+                    >
+                        {shiftLabel(shift)}
+                    </button>
+                    <div className="text-[11px] text-[var(--muted)]">{shift.branchCode} / {shift.terminalCode}</div>
+                </div>
             ),
-        },
-        {
-            id: "counter",
-            header: "Chi nhánh / Quầy",
-            render: (shift) => `${shift.branchCode} / ${shift.terminalCode}`,
         },
         {
             id: "staff",
@@ -217,16 +226,16 @@ export default function ShiftsPage() {
         },
         {
             id: "opened",
-            header: "Mở ca",
+            header: "Thời gian ca",
             className: "whitespace-nowrap",
-            render: (shift) => formatDateTime(shift.openedAt),
-        },
-        {
-            id: "closed",
-            header: "Đóng ca",
-            render: (shift) => shift.closedAt
-                ? formatDateTime(shift.closedAt)
-                : "Chưa đóng",
+            render: (shift) => (
+                <div>
+                    <div className="text-xs">Mở: {formatDateTime(shift.openedAt)}</div>
+                    <div className="text-[11px] text-[var(--muted)]">
+                        Đóng: {shift.closedAt ? formatDateTime(shift.closedAt) : "Chưa đóng"}
+                    </div>
+                </div>
+            ),
         },
         {
             id: "cash",
@@ -246,6 +255,25 @@ export default function ShiftsPage() {
                 </Badge>
             ),
         },
+        {
+            id: "actions",
+            header: "Thao tác",
+            className: "text-center w-20",
+            render: (shift) => (
+                <RowActions
+                    label={`Thao tác ca ${shiftLabel(shift)}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                >
+                    <button
+                        type="button"
+                        className="w-full rounded-lg px-2.5 py-2 text-left text-[var(--primary)] hover:bg-[var(--background)]"
+                        onClick={() => showHandover(shift)}
+                    >
+                        {isMine(shift) ? "Xác nhận bàn giao" : "Xem đối soát ca"}
+                    </button>
+                </RowActions>
+            ),
+        },
     ];
 
     return (
@@ -256,6 +284,11 @@ export default function ShiftsPage() {
                 parent={{ label: "Bán hàng", to: "/sales" }}
                 description="Theo dõi quầy, nhân viên, tiền mặt và các nội dung cần bàn giao."
                 actions={<>
+                    {canVisit("/sales/shifts/operations") && (
+                        <Link to="/sales/shifts/operations" className="btn btn-secondary">
+                            Vận hành quầy &amp; ca
+                        </Link>
+                    )}
                     {canReview && shiftSnapshot.data && (
                         <button type="button" className={pendingReviews.length ? "btn btn-primary" : "btn btn-secondary"}
                             onClick={() => showHandover()}>
@@ -324,24 +357,50 @@ export default function ShiftsPage() {
                                     Theo dõi trạng thái quầy và xem ca đang hoạt động.
                                 </p>
                             </div>
-                            {!scopedBranch() && availableBranches.length > 0 && (
-                                <label className="flex items-center gap-2 text-xs font-medium">
-                                    <span>Chi nhánh:</span>
-                                    <select
-                                        aria-label="Lọc quầy POS theo chi nhánh"
-                                        className="form-input form-select !w-auto"
-                                        value={posBranchFilter}
-                                        onChange={(e) => setPosBranchFilter(e.target.value)}
-                                    >
-                                        <option value="ALL">Tất cả chi nhánh ({availableBranches.length})</option>
-                                        {availableBranches.map((b) => (
-                                            <option key={b.code} value={b.code}>
-                                                {b.code} · {b.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {!scopedBranch() && availableBranches.length > 0 && (
+                                    <label className="flex items-center gap-2 text-xs font-medium">
+                                        <span>Chi nhánh:</span>
+                                        <select
+                                            aria-label="Lọc quầy POS theo chi nhánh"
+                                            className="form-input form-select !w-auto"
+                                            value={posBranchFilter}
+                                            onChange={(e) => setPosBranchFilter(e.target.value)}
+                                        >
+                                            <option value="ALL">Tất cả chi nhánh ({availableBranches.length})</option>
+                                            {availableBranches.map((b) => (
+                                                <option key={b.code} value={b.code}>
+                                                    {b.code} · {b.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                )}
+                                {canOperate("terminals.create") && availableBranches.length > 0 && (() => {
+                                    const branchWithoutTerminal = availableBranches.find(
+                                        (b) => (shiftSnapshot.data?.terminals.get(b.code)?.length ?? 0) === 0,
+                                    );
+                                    return (
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            disabled={!branchWithoutTerminal}
+                                            title={!branchWithoutTerminal ? "Mỗi chi nhánh chỉ được tạo tối đa một quầy POS." : undefined}
+                                            onClick={() => {
+                                                const defaultBr = availableBranches.find(
+                                                    (b) => b.code === targetCounterBranch && (shiftSnapshot.data?.terminals.get(b.code)?.length ?? 0) === 0,
+                                                ) ?? branchWithoutTerminal ?? availableBranches[0];
+                                                setNewTerminalBranchId(defaultBr?.id ?? "");
+                                                setNewTerminalCode("");
+                                                setTerminalError("");
+                                                setCreateTerminalOpen(true);
+                                            }}
+                                        >
+                                            + Thêm quầy POS
+                                        </button>
+                                    );
+                                })()}
+                            </div>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                             {terminals.length === 0 ? (
@@ -349,8 +408,10 @@ export default function ShiftsPage() {
                             ) : terminals.map((terminal) => {
                                 const isDisabled = !terminal.isActive;
                                 const activeShift = shifts.find(s => s.terminalId === terminal.id && s.status !== "CLOSED");
+                                const canManageThisTerminal = canOperate("terminals.manage") && inBranchScope(terminal.branchId) && terminal.lockVersion !== undefined;
+                                const canToggleThisTerminal = canManageThisTerminal && (terminal.isActive ? terminal.liveStatus === "AVAILABLE" : terminal.liveStatus === "INACTIVE");
                                 return (
-                                    <div key={terminal.id} className="p-3.5 rounded-lg border border-[var(--border)] flex items-center justify-between gap-3">
+                                    <div key={terminal.id} className="p-3.5 rounded-lg border border-[var(--border)] flex flex-col justify-between gap-3">
                                         <div>
                                             <div className="font-bold text-sm flex items-center gap-2 flex-wrap">
                                                 {terminal.code}
@@ -361,12 +422,34 @@ export default function ShiftsPage() {
                                             <div className="text-xs text-[var(--muted)] mt-0.5">
                                                 {terminal.branchCode}{terminal.branchName ? ` · ${terminal.branchName}` : ""}
                                             </div>
+                                            {terminal.statusReason && (
+                                                <div className="text-[11px] text-[var(--muted)] mt-1 break-words">
+                                                    Lý do: {terminal.statusReason}
+                                                </div>
+                                            )}
                                         </div>
-                                        {activeShift && <button type="button"
-                                            className={isMine(activeShift) ? "btn btn-sm btn-primary" : "btn btn-sm btn-secondary"}
-                                            onClick={() => showHandover(activeShift)}>
-                                            {isMine(activeShift) ? "Duyệt bàn giao" : "Xem ca"}
-                                        </button>}
+                                        <div className="flex flex-wrap gap-2">
+                                            {activeShift && <button type="button"
+                                                className={isMine(activeShift) ? "btn btn-sm btn-primary" : "btn btn-sm btn-secondary"}
+                                                onClick={() => showHandover(activeShift)}>
+                                                {isMine(activeShift) ? "Duyệt bàn giao" : "Xem ca"}
+                                            </button>}
+                                            {canManageThisTerminal && (
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-sm btn-secondary"
+                                                    disabled={!canToggleThisTerminal}
+                                                    title={!canToggleThisTerminal && terminal.isActive ? "Đóng ca và hoàn tất bàn giao trước khi tạm ngưng." : undefined}
+                                                    onClick={() => {
+                                                        setStatusTerminal(terminal);
+                                                        setStatusReason("");
+                                                        setTerminalError("");
+                                                    }}
+                                                >
+                                                    {terminal.isActive ? "Tạm ngưng" : "Kích hoạt lại"}
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 );
                             })}
@@ -384,7 +467,7 @@ export default function ShiftsPage() {
                     <h2 className="card-title">Danh sách ca</h2>
                     <label className="flex items-center gap-2 text-sm">Số dòng mỗi trang
                         <select className="form-input form-select !w-auto" value={pageSize} onChange={e => setPageSize(Number(e.target.value))}>
-                            {[1, 5, 10, 20].map(size => <option key={size} value={size}>{size}</option>)}
+                            {[5, 10, 20].map(size => <option key={size} value={size}>{size}</option>)}
                         </select>
                     </label>
                 </div>
@@ -506,6 +589,131 @@ export default function ShiftsPage() {
                     </section>
                 )}
             </div>
+
+            {createTerminalOpen && (
+                <Modal isOpen title="Thêm quầy POS" onClose={() => !terminalBusy && setCreateTerminalOpen(false)}>
+                    <form
+                        className="space-y-3"
+                        onSubmit={async (event: FormEvent) => {
+                            event.preventDefault();
+                            if (terminalBusy) return;
+                            const code = newTerminalCode.trim().toUpperCase();
+                            if (!newTerminalBranchId || !/^[A-Z0-9_-]{1,40}$/.test(code)) {
+                                setTerminalError("Chọn chi nhánh và nhập mã quầy hợp lệ (A–Z, 0–9, _, -).");
+                                return;
+                            }
+                            setTerminalBusy(true);
+                            setTerminalError("");
+                            try {
+                                await writeOperation("/pos-terminals", "POST", { branchId: newTerminalBranchId, code });
+                                toast.success(`Đã tạo quầy ${code}.`);
+                                setCreateTerminalOpen(false);
+                                shiftSnapshot.reload();
+                            } catch (error) {
+                                setTerminalError(inventoryError(error));
+                                if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
+                                    shiftSnapshot.reload();
+                                }
+                            } finally {
+                                setTerminalBusy(false);
+                            }
+                        }}
+                    >
+                        <fieldset className="space-y-3" disabled={terminalBusy}>
+                            <label className="form-label">
+                                Chi nhánh *
+                                <select
+                                    className="form-input form-select mt-1"
+                                    value={newTerminalBranchId}
+                                    onChange={(e) => setNewTerminalBranchId(e.target.value)}
+                                    required
+                                >
+                                    {availableBranches.map((b) => (
+                                        <option key={b.id} value={b.id}>{b.code} · {b.name}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label className="form-label">
+                                Mã quầy POS *
+                                <input
+                                    className="form-input mt-1"
+                                    maxLength={40}
+                                    placeholder="VD: POS-01"
+                                    value={newTerminalCode}
+                                    onChange={(e) => setNewTerminalCode(e.target.value)}
+                                    required
+                                />
+                            </label>
+                            {terminalError && <p role="alert" className="text-xs text-[var(--danger)]">{terminalError}</p>}
+                        </fieldset>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" className="btn btn-secondary" disabled={terminalBusy} onClick={() => setCreateTerminalOpen(false)}>Hủy</button>
+                            <button type="submit" className="btn btn-primary" disabled={terminalBusy}>{terminalBusy ? "Đang tạo…" : "Tạo quầy"}</button>
+                        </div>
+                    </form>
+                </Modal>
+            )}
+
+            {statusTerminal && (
+                <Modal
+                    isOpen
+                    title={`${statusTerminal.isActive ? "Tạm ngưng" : "Kích hoạt lại"} quầy ${statusTerminal.code}`}
+                    onClose={() => !terminalBusy && setStatusTerminal(null)}
+                >
+                    <form
+                        className="space-y-3"
+                        onSubmit={async (event: FormEvent) => {
+                            event.preventDefault();
+                            if (terminalBusy) return;
+                            const reason = statusReason.trim();
+                            if (reason.length < 3 || reason.length > 300) {
+                                setTerminalError("Nhập lý do từ 3 đến 300 ký tự.");
+                                return;
+                            }
+                            setTerminalBusy(true);
+                            setTerminalError("");
+                            try {
+                                await setTerminalStatus(statusTerminal, reason);
+                                toast.success(statusTerminal.isActive ? `Đã tạm ngưng quầy ${statusTerminal.code}.` : `Đã kích hoạt lại quầy ${statusTerminal.code}.`);
+                                setStatusTerminal(null);
+                                shiftSnapshot.reload();
+                            } catch (error) {
+                                setTerminalError(inventoryError(error));
+                                if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
+                                    shiftSnapshot.reload();
+                                }
+                            } finally {
+                                setTerminalBusy(false);
+                            }
+                        }}
+                    >
+                        <fieldset className="space-y-3" disabled={terminalBusy}>
+                            <p className="text-xs text-[var(--muted)]">
+                                Chi nhánh: <strong>{statusTerminal.branchCode}</strong>
+                                {statusTerminal.branchName ? ` · ${statusTerminal.branchName}` : ""}
+                            </p>
+                            <label className="form-label">
+                                Lý do {statusTerminal.isActive ? "tạm ngưng" : "kích hoạt lại"} *
+                                <textarea
+                                    className="form-input mt-1"
+                                    rows={3}
+                                    minLength={3}
+                                    maxLength={300}
+                                    required
+                                    value={statusReason}
+                                    onChange={(e) => setStatusReason(e.target.value)}
+                                    placeholder="Nhập lý do (3–300 ký tự)..."
+                                />
+                            </label>
+                            {terminalError && <p role="alert" className="text-xs text-[var(--danger)]">{terminalError}</p>}
+                        </fieldset>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" className="btn btn-secondary" disabled={terminalBusy} onClick={() => setStatusTerminal(null)}>Hủy</button>
+                            <button type="submit" className="btn btn-primary" disabled={terminalBusy}>{terminalBusy ? "Đang lưu…" : "Xác nhận"}</button>
+                        </div>
+                    </form>
+                </Modal>
+            )}
 
         </>
     );

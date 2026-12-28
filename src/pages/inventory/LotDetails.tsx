@@ -38,6 +38,8 @@ const types: Record<string, string> = {
   COUNT: "Kiểm kê",
   ADJUSTMENT: "Điều chỉnh",
   RETURN: "Trả hàng",
+  SUPPLIER_RETURN: "Trả hàng NCC",
+  CUSTOMER_RETURN: "Khách trả hàng",
 };
 
 export function LotDetails({ id, onUpdated }: { id: string; onUpdated: () => void }) {

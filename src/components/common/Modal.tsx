@@ -139,7 +139,8 @@ export default function Modal({
             document.removeEventListener("keydown", handleKeyDown);
             document.removeEventListener("focusin", handleFocusIn);
             const wasTop = isTop();
-            dialogs.splice(dialogs.indexOf(dialog), 1);
+            const dialogIndex = dialogs.indexOf(dialog);
+            if (dialogIndex >= 0) dialogs.splice(dialogIndex, 1);
             if (dialogs.length === 0) document.body.style.overflow = savedOverflow;
             if (wasTop) {
                 // Wait for React to remove the closing portal before returning focus.

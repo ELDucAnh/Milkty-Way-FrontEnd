@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
-import { useWarehouseReport } from "./inventory-report-ui";
+import { DetailModal } from "../../components/shared/ui-kit";
+import { useWarehouseReport, WarehouseReportFilter } from "./inventory-report-ui";
 import { ReportStatus } from "./report-ui";
 import { useToast } from "../../components/common/useToast";
 import { useInventoryQuery } from "../inventory/inventory-ui";
@@ -12,7 +14,7 @@ import { purchaseDetail, purchaseReport, numberText } from "./inventory-report-a
 import { formatDate } from "../shared/formatters";
 
 export default function PurchaseReportPage() {
-  const { query, warehouses } = useWarehouseReport(purchaseReport);
+  const { period, setPeriod, periodError, query, warehouses } = useWarehouseReport(purchaseReport);
   const suppliers = useInventoryQuery(listSuppliers, stockError);
   const toast = useToast();
   const data = query.data;
@@ -21,27 +23,44 @@ export default function PurchaseReportPage() {
   const locations = new Map(warehouses.data?.map((w) => [w.id, w.name]));
   const ready = data && suppliers.data && warehouses.data;
   const pending = useRef<{ id: string } | null>(null);
+  const [detail, setDetail] = useState<{
+    order: Awaited<ReturnType<typeof purchaseDetail>>["order"];
+    check: Awaited<ReturnType<typeof purchaseDetail>>["check"];
+    documents: string;
+    warehouseName: string;
+    supplierName: string;
+    category: string;
+    foodSafety: string;
+  } | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   useEffect(() => () => { pending.current = null; }, [data]);
 
   async function showDetail(id: string) {
     if (!data || pending.current?.id === id) return;
     const request = { id };
     pending.current = request;
+    setDetailLoadingId(id);
     try {
       const { order, check } = await purchaseDetail(id);
       if (pending.current !== request) return;
       const documents = data.receipts.filter(r => r.purchaseOrderId === id).map(r => r.code).join(", ");
-      const warning = check === "unavailable" ? " Chưa đối chiếu được phiếu trả và tiền hoàn."
-        : check === "mismatch" ? " Số liệu trả hàng và hoàn tiền chưa khớp. Hãy tải lại báo cáo." : "";
-      const notify = warning ? toast.warning : toast.info;
-      notify(
-        `Tổng đơn ${money(order.total)} · Đã trả ${money(order.netPaidVnd)} · Còn nợ ${money(order.debtVnd)}. Phiếu nhận trong kỳ: ${documents || "—"}${warning}`,
-        { title: `Hóa Đơn PO · ${order.code}` },
-      );
+      const vendor = vendors.get(order.supplierId);
+      setDetail({
+        order,
+        check,
+        documents,
+        warehouseName: locations.get(order.warehouseId) ?? order.warehouseId,
+        supplierName: vendor?.name ?? order.supplierId,
+        category: vendor?.category || "—",
+        foodSafety: vendor?.foodSafetyStandard || "—",
+      });
     } catch (error) {
       if (pending.current === request) toast.error(stockError(error));
     } finally {
-      if (pending.current === request) pending.current = null;
+      if (pending.current === request) {
+        pending.current = null;
+        setDetailLoadingId(null);
+      }
     }
   }
   return (
@@ -78,6 +97,7 @@ export default function PurchaseReportPage() {
           </button>
         </div>
       </div>
+      <WarehouseReportFilter period={period} onChange={setPeriod} warehouses={warehouses.data ?? []} error={periodError} />
       <ReportStatus queries={[query, suppliers, warehouses]} />
       {data && ready && (
         <>
@@ -184,7 +204,7 @@ export default function PurchaseReportPage() {
             <div className="card p-0 overflow-hidden">
               <div className="py-3 px-5 border-b border-[var(--border)] flex items-center justify-between">
                 <h3 className="text-[15px] font-bold text-[var(--text)] mb-0">
-                Lịch Sử Nhập Hàng Gần Đây (Theo Lô &amp; Hạn Dùng)
+                  Danh Sách Đơn Đặt Hàng (PO) Trong Kỳ
                 </h3>
               <span className="badge badge-gray">Theo dõi hóa đơn điện tử &amp; phiếu PO</span>
               </div>
@@ -192,69 +212,171 @@ export default function PurchaseReportPage() {
                 <table className="data-table">
                   <thead>
                     <tr>
-                          <th>Mã Đơn PO</th>
-                          <th>Ngày đặt</th>
-                          <th>Nhà Cung Cấp</th>
-                          <th>Kho Tiếp Nhận</th>
-                          <th>Nhóm Nguyên Liệu</th>
-                          <th className="text-right">Tổng Tiền (VNĐ)</th>
-                          <th className="text-center">Thanh Toán</th>
-                          <th className="text-center">ATVSTP</th>
-                      <th className="text-center report-controls">Thao Tác</th>
+                      <th>Mã PO &amp; Ngày đặt</th>
+                      <th>Nhà Cung Cấp</th>
+                      <th className="text-right">Tổng Tiền</th>
+                      <th className="text-center">Thanh Toán</th>
+                      <th className="text-center">ATVSTP</th>
+                      <th className="!text-center report-controls whitespace-nowrap">Thao Tác</th>
                     </tr>
                   </thead>
                   <tbody>
                     {!count && (
                       <tr>
-                        <td colSpan={9}>Không có dữ liệu trong kỳ.</td>
+                        <td colSpan={6} className="text-center py-6 text-[var(--muted)]">Không có dữ liệu trong kỳ.</td>
                       </tr>
                     )}
-                    {data.orders.map(po => (
-                      <tr key={po.id}>
-                            <td className="font-bold text-[var(--primary)]">{po.code}</td>
-                            <td>{formatDate(po.orderDate)}</td>
-                            <td className="font-semibold text-[var(--text)]">
-                              {vendors.get(po.supplierId)?.name ?? po.supplierId}
-                            </td>
-                            <td>{locations.get(po.warehouseId) ?? po.warehouseId}</td>
-                            <td>{vendors.get(po.supplierId)?.category || "—"}</td>
-                            <td className="text-right font-bold text-[var(--text)]">
-                              {money(po.netTotalVnd)}
-                            </td>
-                            <td className="text-center">
-                              <Badge
-                                variant={
-                                  Number(po.debtVnd) || Number(po.refundDueVnd) ? "warning" : "success"
-                                }
-                              >
-                                {Number(po.debtVnd)
-                                  ? "Nợ " + money(po.debtVnd)
-                                  : Number(po.refundDueVnd)
-                                    ? "Cần hoàn " + money(po.refundDueVnd)
-                                    : "Đã thanh toán"}
-                              </Badge>
-                            </td>
-                            <td className="text-center">
-                              <Badge variant="gray">
-                                {vendors.get(po.supplierId)?.foodSafetyStandard || "—"}
-                              </Badge>
-                            </td>
-                            <td className="text-center report-controls">
+                    {data.orders.map(po => {
+                      const vendor = vendors.get(po.supplierId);
+                      return (
+                        <tr key={po.id}>
+                          <td>
+                            <button
+                              type="button"
+                              className="font-bold text-[var(--primary)] hover:underline text-left"
+                              disabled={detailLoadingId === po.id}
+                              onClick={() => void showDetail(po.id)}
+                            >
+                              {po.code}
+                            </button>
+                            <div className="text-xs text-[var(--muted)]">{formatDate(po.orderDate)}</div>
+                          </td>
+                          <td>
+                            <div className="font-semibold text-[var(--text)]">
+                              {vendor?.name ?? po.supplierId}
+                            </div>
+                            <div className="text-xs text-[var(--muted)]">{vendor?.category || "—"}</div>
+                          </td>
+                          <td className="text-right font-bold text-[var(--text)] tabular-nums">
+                            {money(po.netTotalVnd)}
+                          </td>
+                          <td className="text-center">
+                            <Badge
+                              variant={
+                                Number(po.debtVnd) || Number(po.refundDueVnd) ? "warning" : "success"
+                              }
+                            >
+                              {Number(po.debtVnd)
+                                ? "Nợ " + money(po.debtVnd)
+                                : Number(po.refundDueVnd)
+                                  ? "Cần hoàn " + money(po.refundDueVnd)
+                                  : "Đã thanh toán"}
+                            </Badge>
+                          </td>
+                          <td className="text-center">
+                            <Badge variant="gray">
+                              {vendor?.foodSafetyStandard || "—"}
+                            </Badge>
+                          </td>
+                          <td className="text-center report-controls">
+                            <RowActions
+                              label={`Thao tác ${po.code}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                            >
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => showDetail(po.id)}
+                                className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                                disabled={detailLoadingId === po.id}
+                                onClick={() => void showDetail(po.id)}
                               >
-                                Chi Tiết
+                                {detailLoadingId === po.id ? "Đang tải..." : "Xem chi tiết"}
                               </button>
-                            </td>
-                          </tr>
-                        ))}
+                            </RowActions>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
           </section>
+          {detail && (
+            <DetailModal
+              isOpen
+              onClose={() => setDetail(null)}
+              title={`Hóa đơn PO · ${detail.order.code}`}
+              subtitle={`${formatDate(detail.order.orderDate)} · ${detail.warehouseName}`}
+              badge={
+                <Badge variant={Number(detail.order.debtVnd) || Number(detail.order.refundDueVnd) ? "warning" : "success"}>
+                  {Number(detail.order.debtVnd)
+                    ? "Còn nợ " + money(detail.order.debtVnd)
+                    : Number(detail.order.refundDueVnd)
+                      ? "Cần hoàn " + money(detail.order.refundDueVnd)
+                      : "Đã thanh toán"}
+                </Badge>
+              }
+              size="md"
+              footer={
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="btn btn-secondary" onClick={() => setDetail(null)}>
+                    Đóng
+                  </button>
+                </div>
+              }
+            >
+              {detail.check === "unavailable" && (
+                <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  Chưa đối chiếu được phiếu trả hàng và tiền hoàn cho đơn PO này.
+                </p>
+              )}
+              {detail.check === "mismatch" && (
+                <p className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger)]">
+                  Số liệu trả hàng và hoàn tiền chưa khớp. Hãy tải lại báo cáo để đối chiếu lại.
+                </p>
+              )}
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Nhà cung cấp</dt>
+                  <dd className="font-semibold">{detail.supplierName}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Kho tiếp nhận</dt>
+                  <dd className="font-medium">{detail.warehouseName}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Nhóm nguyên liệu</dt>
+                  <dd>{detail.category}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Tiêu chuẩn ATVSTP</dt>
+                  <dd>{detail.foodSafety}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Tổng đơn</dt>
+                  <dd className="font-bold tabular-nums">{money(detail.order.total)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Giảm trừ trả hàng</dt>
+                  <dd className="font-semibold tabular-nums">{money(detail.order.creditVnd)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Giá trị sau giảm trừ</dt>
+                  <dd className="font-bold tabular-nums">{money(detail.order.netTotalVnd)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">NCC đã hoàn</dt>
+                  <dd className="font-semibold tabular-nums">{money(detail.order.refundedVnd)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Thực trả sau hoàn</dt>
+                  <dd className="font-bold text-[var(--primary)] tabular-nums">{money(detail.order.netPaidVnd)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Còn nợ NCC</dt>
+                  <dd className="font-semibold tabular-nums">{money(detail.order.debtVnd)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">NCC cần hoàn</dt>
+                  <dd className="font-semibold tabular-nums">{money(detail.order.refundDueVnd)}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-[var(--muted)]">Phiếu nhận trong kỳ</dt>
+                  <dd className="font-mono text-xs">{detail.documents || "—"}</dd>
+                </div>
+              </dl>
+            </DetailModal>
+          )}
         </>
       )}
     </div>

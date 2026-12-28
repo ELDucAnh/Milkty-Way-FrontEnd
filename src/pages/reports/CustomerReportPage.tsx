@@ -1,8 +1,10 @@
 import { useState } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import Modal from "../../components/common/Modal";
+import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
+import { DetailModal } from "../../components/shared/ui-kit";
 import { getBackendBranchId } from "../../utils/backend-auth";
 import { formatNumber } from "../shared/formatters";
 import { canOperate } from "../shared/operations-api";
@@ -18,6 +20,7 @@ const tierLabels = {
 export default function CustomerReportPage() {
   const canReadHistory = canOperate("members.read");
   const [historyCustomer, setHistoryCustomer] = useState<CustomerReport["topCustomers"][number] | null>(null);
+  const [detailCustomer, setDetailCustomer] = useState<CustomerReport["topCustomers"][number] | null>(null);
   const today = vietnamToday();
   const branchId = getBackendBranchId() ?? "";
   const scope = { branchId, ...salesPeriod("month", today) };
@@ -59,7 +62,7 @@ export default function CustomerReportPage() {
 
       <ReportStatus queries={[monthly, ranking]} />
       <section aria-label="Thống kê hội viên">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
           <StatCard
             label="Tổng Số Thành Viên"
             value={summary ? formatNumber(summary.totalMembers) : "—"}
@@ -96,21 +99,6 @@ export default function CustomerReportPage() {
             icon={
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 11-.57-8.38l5.67-5.67" />
-              </svg>
-            }
-          />
-          <StatCard
-            label="Điểm Tích Lũy Đã Đổi"
-            value="—"
-            subLabel="Chưa có dữ liệu đổi điểm"
-            tone="purple"
-            icon={
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="20 12 20 22 4 22 4 12" />
-                <rect x="2" y="7" width="20" height="5" />
-                <line x1="12" y1="22" x2="12" y2="7" />
-                <path d="M12 7H7.5a2.5 2.5 0 010-5C11 2 12 7 12 7z" />
-                <path d="M12 7h4.5a2.5 2.5 0 000-5C13 2 12 7 12 7z" />
               </svg>
             }
           />
@@ -188,43 +176,60 @@ export default function CustomerReportPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Họ Tên Khách Hàng</th>
-                  <th>Số Điện Thoại Tra Cứu</th>
+                  <th>Khách Hàng</th>
                   <th>Hạng Thẻ</th>
-                  <th className="text-right">Tổng Chi Tiêu 12T</th>
+                  <th className="text-right">Chi Tiêu 12T</th>
                   <th className="text-center">Số Lần Mua</th>
                   <th className="text-right">Điểm Khả Dụng</th>
-                  <th>Chi Nhánh Hay Ghé</th>
-                  <th className="text-center">Thao Tác</th>
+                  <th className="!text-center whitespace-nowrap">Thao Tác</th>
                 </tr>
               </thead>
               <tbody>
-                {ranking.data?.topCustomers.length === 0 && <tr><td colSpan={8}>Chưa có hội viên mua hàng trong kỳ.</td></tr>}
+                {ranking.data?.topCustomers.length === 0 && <tr><td colSpan={6} className="text-center py-6 text-[var(--muted)]">Chưa có hội viên mua hàng trong kỳ.</td></tr>}
                 {ranking.data?.topCustomers.map(c => (
                   <tr key={c.customerId}>
-                    <td className="font-bold text-[var(--text)]">{c.name || "—"}</td>
-                    <td className="font-mono text-xs">{c.phone}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="font-bold text-[var(--primary)] hover:underline text-left"
+                        onClick={() => setDetailCustomer(c)}
+                      >
+                        {c.name || c.phone}
+                      </button>
+                      <div className="font-mono text-xs text-[var(--muted)]">{c.phone}</div>
+                    </td>
                     <td>
                       <Badge variant={tierLabels[c.tier][1]}>{tierLabels[c.tier][0]}</Badge>
                     </td>
-                    <td className="text-right font-bold text-[var(--primary)]">
+                    <td className="text-right font-bold text-[var(--primary)] tabular-nums">
                       {c.netSalesVnd.toLocaleString("vi-VN")} ₫
                     </td>
-                    <td className="text-center font-semibold">{c.orderCount} đơn</td>
-                    <td className="text-right font-semibold text-amber-600">
+                    <td className="text-center font-semibold tabular-nums">{c.orderCount} đơn</td>
+                    <td className="text-right font-semibold text-amber-600 tabular-nums">
                       {c.points.toLocaleString("vi-VN")} pts
                     </td>
-                    <td>{c.favoriteBranch ? `${c.favoriteBranch.code} — ${c.favoriteBranch.name}` : "—"}</td>
                     <td className="text-center">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={!canReadHistory}
-                        title={canReadHistory ? undefined : "Bạn không có quyền xem lịch sử tích điểm của hội viên."}
-                        onClick={() => setHistoryCustomer(c)}
+                      <RowActions
+                        label={`Thao tác ${c.name || c.phone}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
                       >
-                        Xem Lịch Sử
-                      </button>
+                        <button
+                          type="button"
+                          className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                          onClick={() => setDetailCustomer(c)}
+                        >
+                          Xem chi tiết
+                        </button>
+                        {canReadHistory && (
+                          <button
+                            type="button"
+                            className="w-full rounded-lg px-2.5 py-2 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
+                            onClick={() => setHistoryCustomer(c)}
+                          >
+                            Lịch sử tích điểm
+                          </button>
+                        )}
+                      </RowActions>
                     </td>
                   </tr>
                 ))}
@@ -233,6 +238,55 @@ export default function CustomerReportPage() {
           </div>
         </div>
       </section>
+      {detailCustomer && (
+        <DetailModal
+          isOpen
+          onClose={() => setDetailCustomer(null)}
+          title={`Chi tiết hội viên · ${detailCustomer.name || detailCustomer.phone}`}
+          subtitle={detailCustomer.phone}
+          badge={<Badge variant={tierLabels[detailCustomer.tier][1]}>{tierLabels[detailCustomer.tier][0]}</Badge>}
+          size="md"
+          footer={
+            <div className="flex justify-end gap-2">
+              {canReadHistory && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const target = detailCustomer;
+                    setDetailCustomer(null);
+                    setHistoryCustomer(target);
+                  }}
+                >
+                  Lịch sử tích điểm
+                </button>
+              )}
+              <button type="button" className="btn btn-secondary" onClick={() => setDetailCustomer(null)}>
+                Đóng
+              </button>
+            </div>
+          }
+        >
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Tổng chi tiêu 12 tháng</dt>
+              <dd className="font-bold text-[var(--primary)] tabular-nums">{detailCustomer.netSalesVnd.toLocaleString("vi-VN")} ₫</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Số lần mua</dt>
+              <dd className="font-semibold">{detailCustomer.orderCount} đơn</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Điểm khả dụng</dt>
+              <dd className="font-semibold text-amber-600">{detailCustomer.points.toLocaleString("vi-VN")} pts</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--muted)]">Chi nhánh hay ghé</dt>
+              <dd>{detailCustomer.favoriteBranch ? `${detailCustomer.favoriteBranch.code} — ${detailCustomer.favoriteBranch.name}` : "—"}</dd>
+            </div>
+          </dl>
+        </DetailModal>
+      )}
       {canReadHistory && historyCustomer && (
         <Modal
           open

@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
+import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
 import PageFilter, { PageFilterField, PageFilterSelect } from "../../components/common/PageFilter";
+import RowActions from "../../components/common/RowActions";
 import { useToast } from "../../components/common/useToast";
 import { ApiError } from "../../utils/backend-auth";
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
@@ -27,6 +29,8 @@ const modeLabel = (mode: SalesReturn["mode"]) => mode === "EXCHANGE" ? "Đổi m
 export function SalesReturnPanel({ branches, selectedId, relatedOrderId, open }: {
   branches: BranchRef[]; selectedId?: string; relatedOrderId?: string; open: (id: string) => void;
 }) {
+  const navigate = useNavigate();
+  const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ q: "", branchId: "", status: "", from: "", to: "" });
   const [search, setSearch] = useState("");
@@ -61,10 +65,10 @@ export function SalesReturnPanel({ branches, selectedId, relatedOrderId, open }:
       </PageFilterField>
       <div className="grid grid-cols-2 gap-2">
         <PageFilterField label="Từ ngày" htmlFor="sales-return-from">
-          <input id="sales-return-from" className="form-input" type="date" value={filters.from} onChange={event => filter({ from: event.target.value })} />
+          <DatePicker id="sales-return-from" value={filters.from} max={filters.to || undefined} onChange={event => filter({ from: event.target.value })} />
         </PageFilterField>
         <PageFilterField label="Đến ngày" htmlFor="sales-return-to">
-          <input id="sales-return-to" className="form-input" type="date" value={filters.to} onChange={event => filter({ to: event.target.value })} />
+          <DatePicker id="sales-return-to" value={filters.to} min={filters.from || undefined} onChange={event => filter({ to: event.target.value })} />
         </PageFilterField>
       </div>
     </PageFilter>
@@ -74,14 +78,39 @@ export function SalesReturnPanel({ branches, selectedId, relatedOrderId, open }:
         data={query.data?.data} loading={query.loading} pagination
         serverPagination={{ page, total: query.data?.meta?.total ?? 0, onPageChange: setPage }}
         columns={[
-          { id: "code", header: "Mã phiếu", render: row => <strong>{row.code}</strong> },
-          { id: "order", header: "Đơn hàng", render: row => <Link to={orderBillPath(row.order.code)}>{row.order.code}</Link> },
-          { id: "branch", header: "Chi nhánh", render: row => row.branch.code },
+          {
+            id: "code", header: "Mã phiếu",
+            render: row => (
+              <div>
+                <strong>{row.code}</strong>
+                <div className="text-xs text-[var(--muted)]">{formatDateTime(row.createdAt)}</div>
+              </div>
+            ),
+          },
+          {
+            id: "order", header: "Đơn hàng & CN",
+            render: row => (
+              <div>
+                <Link className="font-semibold text-[var(--primary)] hover:underline" to={orderBillPath(row.order.code)}>{row.order.code}</Link>
+                <div className="text-xs text-[var(--muted)]">{row.branch.code}</div>
+              </div>
+            ),
+          },
           { id: "mode", header: "Loại phiếu", render: row => modeLabel(row.mode) },
           { id: "amount", header: "Tiền hoàn", render: row => formatCurrency(row.refundVnd) },
-          { id: "status", header: "Trạng thái", render: row => <Badge variant={row.status === "COMPLETED" ? "success" : row.status === "PENDING" ? "warning" : "gray"}>{returnStatuses[row.status]}</Badge> },
-          { id: "createdAt", header: "Ngày lập", render: row => formatDateTime(row.createdAt) },
-          { id: "actions", header: "Thao tác", render: row => <button className="btn btn-secondary btn-sm" aria-label={`Chi tiết ${row.code}`} onClick={() => open(row.id)}>Chi tiết</button> },
+          { id: "status", header: "Trạng thái", render: row => <Badge variant={row.status === "COMPLETED" ? "success" : row.status === "PENDING" ? "warning" : row.status === "APPROVED" ? "info" : "danger"}>{returnStatuses[row.status]}</Badge> },
+          {
+            id: "actions", header: "Thao tác", className: "text-center w-20",
+            render: row => (
+              <RowActions
+                label={`Thao tác ${row.code}`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+              >
+                <button type="button" className={`${menuItem} text-[var(--primary)]`} onClick={() => open(row.id)}>Chi tiết &amp; Xử lý</button>
+                <button type="button" className={menuItem} onClick={() => navigate(orderBillPath(row.order.code))}>Xem Bill đơn gốc</button>
+              </RowActions>
+            ),
+          },
         ]} />
     </section>
     {selectedId && <ReturnDetails key={selectedId} id={selectedId} close={() => open("")} refresh={query.reload} />}
@@ -255,7 +284,7 @@ export function CreateSalesReturn({ order, close, onCreated, onCheck, refreshOrd
       {error && <div className="mt-3 [overflow-wrap:anywhere]"><InventoryError message={error} /></div>}
       {pending && <form className="flex flex-wrap gap-2 mt-2" onSubmit={submit}>
         <p className="w-full text-sm">Đang chờ xác nhận phiếu đã gửi. Gửi lại sẽ dùng đúng nội dung và mã yêu cầu đã lưu.</p>
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !Array.isArray(query.data?.restockableLots)}>Gửi lại yêu cầu lập phiếu</button>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>Gửi lại yêu cầu lập phiếu</button>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onCheck}>Kiểm tra phiếu của đơn</button>
       </form>}
     </Modal>
@@ -277,6 +306,8 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
   const loadLots = useCallback(async () => stockOrderId ? (await getReturnableItems(stockOrderId)).restockableLots : undefined, [stockOrderId]);
   const lots = useInventoryQuery(loadLots, returnError);
   const canDecide = !!row && row.status === "PENDING" && canOperate("returns.approve") && inBranchScope(row.branch.id);
+  const canRelease = !!row && row.status === "APPROVED" && !row.refunds.length && !(row.refundedVnd ?? 0) &&
+    canOperate("returns.approve") && inBranchScope(row.branch.id);
   const canComplete = !!row && row.status === "APPROVED" && canOperate("payments.refund") && inBranchScope(row.branch.id);
   const branchId = row?.branch.id;
   const loadShifts = useCallback(() => branchId && canComplete ? listCurrentOpenShifts(branchId) : Promise.resolve([]), [branchId, canComplete]);
@@ -291,8 +322,35 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const busyRef = useRef(false);
   const allowedShifts = (shifts.data ?? []).filter(shift => canUsePaymentShift(shift));
+
+  async function releaseApproved() {
+    if (!row || busyRef.current || !canRelease) return;
+    if (note.trim().length < 3) {
+      setError("Nhập lý do giải phóng phiếu từ 3 đến 300 ký tự.");
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await decideSalesReturn(row, "REJECT", note);
+      toast.success("Đã giải phóng phiếu đổi trả.");
+      setReleasing(false);
+      setNote("");
+      query.reload();
+      refresh();
+    } catch (failure) {
+      setError(failure instanceof ApiError ? returnError(failure) : failure instanceof Error ? failure.message : returnError(failure));
+      query.reload();
+      refresh();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -372,7 +430,7 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
     <InventoryError message={query.error} retry={query.reload} />
     {query.loading && <p role="status">Đang tải phiếu…</p>}
     {row && <div className="space-y-3 text-sm">
-      <p><Badge variant="info">{returnStatuses[row.status]}</Badge> · {modeLabel(row.mode)} · <Link to={orderBillPath(row.order.code)}>{row.order.code}</Link> · {row.branch.code}</p>
+      <p><Badge variant={row.status === "COMPLETED" ? "success" : row.status === "PENDING" ? "warning" : row.status === "APPROVED" ? "info" : "danger"}>{returnStatuses[row.status]}</Badge> · {modeLabel(row.mode)} · <Link to={orderBillPath(row.order.code)}>{row.order.code}</Link> · {row.branch.code}</p>
       <p className="break-words">{row.reason}</p>
       <ul className="space-y-1">{row.lines.map(line => <li key={line.id}>
         {line.quantity} × {line.productName} · {line.sku} · {dispositions[line.disposition]} · {formatCurrency(line.amountVnd)}
@@ -420,7 +478,29 @@ function ReturnDetails({ id, close, refresh }: { id: string; close: () => void; 
           {entry.note && (entry.action !== "CREATED" || entry.note !== row.reason) && ` · ${entry.note}`}
         </li>)}
       </ul>
-      {(canDecide || canComplete) && <form className="space-y-3" onSubmit={submit}>
+      {canRelease && !releasing && (
+        <div className="pt-2 border-t border-[var(--border)]">
+          <button type="button" className="btn btn-secondary btn-sm text-[var(--danger)]" disabled={busy} onClick={() => { setError(""); setReleasing(true); }}>
+            Hủy duyệt / Giải phóng phiếu
+          </button>
+        </div>
+      )}
+      {canRelease && releasing && (
+        <div className="space-y-2 rounded-xl border border-[var(--border)] p-3">
+          <p className="text-xs text-[var(--muted)]">Phiếu chưa ghi nhận hoàn tiền. Giải phóng sẽ hoàn tác giữ chỗ hạn mức hoàn và đơn thay thế.</p>
+          <label className="form-label">Lý do giải phóng *
+            <textarea className="form-input" rows={2} minLength={3} maxLength={300} value={note} disabled={busy}
+              onChange={event => setNote(event.target.value)} />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-danger btn-sm" disabled={busy || note.trim().length < 3} onClick={() => void releaseApproved()}>
+              {busy ? "Đang xử lý…" : "Xác nhận giải phóng"}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setReleasing(false)}>Hủy</button>
+          </div>
+        </div>
+      )}
+      {(canDecide || canComplete) && !releasing && <form className="space-y-3" onSubmit={submit}>
         <fieldset className="space-y-3" disabled={busy}>
           {canDecide ? <>
             <label className="form-label">Quyết định

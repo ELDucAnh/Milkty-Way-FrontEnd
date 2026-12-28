@@ -2,7 +2,9 @@ import { PageFilterField, PageFilterSelect } from "../../components/common/PageF
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
 import DatePicker from "../../components/common/DatePicker";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import DataTable from "../../components/common/DataTable";
+import { canVisit } from "../../utils/auth";
 import { useToast } from "../../components/common/useToast";
 import {
   EmptyState,
@@ -34,9 +36,9 @@ import type {
 import {
   formatCurrency,
   formatDate,
-  getTodayISO,
   makeId,
 } from "../shared/formatters";
+import { vietnamToday as getTodayISO } from "../reports/report-api";
 import { matchIngredientInRecipe } from "../shared/recipe-helpers";
 import type { DemoState } from "../shared/business-demo";
 import { useOriginalCatalog } from "../inventory/useOriginalCatalog";
@@ -678,6 +680,7 @@ export default function RecipesPage() {
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
+                disabled={!manageRecipes}
                 onClick={() => openEdit(recipe)}
               >
                 Sửa nháp
@@ -726,6 +729,11 @@ export default function RecipesPage() {
         </div>
 
         <div className="page-header-actions">
+          {canVisit("/production/recipes/operations") && (
+            <Link className="btn btn-secondary" to="/production/recipes/operations">
+              Phê duyệt &amp; Tính định lượng
+            </Link>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -734,7 +742,7 @@ export default function RecipesPage() {
           >
             Thay thế nguyên liệu
           </button>
-          <button type="button" className="btn btn-primary" onClick={openNew}>
+          <button type="button" className="btn btn-primary" disabled={!manageRecipes} onClick={openNew}>
             + Công thức
           </button>
         </div>

@@ -396,14 +396,6 @@ export default function PromotionsPage() {
         }));
     }
 
-    function updateDateTime(boundary: "start" | "end", value: string) {
-        // The API takes local calendar dates and daily hours in Vietnam, without UTC conversion.
-        const [date, time] = value.split("T");
-        setForm(current => boundary === "start"
-            ? { ...current, startDate: dateText(date), hourFrom: time || current.hourFrom }
-            : { ...current, endDate: dateText(date), hourTo: time || current.hourTo });
-    }
-
     function toggleBranch(id: string) {
         updateForm("branchIds", form.branchIds.includes(id)
             ? form.branchIds.filter(branch => branch !== id) : [...form.branchIds, id]);
@@ -1040,21 +1032,35 @@ export default function PromotionsPage() {
                                 </> : <>
                                     <PromotionInput
                                         id="promo-start"
-                                        label="Ngày giờ bắt đầu *"
-                                        wrapperClassName="sm:col-span-2"
-                                        type="datetime-local"
+                                        label="Ngày bắt đầu *"
+                                        type="date"
                                         required
-                                        value={candidateStart ? `${candidateStart}T${form.hourFrom}` : ""}
-                                        onChange={event => updateDateTime("start", event.target.value)}
+                                        value={candidateStart ?? ""}
+                                        onChange={event => updateForm("startDate", event.target.value ? dateText(event.target.value) : "")}
                                     />
                                     <PromotionInput
                                         id="promo-end"
-                                        label="Ngày giờ kết thúc *"
-                                        wrapperClassName="sm:col-span-2"
-                                        type="datetime-local"
+                                        label="Ngày kết thúc *"
+                                        type="date"
                                         required
-                                        value={candidateEnd ? `${candidateEnd}T${form.hourTo}` : ""}
-                                        onChange={event => updateDateTime("end", event.target.value)}
+                                        value={candidateEnd ?? ""}
+                                        onChange={event => updateForm("endDate", event.target.value ? dateText(event.target.value) : "")}
+                                    />
+                                    <PromotionInput
+                                        id="promo-hour-from"
+                                        label="Từ giờ mỗi ngày *"
+                                        type="time"
+                                        required
+                                        value={form.hourFrom}
+                                        onChange={event => updateForm("hourFrom", event.target.value)}
+                                    />
+                                    <PromotionInput
+                                        id="promo-hour-to"
+                                        label="Đến giờ mỗi ngày *"
+                                        type="time"
+                                        required
+                                        value={form.hourTo}
+                                        onChange={event => updateForm("hourTo", event.target.value)}
                                     />
                                 </>}
                             </div>
@@ -1125,7 +1131,9 @@ export default function PromotionsPage() {
                         <div>
                             <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                                 <span className="text-xs font-semibold text-[var(--text)]">
-                                    Chi nhánh áp dụng ({appliedCount}/{branches.length})
+                                    {form.branchMode === "exclude"
+                                        ? `Chi nhánh bị loại trừ (${form.branchIds.length}) · Còn áp dụng ${appliedCount}/${branches.length}`
+                                        : `Chi nhánh áp dụng (${appliedCount}/${branches.length})`}
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                     <button
@@ -1205,14 +1213,6 @@ export default function PromotionsPage() {
                                 maxLength={promotionTextLimits.benefit}
                                 value={form.benefit}
                                 onChange={event => updateForm("benefit", event.target.value)}
-                            />
-
-                            <PromotionInput
-                                id="promo-gift-code"
-                                label="SKU quà cũ (xóa để kích hoạt ưu đãi có cấu trúc)"
-                                placeholder="Mã topping hoặc món phụ"
-                                value={form.giftProductId}
-                                onChange={event => updateForm("giftProductId", event.target.value)}
                             />
 
                             <PromotionInput

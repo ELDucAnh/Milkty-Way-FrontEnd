@@ -1,13 +1,17 @@
+import { useState } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
-import { useWarehouseReport } from "./inventory-report-ui";
+import { DetailModal } from "../../components/shared/ui-kit";
+import { useWarehouseReport, WarehouseReportFilter } from "./inventory-report-ui";
 import { ReportStatus } from "./report-ui";
 import { supplierScores, scoreSummary, numberText } from "./inventory-report-api";
 
 export default function SupplierReportPage() {
-  const { query, warehouses } = useWarehouseReport(supplierScores);
+  const { period, setPeriod, periodError, query, warehouses } = useWarehouseReport(supplierScores);
   const rows = query.data ?? [];
+  const [selected, setSelected] = useState<(typeof rows)[number] | null>(null);
   const stats = scoreSummary(rows);
 
   return (
@@ -44,6 +48,7 @@ export default function SupplierReportPage() {
           </button>
         </div>
       </div>
+      <WarehouseReportFilter period={period} onChange={setPeriod} warehouses={warehouses.data ?? []} error={periodError} />
       <ReportStatus queries={[query, warehouses]} />
       {query.data && warehouses.data && (
         <>
@@ -152,40 +157,38 @@ export default function SupplierReportPage() {
                   <thead>
                     <tr>
                       <th>Nhà Cung Cấp</th>
-                      <th>Nhóm Nguyên Liệu</th>
                       <th className="text-center">Lượt Giao</th>
                       <th className="text-center">Đúng Hẹn (%)</th>
-                      <th>Kiểm nhận · ATVSTP</th>
-                      <th className="text-center">Lead Time (Ngày)</th>
                       <th className="text-center">Điểm Đánh Giá</th>
                       <th className="text-center">Xếp Hạng</th>
+                      <th className="!text-center report-controls whitespace-nowrap">Thao Tác</th>
                     </tr>
                   </thead>
                   <tbody>
                     {!rows.length && (
                       <tr>
-                        <td colSpan={8}>Không có nhà cung cấp trong phạm vi này.</td>
+                        <td colSpan={6} className="text-center py-6 text-[var(--muted)]">Không có nhà cung cấp trong phạm vi này.</td>
                       </tr>
                     )}
                     {rows.map((sc) => (
                       <tr key={sc.supplierId}>
-                        <td className="font-bold text-[var(--text)]">
-                          {sc.name}
-                          <div className="text-xs">{sc.code}</div>
+                        <td>
+                          <button
+                            type="button"
+                            className="font-bold text-[var(--primary)] hover:underline text-left"
+                            onClick={() => setSelected(sc)}
+                          >
+                            {sc.name}
+                          </button>
+                          <div className="text-xs text-[var(--muted)]">{sc.code} · {sc.category}</div>
                         </td>
-                        <td>{sc.category}</td>
-                        <td className="text-center font-bold">{sc.deliveryCount}</td>
-                        <td className="text-center font-bold text-emerald-600">
+                        <td className="text-center font-bold tabular-nums">{sc.deliveryCount}</td>
+                        <td className="text-center font-bold text-emerald-600 tabular-nums">
                           {numberText(sc.onTimeRate, "%")}
                         </td>
-                        <td className="text-center">
-                          {numberText(sc.qualityPassRate, "%")} · {sc.inspectedLines} dòng đã đánh giá
-                          {sc.unassessedLines > 0 && <div>{sc.unassessedLines} dòng chưa đánh giá</div>}
-                          <div className="text-xs text-[var(--muted)]">{sc.foodSafetyStandard || "—"}</div>
-                        </td>
-                        <td className="text-center">{numberText(sc.averageLeadTimeDays)}</td>
-                        <td className="text-center font-extrabold text-[var(--primary)]">
-                          {numberText(sc.score, " / 100")}
+                        <td className="text-center font-extrabold text-[var(--primary)] tabular-nums">
+                          <div>{numberText(sc.score, " / 100")}</div>
+                          <div className="text-[11px] font-normal text-[var(--muted)]">QC: {numberText(sc.qualityPassRate, "%")}</div>
                         </td>
                         <td className="text-center">
                           <Badge
@@ -194,13 +197,29 @@ export default function SupplierReportPage() {
                                 ? "success"
                                 : sc.tier === "A"
                                   ? "info"
-                                  : sc.tier
-                                    ? "warning"
-                                    : "gray"
+                                  : sc.tier === "C"
+                                    ? "danger"
+                                    : sc.tier
+                                      ? "warning"
+                                      : "gray"
                             }
                           >
                             {sc.tier ?? "Chưa xếp hạng"}
                           </Badge>
+                        </td>
+                        <td className="text-center report-controls">
+                          <RowActions
+                            label={`Thao tác ${sc.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                          >
+                            <button
+                              type="button"
+                              className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                              onClick={() => setSelected(sc)}
+                            >
+                              Xem chi tiết chấm điểm
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     ))}
@@ -209,6 +228,72 @@ export default function SupplierReportPage() {
               </div>
             </div>
           </section>
+          {selected && (
+            <DetailModal
+              isOpen
+              onClose={() => setSelected(null)}
+              title={`Chấm điểm nhà cung cấp · ${selected.name}`}
+              subtitle={`${selected.code} · ${selected.category}`}
+              badge={
+                <Badge
+                  variant={
+                    selected.tier === "A+"
+                      ? "success"
+                      : selected.tier === "A"
+                        ? "info"
+                        : selected.tier
+                          ? "warning"
+                          : "gray"
+                  }
+                >
+                  {selected.tier ?? "Chưa xếp hạng"}
+                </Badge>
+              }
+              size="md"
+              footer={
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="btn btn-secondary" onClick={() => setSelected(null)}>
+                    Đóng
+                  </button>
+                </div>
+              }
+            >
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Điểm tổng hợp</dt>
+                  <dd className="font-extrabold text-[var(--primary)] tabular-nums">{numberText(selected.score, " / 100")}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Lượt giao trong kỳ</dt>
+                  <dd className="font-semibold">{selected.deliveryCount}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Tỷ lệ giao đúng hẹn (30%)</dt>
+                  <dd className="font-semibold text-emerald-600">{numberText(selected.onTimeRate, "%")}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Tỷ lệ đạt kiểm nhận (70%)</dt>
+                  <dd className="font-semibold">{numberText(selected.qualityPassRate, "%")}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Dòng đã đánh giá kiểm nhận</dt>
+                  <dd>{selected.inspectedLines} dòng</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Dòng chưa đánh giá</dt>
+                  <dd>{selected.unassessedLines} dòng</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Thời gian giao TB (Lead Time)</dt>
+                  <dd>{numberText(selected.averageLeadTimeDays, " ngày")}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Tiêu chuẩn ATVSTP</dt>
+                  <dd>{selected.foodSafetyStandard || "—"}</dd>
+                </div>
+              </dl>
+            </DetailModal>
+          )}
         </>
       )}
     </div>

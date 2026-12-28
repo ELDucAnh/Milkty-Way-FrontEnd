@@ -240,9 +240,8 @@ export default function SuppliersPage() {
   const filteredSuppliers = useMemo(() => {
     const q = normalizeVi(ui.search.trim());
     const rows = suppliers.filter((s) => {
-      if (activeBranch !== "ALL" && !s.branchIds.includes(activeBranch)) {
-        return false;
-      }
+      // Note: BE enforces all POs target CENTRAL warehouses (branchId === null),
+      // so do NOT exclude suppliers when a branch is selected or actor is BRANCH_MANAGER.
       if (ui.category && s.category !== ui.category) return false;
       if (ui.status && s.status !== ui.status) return false;
       if (q) {
@@ -292,7 +291,11 @@ export default function SuppliersPage() {
 
   function handleAddSupplier(e: FormEvent) {
     e.preventDefault();
-    if (!admin || !newForm.name.trim() || !newForm.code.trim()) return;
+    if (!admin) return;
+    if (!newForm.name.trim() || !newForm.code.trim()) {
+      toast.warning("Vui lòng nhập đầy đủ mã và tên nhà cung cấp.");
+      return;
+    }
     void run(
       async () => {
         if (editing) {
@@ -782,6 +785,7 @@ export default function SuppliersPage() {
               id="sup-name"
               type="text"
               className="form-input"
+              maxLength={160}
               value={newForm.name}
               onChange={(e) => setNewForm((c) => ({ ...c, name: e.target.value }))}
               required
@@ -861,32 +865,33 @@ export default function SuppliersPage() {
               <input
                 id="sup-phone"
                 className="form-input"
+                maxLength={40}
                 value={newForm.phone}
                 onChange={(e) => setNewForm((c) => ({ ...c, phone: e.target.value }))}
                 required={!editing}
               />
             </div>
           </div>
-          {editing && <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="form-label">Email
-                <input type="email" className="form-input" value={newForm.email} onChange={e => setNewForm({ ...newForm, email: e.target.value })} />
+                <input type="email" maxLength={254} className="form-input" value={newForm.email} onChange={e => setNewForm({ ...newForm, email: e.target.value })} />
               </label>
               <label className="form-label">Địa chỉ
-                <input className="form-input" value={newForm.address} onChange={e => setNewForm({ ...newForm, address: e.target.value })} />
+                <input maxLength={2000} className="form-input" value={newForm.address} onChange={e => setNewForm({ ...newForm, address: e.target.value })} />
               </label>
               <label className="form-label">Kỳ hạn thanh toán
-                <input className="form-input" value={newForm.paymentTerm} onChange={e => setNewForm({ ...newForm, paymentTerm: e.target.value })} />
+                <input maxLength={2000} className="form-input" value={newForm.paymentTerm} onChange={e => setNewForm({ ...newForm, paymentTerm: e.target.value })} />
               </label>
               <label className="form-label">Chuẩn ATVSTP
-                <input className="form-input" value={newForm.foodSafetyStandard} onChange={e => setNewForm({ ...newForm, foodSafetyStandard: e.target.value })} />
+                <input maxLength={2000} className="form-input" value={newForm.foodSafetyStandard} onChange={e => setNewForm({ ...newForm, foodSafetyStandard: e.target.value })} />
               </label>
             </div>
-            <label className="flex gap-2 items-center">
-              <input type="checkbox" checked={newForm.isActive} onChange={e => setNewForm({ ...newForm, isActive: e.target.checked })} />
-              Đang giao dịch
-            </label>
-          </>}
+            {editing && (
+              <label className="flex gap-2 items-center">
+                <input type="checkbox" checked={newForm.isActive} onChange={e => setNewForm({ ...newForm, isActive: e.target.checked })} />
+                Đang giao dịch
+              </label>
+            )}
           </fieldset>
         </form>
       </DetailModal>

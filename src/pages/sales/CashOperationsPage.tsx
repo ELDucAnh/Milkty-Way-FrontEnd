@@ -231,7 +231,7 @@ function ShiftSummary({ shiftId, onClose }: { shiftId: string; onClose: () => vo
         ["Quầy", data.terminalCode], ["Trạng thái", shiftStatusLabel[shiftStatus(data)]],
         ["Mở ca", operationDate(data.openedAt)], ["Đóng ca", data.closedAt ? operationDate(data.closedAt) : "—"],
         ["Tiền đầu ca", formatCurrency(data.openingCashVnd)], ["Tiền cuối ca", data.closingCashVnd === null ? "—" : formatCurrency(data.closingCashVnd)],
-        ["Người mở ca", data.openedByName ?? "—"], ["Người đóng ca", data.handover?.reviewerName ?? "—"], ["Ghi chú", data.note || "—"],
+        ["Người mở ca", data.openedByName ?? "—"], [data.closedAt ? "Người đóng ca" : "Người duyệt bàn giao", data.handover?.reviewerName ?? "—"], ["Ghi chú", data.note || "—"],
       ].map(([label, value]) => <div key={label}><dt className="text-sm text-[var(--muted)]">{label}</dt><dd className="break-words font-medium">{value}</dd></div>)}
     </dl>}
   </Modal>;

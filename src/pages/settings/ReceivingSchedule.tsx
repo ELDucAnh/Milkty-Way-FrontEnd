@@ -4,6 +4,7 @@ import { listManagedBranches, listScopedBranches } from "../inventory/inventory-
 import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { getReceivingWindow, listWarehouses, stockError, type ReceivingSchedule as Schedule, type ReceivingWindow } from "../inventory/stock-api";
 import { vietnamToday } from "../reports/report-api";
+import { canOperate } from "../shared/operations-api";
 import { receivingShifts } from "./receiving-schedule";
 
 export function ReceivingWindowHint({ warehouseId, date, shift }: { warehouseId: string; date: string; shift: string }) {
@@ -26,8 +27,10 @@ const defaultWindow = { opensAt: "08:00", closesAt: "12:00" };
 export function ReceivingSchedule({ value, onChange, readOnly }: {
   value: Schedule; onChange: (value: Schedule) => void; readOnly: boolean;
 }) {
-  const branches = useInventoryQuery(readOnly ? listScopedBranches : listManagedBranches);
-  const warehouses = useInventoryQuery(listWarehouses, stockError);
+  const canReadWarehouses = canOperate("inventory.read");
+  const loadWarehouses = useCallback(() => (canReadWarehouses ? listWarehouses() : Promise.resolve([])), [canReadWarehouses]);
+  const branches = useInventoryQuery(!readOnly && canOperate("branches.manage") ? listManagedBranches : listScopedBranches);
+  const warehouses = useInventoryQuery(loadWarehouses, stockError);
   const [warehouseId, setWarehouseId] = useState("");
   const [date, setDate] = useState(vietnamToday);
   const [shift, setShift] = useState(receivingShifts[0]);

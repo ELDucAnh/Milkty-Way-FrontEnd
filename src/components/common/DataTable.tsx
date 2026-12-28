@@ -118,10 +118,10 @@ export default function DataTable<T>({
                 </table>
             </div>
 
-            {pagination && !loading && (
+            {pagination && !loading && total > 0 && (
                 <div className="table-footer">
                     <div className="table-footer-info">
-                        Hiển thị {total === 0 ? 0 : start + 1}
+                        Hiển thị {start + 1}
                         –{Math.min(start + size, total)} / {total}
                     </div>
 

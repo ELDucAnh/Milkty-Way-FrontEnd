@@ -7,6 +7,8 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import DatePicker from "../../components/common/DatePicker";
 import Modal from "../../components/common/Modal";
+import RowActions from "../../components/common/RowActions";
+import { DetailModal } from "../../components/shared/ui-kit";
 import { AttachmentDownload, AttachmentInput } from "../../components/shared/PrivateAttachment";
 import { withPrivateUpload } from "../shared/private-files-api";
 import { canOperate } from "../shared/operations-api";
@@ -44,6 +46,7 @@ export default function ReceiptsPage() {
   const data = query.data ?? { purchaseOrders: [], ingredients: [], lots: [], receipts: [], central: [] };
   const [direct, setDirect] = useState(false);
   const [detailId, setDetailId] = useState("");
+  const [detailHistory, setDetailHistory] = useState<{ receipt: (typeof data.receipts)[number]; line: (typeof data.receipts)[number]["lines"][number] } | null>(null);
   const { receive, actor } = purchaseRights();
   const { busy, run } = usePurchaseAction(query.reload);
   const [code, setCode] = useState("");
@@ -346,79 +349,138 @@ export default function ReceiptsPage() {
           <h2 className="font-bold">Lịch sử kiểm nhận</h2>
         </div>
         <DataTable>
-          <table className="w-full min-w-[1050px] text-sm text-left">
+          <table className="w-full text-sm text-left">
             <thead className="bg-[var(--background)] text-[var(--muted)]">
               <tr>
                 {[
-                  "Mã phiếu",
-                  "Mã PO",
-                  "Chứng từ",
+                  "Mã phiếu & PO",
                   "Ngày nhận",
-                  "Người nhận",
-                  "Nguyên liệu",
-                  "Lô",
+                  "Nguyên liệu / lô",
                   "Thực nhận",
                   "Chất lượng",
-                  "Vị trí",
+                  "Thao tác",
                 ].map((label) => (
-                  <th key={label} className="px-3 py-3 font-semibold">
+                  <th key={label} className={`px-3 py-3 font-semibold whitespace-nowrap${label === "Thao tác" ? " text-center w-20" : ""}`}>
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {historyRows.map(({ receipt, line }) => (
-                <tr key={`${receipt.id}-${line.id}`} className="border-t border-[var(--border)]">
-                  <td className="px-3 py-3 font-semibold">
-                    {receipt.code}
-                  </td>
-                  <td className="px-3 py-3">
-                    {receipt.purchaseOrderId && data.purchaseOrders.some(order => order.id === receipt.purchaseOrderId) ? (
-                      <button className="text-left font-medium text-[var(--primary)]" disabled={busy}
-                        onClick={() => setDetailId(receipt.purchaseOrderId ?? "")}>
-                        {data.purchaseOrders.find(order => order.id === receipt.purchaseOrderId)?.code}
-                      </button>
-                    ) : "—"}
-                  </td>
-                  <td className="px-3 py-3">
-                    {receipt.document || "—"}
-                    {canUseFiles && receipt.attachmentFileId && <div className="mt-1">
-                      <AttachmentDownload id={receipt.attachmentFileId} name={receipt.code} label="Tải chứng từ" />
-                    </div>}
-                  </td>
-                  <td className="px-3 py-3">{formatDate(getTodayISO(new Date(receipt.receivedAt)))}</td>
-                  <td className="px-3 py-3">{receipt.receiver}</td>
-                  <td className="px-3 py-3">{getIngredient(data, line.ingredientId)?.name}</td>
-                  <td className="px-3 py-3">{line.lotCode || "—"}</td>
-                  <td className="px-3 py-3">
-                    {line.receivedQuantity} {line.unit}
-                  </td>
-                  <td className="px-3 py-3">
-                    <Badge variant={line.quality === "pass" ? "success" : "danger"}>
-                      {line.quality === "unknown"
-                        ? "Chưa rõ"
-                        : line.quality === "pass"
-                          ? "Đạt"
-                          : "Cách ly / từ chối"}
-                    </Badge>
-                  </td>
-                  <td className="px-3 py-3">
-                    {line.lot
-                      ? line.lot.warehouseName +
-                        (line.lot.quality === "QUARANTINE"
-                          ? " · cách ly"
-                          : line.lot.isLocked
-                            ? " · khóa"
-                            : "")
-                      : "—"}
+              {historyRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--muted)]">
+                    Chưa có lịch sử kiểm nhận phù hợp.
                   </td>
                 </tr>
-              ))}
+              ) : historyRows.map(({ receipt, line }) => {
+                const po = receipt.purchaseOrderId
+                  ? data.purchaseOrders.find(order => order.id === receipt.purchaseOrderId)
+                  : undefined;
+                const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
+                return (
+                  <tr key={`${receipt.id}-${line.id}`} className="border-t border-[var(--border)]">
+                    <td className="px-3 py-3">
+                      <div className="font-semibold">{receipt.code}</div>
+                      {po ? (
+                        <button type="button" className="text-xs font-medium text-[var(--primary)] hover:underline" disabled={busy} onClick={() => setDetailId(po.id)}>
+                          PO: {po.code}
+                        </button>
+                      ) : (
+                        <div className="text-xs text-[var(--muted)]">Nhập trực tiếp</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">{formatDate(getTodayISO(new Date(receipt.receivedAt)))}</td>
+                    <td className="px-3 py-3">
+                      <div className="font-medium">{getIngredient(data, line.ingredientId)?.name || "—"}</div>
+                      <div className="text-xs text-[var(--muted)] font-mono">{line.lotCode || "—"}</div>
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap font-semibold">
+                      {line.receivedQuantity} {line.unit}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <Badge variant={line.quality === "pass" ? "success" : "danger"}>
+                        {line.quality === "unknown"
+                          ? "Chưa rõ"
+                          : line.quality === "pass"
+                            ? "Đạt"
+                            : "Cách ly / từ chối"}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      <RowActions
+                        label={`Thao tác ${receipt.code}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                      >
+                        <button type="button" className={menuItem} onClick={() => setDetailHistory({ receipt, line })}>
+                          Xem chi tiết
+                        </button>
+                        {po && (
+                          <button type="button" className={`${menuItem} text-[var(--primary)]`} disabled={busy} onClick={() => setDetailId(po.id)}>
+                            Xem đơn PO {po.code}
+                          </button>
+                        )}
+                      </RowActions>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </DataTable>
       </section>
+      {detailHistory && (() => {
+        const { receipt, line } = detailHistory;
+        const po = receipt.purchaseOrderId
+          ? data.purchaseOrders.find(order => order.id === receipt.purchaseOrderId)
+          : undefined;
+        return (
+          <DetailModal
+            isOpen
+            title={`Chi tiết kiểm nhận · ${receipt.code}`}
+            subtitle={po ? `Đơn PO: ${po.code}` : "Nhập kho trực tiếp"}
+            onClose={() => setDetailHistory(null)}
+            footer={
+              <div className="flex justify-end gap-2">
+                {po && (
+                  <button
+                    type="button"
+                    className="btn btn-primary mr-auto"
+                    onClick={() => {
+                      const id = po.id;
+                      setDetailHistory(null);
+                      setDetailId(id);
+                    }}
+                  >
+                    Xem đơn PO
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary" onClick={() => setDetailHistory(null)}>Đóng</button>
+              </div>
+            }
+          >
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div><dt className="text-xs text-[var(--muted)]">Ngày nhận</dt><dd>{formatDate(getTodayISO(new Date(receipt.receivedAt)))}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Người nhận</dt><dd>{receipt.receiver || "—"}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Chứng từ</dt><dd>{receipt.document || "—"}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Chất lượng</dt><dd><Badge variant={line.quality === "pass" ? "success" : "danger"}>{line.quality === "unknown" ? "Chưa rõ" : line.quality === "pass" ? "Đạt" : "Cách ly / từ chối"}</Badge></dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Nguyên liệu</dt><dd className="font-semibold">{getIngredient(data, line.ingredientId)?.name || "—"}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Lô</dt><dd className="font-mono">{line.lotCode || "—"}</dd></div>
+              <div><dt className="text-xs text-[var(--muted)]">Thực nhận</dt><dd className="font-semibold">{line.receivedQuantity} {line.unit}</dd></div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Vị trí lưu trữ</dt>
+                <dd>{line.lot ? line.lot.warehouseName + (line.lot.quality === "QUARANTINE" ? " · cách ly" : line.lot.isLocked ? " · khóa" : "") : "—"}</dd>
+              </div>
+              {canUseFiles && receipt.attachmentFileId && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-[var(--muted)] mb-1">Tệp chứng từ</dt>
+                  <dd><AttachmentDownload id={receipt.attachmentFileId} name={receipt.code} label="Tải chứng từ" /></dd>
+                </div>
+              )}
+            </dl>
+          </DetailModal>
+        );
+      })()}
       <Modal
         isOpen={!!selectedOrder}
         title={`Kiểm nhận · ${selectedOrder?.code ?? ""}`}

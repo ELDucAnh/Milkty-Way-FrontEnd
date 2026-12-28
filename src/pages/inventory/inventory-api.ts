@@ -1,4 +1,4 @@
-import { ApiError, getScopeBranches, staffRequest } from "../../utils/backend-auth";
+import { ApiError, getScopeBranches, staffRequest, staffResponse } from "../../utils/backend-auth";
 import { allOperationRows, operationPage } from "../shared/operations-api";
 import { privateFileError } from "../shared/private-files-api";
 
@@ -263,9 +263,9 @@ export const deleteProduct = async (id: string) => {
   await staffRequest<void>(`${productsPath}/${encodeURIComponent(id)}`, { method: "DELETE" });
 };
 export const uploadProductImage = async (id: string, image: File) =>
-  (await staffRequest<ProductDetail>(`${productsPath}/${encodeURIComponent(id)}/image`, {
+  (await (await staffResponse(`${productsPath}/${encodeURIComponent(id)}/image`, {
     method: "PUT", headers: { "Content-Type": image.type }, body: image,
-  })).data;
+  }, 40_000)).json() as { data: { imageUrl: string; lockVersion: number } }).data;
 export const deleteProductImage = async (id: string) => {
   await staffRequest<void>(`${productsPath}/${encodeURIComponent(id)}/image`, { method: "DELETE" });
 };
@@ -343,18 +343,25 @@ const errorLabels: Record<string, string> = {
 export function inventoryError(error: unknown): string {
   const fileMessage = privateFileError(error);
   if (fileMessage) return fileMessage;
-  if (!(error instanceof ApiError)) return "Không kết nối được máy chủ. Vui lòng thử lại.";
+  if (!(error instanceof ApiError)) {
+    if (error instanceof Error && !(error instanceof TypeError) && error.name !== "AbortError" && error.name !== "TimeoutError" && error.message.trim()) {
+      return error.message;
+    }
+    return "Không kết nối được máy chủ. Vui lòng thử lại.";
+  }
   if (error.status === 401) return "Phiên đã hết hạn. Vui lòng đăng nhập lại.";
   if (error.code === "CA_SELF_APPROVAL_FORBIDDEN") return error.message;
-  if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
-  if (error.status === 404) return "Không tìm thấy dữ liệu này.";
   if ((error.code === "CA_OPTION_IN_USE" || error.code === "CA_CATEGORY_IN_USE") && Array.isArray(error.details?.products)) {
     const codes = error.details.products.filter((code): code is string => typeof code === "string");
     if (codes.length) return `${error.message} Mã món liên quan: ${codes.join(", ")}.`;
   }
   if (error.code && errorLabels[error.code]) return errorLabels[error.code];
-  if (error.status < 500 && (error.code?.startsWith("CA_") || error.code?.startsWith("IN_"))) return error.message;
+  if (error.code && /^(CA|IN|AU|BR|OR|SO)_/.test(error.code) && error.message && error.status !== 500) {
+    return error.message;
+  }
+  if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
+  if (error.status === 404) return "Không tìm thấy dữ liệu này.";
   if (error.status === 409) return "Dữ liệu trùng hoặc trạng thái đã thay đổi. Vui lòng kiểm tra lại.";
-  if (error.status === 413) return "Nội dung vượt giới hạn của máy chủ. Vui lòng giảm số dòng gửi cùng lúc.";
+  if (error.status === 413) return "Dữ liệu hoặc tệp tải lên vượt quá dung lượng cho phép của máy chủ.";
   return "Máy chủ chưa xử lý được yêu cầu. Vui lòng thử lại.";
 }

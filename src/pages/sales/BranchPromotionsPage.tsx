@@ -120,7 +120,13 @@ export default function BranchPromotionsPage() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {branches
+                                {branches.filter((b) => !branchSearch || `${b.code} ${b.name}`.toLowerCase().includes(branchSearch.toLowerCase())).length === 0 ? (
+                                    <tr>
+                                        <td colSpan={5} className="text-center py-8 text-[var(--muted)]">
+                                            {(campaigns.loading || locations.loading) ? "Đang tải chi nhánh & khuyến mãi…" : "Không tìm thấy chi nhánh phù hợp."}
+                                        </td>
+                                    </tr>
+                                ) : branches
                                     .filter((b) => !branchSearch || `${b.code} ${b.name}`.toLowerCase().includes(branchSearch.toLowerCase()))
                                     .map((branch) => {
                                         const activePromos = promotions.filter(promotion =>

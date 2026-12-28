@@ -133,7 +133,7 @@ export function useOriginalCatalog(mode: "branches" | "categories" | "products" 
     ]);
     const scope = branches.filter((branch) => inBranchScope(branch.id));
     const counts = new Map(await Promise.all(mode === "branches" ? scope.map(async (branch) =>
-      [branch.id, (await listTerminals(branch.id)).length ? 1 : 0] as const,
+      [branch.id, (await listTerminals(branch.id)).length] as const,
     ) : []));
     const [availability, { recipes, ingredients, recipeDetails, recipeHistory }] = await Promise.all([
       detail ? loadAvailability(branches) : emptyAvailability,
@@ -213,12 +213,26 @@ export async function approvePendingRecipes(id: string) {
   return pending.length;
 }
 
+const readinessLabels: Record<string, string> = {
+  VARIANT_PRICE_MISSING: "Thiếu giá bán cho size",
+  VARIANT_RECIPE_MISSING: "Thiếu công thức đã duyệt cho size",
+  OPTION_PRICE_MISSING: "Thiếu giá mặc định cho topping",
+  OPTION_RECIPE_MISSING: "Thiếu công thức cho topping",
+  COMBO_ITEM_INACTIVE: "Món thành phần trong combo đã ngừng bán",
+  COMBO_EMPTY: "Combo chưa có món thành phần",
+  CATEGORY_INACTIVE: "Nhóm món đang ngừng sử dụng",
+  NO_ACTIVE_VARIANT: "Chưa có size nào đang hoạt động",
+};
+export function readinessMessage(problems: Array<{ code: string; message?: string }>) {
+  return problems.map(({ code, message }) => readinessLabels[code] ?? message ?? code).join("; ");
+}
+
 export async function approveAndActivateOriginalProduct(id: string) {
   await approvePendingRecipes(id);
   const product = await getProduct(id);
   if (product.status !== "ACTIVE") {
     const readiness = await getProductReadiness(id);
-    if (!readiness.isReady) throw new ApiError(409, "CA_PRODUCT_NOT_READY", "Chưa đủ điều kiện mở bán: " + readiness.problems.map(({ code }) => code).join(", "));
+    if (!readiness.isReady) throw new ApiError(409, "CA_PRODUCT_NOT_READY", "Chưa đủ điều kiện mở bán: " + readinessMessage(readiness.problems));
     await setProductStatus(product);
   }
 }

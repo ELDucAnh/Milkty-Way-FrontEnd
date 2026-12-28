@@ -1,9 +1,9 @@
 import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import DatePicker from "../../components/common/DatePicker";
+import RowActions from "../../components/common/RowActions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Badge from "../../components/common/Badge";
-import { orderColumns } from "./OrderColumns";
 import DataTable, { type DataTableColumn } from "../../components/common/DataTable";
 import StatCard from "../../components/common/StatCard";
 import { can, currentStaff, isCashier } from "../../utils/auth";
@@ -12,14 +12,14 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import KpiIcon from "../shared/KpiIcon";
 import { allOperationRows, canOperate, inBranchScope, operationPage } from "../shared/operations-api";
 import { useCsvExport } from "../reports/report-ui";
-import { getOrderCounts, listOrders, orderBillPath, orderChannels, orderPaymentStatuses, orderReadError, type OrderSummary } from "./order-api";
+import { getOrderCounts, listOrders, orderBillPath, orderChannels, orderPaymentStatuses, orderReadError, orderStatuses, type OrderSummary } from "./order-api";
 import SalesOrderDetails from "./SalesOrderDetails";
 import SalesCancelRequests from "./SalesCancelRequests";
 import { SalesPageHeader, deliveryStatuses, formatCurrency, formatDateTime, preparationStatuses } from "./sales-support";
 
 const pageSize = 10;
 const emptyFilters = {
-    q: "", branchId: "", shift: "", channel: "", preparation: "", paymentStatus: "", delivery: "", from: "", to: "",
+    q: "", branchId: "", shift: "", status: "", channel: "", preparation: "", paymentStatus: "", delivery: "", from: "", to: "",
 };
 type Filters = typeof emptyFilters;
 type ShiftOption = { id: string; terminalCode: string; openedAt: string };
@@ -115,30 +115,61 @@ export default function SalesListPage() {
         { name: "branchId", label: "Chi nhánh", options: branches.map(branch => [branch.id, `${branch.code} · ${branch.name}`] as [string, string]) },
         { name: "shift", label: "Ca làm việc", options: (shifts.data ?? []).map(shift =>
             [shift.id, `${shift.terminalCode} · ${formatDateTime(shift.openedAt)}`] as [string, string]) },
+        { name: "status", label: "Trạng thái đơn", options: Object.entries(orderStatuses) },
         { name: "channel", label: "Kênh bán", options: Object.entries(orderChannels) },
         { name: "preparation", label: "Pha chế", options: preparationOptions },
         { name: "paymentStatus", label: "Thanh toán", options: Object.entries(orderPaymentStatuses) },
         { name: "delivery", label: "Giao nhận", options: deliveryOptions },
     ] as const;
 
+    const menuItem = "w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)] disabled:opacity-50";
+    const paymentVariants = { UNPAID: "warning", PAID: "success", VOIDED: "gray", PARTIALLY_REFUNDED: "warning", REFUNDED: "info" } as const;
     const columns: DataTableColumn<OrderSummary>[] = [
-        ...orderColumns,
         {
-            id: "preparation", header: "Pha chế", render: row => {
-                const status = row.preparation ? preparationStatuses[row.preparation.toLowerCase() as Lowercase<NonNullable<OrderSummary["preparation"]>>] : undefined;
-                return status ? <Badge variant={status.variant}>{status.label}</Badge> : "—";
+            id: "code", header: "Mã đơn", className: "whitespace-nowrap",
+            render: row => {
+                const prep = row.preparation ? preparationStatuses[row.preparation.toLowerCase() as Lowercase<NonNullable<OrderSummary["preparation"]>>] : undefined;
+                const deliv = row.delivery ? deliveryStatuses[row.delivery.toLowerCase() as Lowercase<NonNullable<OrderSummary["delivery"]>>] : undefined;
+                return (
+                    <div>
+                        <button type="button" className="font-mono font-bold text-[var(--primary)] hover:underline" onClick={() => navigate(detailLink(row.code), { preventScrollReset: true })}>
+                            {row.code}
+                        </button>
+                        <div className="text-xs text-[var(--muted)]">{orderStatuses[row.status]}{prep ? ` · ${prep.label}` : ""}{deliv ? ` · ${deliv.label}` : ""}</div>
+                    </div>
+                );
             },
         },
+        { id: "branch", header: "Chi nhánh", render: row => row.branch.code },
         {
-            id: "delivery", header: "Giao nhận", render: row => {
-                const status = row.delivery ? deliveryStatuses[row.delivery.toLowerCase() as Lowercase<NonNullable<OrderSummary["delivery"]>>] : undefined;
-                return status ? <Badge variant={status.variant}>{status.label}</Badge> : "—";
-            },
+            id: "customer", header: "Khách hàng",
+            render: row => (
+                <div>
+                    <div className="font-semibold text-sm">{row.customerName || row.recipientName || "Khách vãng lai"}</div>
+                    {row.customerPhone && <div className="text-xs text-[var(--muted)]">{row.customerPhone}</div>}
+                </div>
+            ),
+        },
+        { id: "total", header: "Tổng tiền", className: "whitespace-nowrap", render: row => <strong>{formatCurrency(row.totalVnd)}</strong> },
+        {
+            id: "payment", header: "Thanh toán",
+            render: row => <Badge variant={paymentVariants[row.paymentStatus]}>{orderPaymentStatuses[row.paymentStatus]}</Badge>,
         },
         {
-            id: "action", header: "Thao tác", className: "whitespace-nowrap",
-            render: row => <Link className="btn btn-secondary btn-sm" to={orderBillPath(row.code)}
-                aria-label={`Xem hóa đơn của đơn ${row.code}`}>Xem Bill</Link>,
+            id: "action", header: "Thao tác", className: "text-center w-20 whitespace-nowrap",
+            render: row => (
+                <RowActions
+                    label={`Thao tác ${row.code}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                >
+                    <button type="button" className={`${menuItem} text-[var(--primary)]`} onClick={() => navigate(detailLink(row.code), { preventScrollReset: true })}>
+                        Chi tiết &amp; Xử lý đơn
+                    </button>
+                    <button type="button" className={menuItem} onClick={() => navigate(orderBillPath(row.code))}>
+                        Xem Bill
+                    </button>
+                </RowActions>
+            ),
         },
     ];
 
@@ -154,7 +185,18 @@ export default function SalesListPage() {
                 parent={{ label: "Bán hàng", to: "/sales" }}
                 description="Tra cứu đơn hàng tại quầy, mang đi và trực tuyến theo phạm vi chi nhánh."
                 actions={<>
-                    <Badge variant="warning">Đơn chờ tiếp nhận · {pending ?? "—"}</Badge>
+                    <button
+                        type="button"
+                        className="border-0 bg-transparent p-0 cursor-pointer"
+                        title="Lọc nhanh các đơn chờ tiếp nhận"
+                        onClick={() => {
+                            const next = { ...filters, status: "PENDING_CONFIRMATION" };
+                            setFilters(next);
+                            applyFilters(next);
+                        }}
+                    >
+                        <Badge variant="warning">Đơn chờ tiếp nhận · {pending ?? "—"}</Badge>
+                    </button>
                     {canReviewCancellation ? <button type="button" className="btn btn-secondary"
                         onClick={() => toggleCancelRequests(true)}>Yêu cầu hủy · {pendingCancellations}</button>
                         : <Badge variant="gray">Yêu cầu hủy đang chờ · {pendingCancellations}</Badge>}

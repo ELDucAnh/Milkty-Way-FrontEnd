@@ -5,7 +5,8 @@ import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import DatePicker from "../../components/common/DatePicker";
 import { useToast } from "../../contexts/ToastContext";
-import { formatCurrency, getTodayISO, makeId } from "../shared/formatters";
+import { formatCurrency, makeId } from "../shared/formatters";
+import { vietnamToday } from "../reports/report-api";
 import { staffRoleLabels } from "../shared/operations-api";
 import { useOriginalCatalog } from "./useOriginalCatalog";
 import { createProduct, getProduct, inventoryError, listInventoryItems, listOptionGroups, updateProduct, uploadProductImage, type OptionConfig } from "./inventory-api";
@@ -64,7 +65,7 @@ export default function AddProductPage() {
   const [lines, setLines] =
     useState<Record<DrinkSize, DraftLine[]>>(INITIAL_LINES);
   const [approver, setApprover] = useState("");
-  const [requestDate] = useState(getTodayISO);
+  const [requestDate] = useState(vietnamToday);
   const [changeReason, setChangeReason] = useState("Tạo công thức ban đầu");
   const [description, setDescription] = useState("");
   const [image, setImage] = useState<File>();
@@ -745,16 +746,23 @@ export default function AddProductPage() {
           <section className="card">
             <h2 className="font-bold mb-3">Hình ảnh món</h2>
             <label className="form-label" htmlFor="product-image">
-              Chọn ảnh món (PNG hoặc JPG)
+              Chọn ảnh món (PNG, JPG hoặc WebP · tối đa 5 MB)
             </label>
             <input
               id="product-image"
               type="file"
-              accept="image/png,image/jpeg"
+              accept="image/png,image/jpeg,image/webp"
               className="form-input"
-              onChange={(event) =>
-                setImage(event.target.files?.[0])
-              }
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file && file.size > 5 * 1024 * 1024) {
+                  event.target.value = "";
+                  setImage(undefined);
+                  showToast({ type: "error", title: "Ảnh không hợp lệ", message: "Dung lượng ảnh tối đa 5 MB." });
+                  return;
+                }
+                setImage(file);
+              }}
             />
             {imageName && (
               <p className="text-sm text-[var(--muted)] mt-2">

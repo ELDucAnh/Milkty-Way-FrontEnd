@@ -5,6 +5,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import Badge from "../../components/common/Badge";
 import DataTable from "../../components/common/DataTable";
 import Modal from "../../components/common/Modal";
+import RowActions from "../../components/common/RowActions";
 import StatCard from "../../components/common/StatCard";
 import KpiIcon from "../shared/KpiIcon";
 import { getBackendStaff } from "../../utils/backend-auth";
@@ -191,8 +192,8 @@ export default function UnitsPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-[var(--background)] text-[var(--muted)]">
               <tr>
-                {["Đơn vị", "Đại lượng", "Đơn vị cơ sở", "Hệ số", "Ví dụ", "Trạng thái", "Thao tác"].map((label) => (
-                  <th key={label} className="px-4 py-3 font-semibold">
+                {["Đơn vị & Đại lượng", "Đơn vị cơ sở", "Hệ số", "Ví dụ", "Trạng thái", "Thao tác"].map((label) => (
+                  <th key={label} className={`px-4 py-3 font-semibold ${label === "Thao tác" ? "text-center w-20" : ""}`}>
                     {label}
                   </th>
                 ))}
@@ -201,19 +202,19 @@ export default function UnitsPage() {
             <tbody>
               {units.data && !rows.length && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-3">
+                  <td colSpan={6} className="px-4 py-6 text-center text-[var(--muted)]">
                     Không có đơn vị phù hợp.
                   </td>
                 </tr>
               )}
               {rows.map((item) => (
                 <tr key={item.id} className="border-t border-[var(--border)]">
-                  <td className="px-4 py-3 font-semibold">
-                    {item.unit}
-                  </td>
-                  <td className="px-4 py-3">{DIMENSIONS[item.dimension].label}</td>
-                  <td className="px-4 py-3">{item.baseUnit}</td>
                   <td className="px-4 py-3">
+                    <div className="font-semibold">{item.unit}</div>
+                    <div className="text-xs text-[var(--muted)]">{DIMENSIONS[item.dimension].label}</div>
+                  </td>
+                  <td className="px-4 py-3">{item.baseUnit}</td>
+                  <td className="px-4 py-3 tabular-nums">
                     {item.factor > 0
                       ? item.factor.toLocaleString("vi-VN", { maximumFractionDigits: 6 })
                       : "Chưa xác minh"}
@@ -224,18 +225,39 @@ export default function UnitsPage() {
                       {item.active && item.factor > 0 ? "Đang dùng" : "Ngừng dùng"}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3">
-                    {item.conversion && item.active && <button type="button" className="btn btn-secondary btn-sm mr-2"
-                      onClick={() => setChecking(item.conversion ?? undefined)}>Quy đổi</button>}
-                    {admin && item.conversion && <button type="button" className="btn btn-secondary btn-sm"
-                      aria-label={`Sửa quy đổi ${item.unit}`} onClick={() => {
-                        const conversion = item.conversion;
-                        if (!conversion) return;
-                        setEditing(conversion);
-                        setForm({ unit: conversion.name, dimension: item.dimension, baseUnit: conversion.baseUnitId,
-                          factor: conversion.factor, example: conversion.example, isActive: conversion.isActive });
-                        setModalOpen(true);
-                      }}>Sửa</button>}
+                  <td className="px-4 py-3 text-center">
+                    {item.conversion ? (
+                      <RowActions
+                        label={`Thao tác ${item.unit}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--background)] text-[var(--muted)] font-bold"
+                      >
+                        {item.active && (
+                          <button
+                            type="button"
+                            className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-[var(--background)]"
+                            onClick={() => setChecking(item.conversion ?? undefined)}
+                          >
+                            Quy đổi thử
+                          </button>
+                        )}
+                        {admin && (
+                          <button
+                            type="button"
+                            className="w-full rounded-lg px-2.5 py-2 text-left font-medium text-[var(--primary)] hover:bg-[var(--background)]"
+                            onClick={() => {
+                              const conversion = item.conversion;
+                              if (!conversion) return;
+                              setEditing(conversion);
+                              setForm({ unit: conversion.name, dimension: item.dimension, baseUnit: conversion.baseUnitId,
+                                factor: conversion.factor, example: conversion.example, isActive: conversion.isActive });
+                              setModalOpen(true);
+                            }}
+                          >
+                            Sửa quy đổi
+                          </button>
+                        )}
+                      </RowActions>
+                    ) : "—"}
                   </td>
                 </tr>
               ))}

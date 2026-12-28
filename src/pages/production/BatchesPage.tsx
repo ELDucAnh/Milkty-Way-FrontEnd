@@ -1148,7 +1148,7 @@ export default function BatchesPage() {
                 </label>
                 <DatePicker
                   id="batch-expiry"
-                  min={today}
+                  min={(() => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })()}
                   value={completeForm.expiry}
                   onChange={(e) => setCompleteForm((cur) => ({ ...cur, expiry: e.target.value }))}
                   required

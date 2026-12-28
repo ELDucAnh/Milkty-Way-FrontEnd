@@ -1,3 +1,4 @@
+import { listWarehouses, stockError, type Warehouse } from "../inventory/stock-api";
 import { branchTerminal } from "../../utils/branch-terminal";
 import RosterButton from "./RosterButton";
 import { useCallback, useState } from "react";
@@ -34,10 +35,18 @@ export default function StaffOperationsPage() {
   const admin = actor?.role === "ADMIN";
   const [page, setPage] = useState(1);
   const [panel, setPanel] = useState<Panel>();
+  const canManageBranches = canOperate("branches.manage");
+  const canReadWarehouses = canOperate("inventory.read");
   const load = useCallback(() => operationPage<StaffRow>("/users", page), [page]);
+  const loadWarehouses = useCallback(() => (canReadWarehouses ? listWarehouses() : Promise.resolve([])), [canReadWarehouses]);
   const query = useInventoryQuery(load);
-  const branchQuery = useInventoryQuery(admin ? listManagedBranches : listScopedBranches);
+  const branchQuery = useInventoryQuery(canManageBranches ? listManagedBranches : listScopedBranches);
+  const warehouseQuery = useInventoryQuery(loadWarehouses, stockError);
   const branchName = (id: string) => branchQuery.data?.find((item) => item.id === id)?.code ?? id;
+  const warehouseName = (id: string) => {
+    const wh = warehouseQuery.data?.find((item) => item.id === id);
+    return wh ? `${wh.code} · ${wh.name}` : id;
+  };
   const destinations = branchQuery.data?.filter(({ id, isActive }) => isActive && inBranchScope(id)) ?? [];
   const toast = useToast();
   const close = () => setPanel(undefined);
@@ -82,7 +91,7 @@ export default function StaffOperationsPage() {
         {panel.user.assignments.length ? <ul className="space-y-2 text-sm">
           {panel.user.assignments.map((item) => <li key={item.id} className="break-words">
             {item.branchId && <p>Chi nhánh {branchName(item.branchId)}</p>}
-            {item.warehouseId && <p>UUID kho {item.warehouseId}</p>}
+            {item.warehouseId && <p>Kho {warehouseName(item.warehouseId)}</p>}
           </li>)}
         </ul> : <p>{panel.user.role === "ADMIN" ? "Toàn chuỗi" : "Chưa được phân công."}</p>}
       </div>
@@ -94,6 +103,7 @@ export default function StaffOperationsPage() {
       }
     }} />}
     {panel?.kind === "assignment" && canManage(panel.user) && canOperate("staffAssignments.create") && <AssignmentDialog user={panel.user} branches={destinations} branchError={branchQuery.error} retryBranches={branchQuery.reload}
+      warehouses={warehouseQuery.data ?? []} canReadWarehouses={canReadWarehouses} warehouseError={warehouseQuery.error} retryWarehouses={warehouseQuery.reload}
       mustChooseBranch={!admin} onClose={close} onSaved={() => saved("Đã ghi nhận phân công.")} />}
   </div>;
 }
@@ -143,8 +153,9 @@ function AccessDialog({ user, admin, onClose, onSaved }: Omit<DialogProps, "onSa
   </Modal>;
 }
 
-function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retryBranches, onClose, onSaved }: DialogProps & {
+function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retryBranches, warehouses, canReadWarehouses, warehouseError, retryWarehouses, onClose, onSaved }: DialogProps & {
   branches: Branch[]; mustChooseBranch: boolean; branchError: string; retryBranches: () => void;
+  warehouses: Warehouse[]; canReadWarehouses: boolean; warehouseError: string; retryWarehouses: () => void;
 }) {
   const current = user.assignments[0];
   const warehouse = user.role === "INVENTORY_STAFF";
@@ -152,7 +163,13 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
   const branchRequired = !warehouse || mustChooseBranch;
   const [selected, setSelected] = useState(current?.branchId ?? user.reassignmentBranchId ?? "");
   const [warehouseId, setWarehouseId] = useState(current?.warehouseId ?? "");
+  const [confirmTransfer, setConfirmTransfer] = useState(false);
   const branchId = branches.some(({ id }) => id === selected) ? selected : "";
+  const selectableWarehouses = warehouses.filter((w) => w.isActive && (branchId ? w.branchId === branchId : w.kind === "CENTRAL"));
+  const useWarehouseSelect = canReadWarehouses && !warehouseError;
+  const validWarehouseId = useWarehouseSelect
+    ? (selectableWarehouses.some((w) => w.id === warehouseId) ? warehouseId : "")
+    : warehouseId;
   const load = useCallback(() => pos && branchId ? listTerminals(branchId) : Promise.resolve([]), [pos, branchId]);
   const terminals = useInventoryQuery(load);
   const waitingForTerminals = pos && !!branchId && (terminals.loading || !!terminals.error);
@@ -161,14 +178,13 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
   const sameBranch = !!current && current.branchId === (branchId || null);
   const sameTerminal = (current?.terminalId ?? null) === (terminal?.id ?? null);
   const unchanged = sameBranch && sameTerminal &&
-    (current.warehouseId ?? "").toLowerCase() === warehouseId.trim().toLowerCase();
+    (current.warehouseId ?? "").toLowerCase() === validWarehouseId.trim().toLowerCase();
   const correcting = sameBranch && pos && terminal && !sameTerminal;
-  const blocked = waitingForTerminals || missingTerminal || unchanged || (branchRequired && !branchId);
+  const blocked = waitingForTerminals || missingTerminal || unchanged || (branchRequired && !branchId) || (correcting && !confirmTransfer) || (warehouse && useWarehouseSelect && !validWarehouseId);
   const { saving, error, run } = useInventorySave();
   return <Modal isOpen title="Phân công nhân viên" onClose={() => { if (!saving) onClose(); }}>
     <form className="space-y-4" onSubmit={submitForm((form) => void run(async () => {
       if (blocked || (pos && !terminal)) return;
-      if (correcting && !window.confirm(`Chuyển ${user.fullName} sang quầy ${terminal.code} của chi nhánh này? Nhân viên sẽ phải đăng nhập lại.`)) return;
       if (pos) {
         const latest = branchTerminal(branchId, await listTerminals(branchId));
         if (!latest || latest.id !== terminal?.id) {
@@ -187,16 +203,34 @@ function AssignmentDialog({ user, branches, mustChooseBranch, branchError, retry
     }))}>
       <p className="text-sm">{user.fullName} · {staffRoleLabels[user.role]}</p>
       <InventoryError message={branchError} retry={retryBranches} />
+      {warehouse && <InventoryError message={warehouseError} retry={retryWarehouses} />}
       <fieldset disabled={saving} className="space-y-3">
         <label className="form-label">Chi nhánh
-          <select className="form-input form-select" aria-label="Chi nhánh" value={branchId} required={branchRequired} onChange={(event) => setSelected(event.target.value)}>
+          <select className="form-input form-select" aria-label="Chi nhánh" value={branchId} required={branchRequired} onChange={(event) => {
+            const next = event.target.value;
+            setSelected(next);
+            setConfirmTransfer(false);
+            if (useWarehouseSelect) {
+              const allowed = warehouses.filter((w) => w.isActive && (next ? w.branchId === next : w.kind === "CENTRAL"));
+              if (!allowed.some((w) => w.id === warehouseId)) setWarehouseId("");
+            }
+          }}>
             <option value="">{branchRequired ? "Chọn chi nhánh" : "Kho tổng"}</option>
             {branches.map(({ id, code, name }) => <option key={id} value={id}>{code} · {name}</option>)}
           </select>
         </label>
         {pos && branchId && <InventoryError message={missingTerminal ? "Chi nhánh chưa có quầy hoạt động." : terminals.error} retry={terminals.reload} />}
-        {warehouse && <label className="form-label">UUID kho
+        {warehouse && (useWarehouseSelect ? <label className="form-label">Kho phân công
+          <select className="form-input form-select" aria-label="Kho phân công" name="warehouse" required value={validWarehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
+            <option value="">{selectableWarehouses.length ? "Chọn kho" : branchId ? "Chi nhánh chưa có kho hoạt động" : "Chưa có kho tổng hoạt động"}</option>
+            {selectableWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
+          </select>
+        </label> : <label className="form-label">UUID kho
           <input className="form-input" name="warehouse" pattern={uuidPattern} required value={warehouseId} onChange={event => setWarehouseId(event.target.value)} />
+        </label>)}
+        {correcting && <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/60 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={confirmTransfer} onChange={(event) => setConfirmTransfer(event.target.checked)} />
+          <span>Xác nhận chuyển {user.fullName} sang quầy {terminal.code} (nhân viên sẽ cần đăng nhập lại).</span>
         </label>}
         <label className="form-label">Lý do<input className="form-input" name="reason" required minLength={5} maxLength={500} /></label>
       </fieldset>
