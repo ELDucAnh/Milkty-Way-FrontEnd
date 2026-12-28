@@ -1,6 +1,6 @@
 import PageFilter, { PageFilterSelect } from "../../components/common/PageFilter";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { getBackendStaff } from "../../utils/backend-auth";
 import {
     can, isCashier, scopedBranch, currentStaff,
@@ -8,7 +8,7 @@ import {
 import { listScopedBranches, listManagedBranches } from "../inventory/inventory-api";
 import { useInventoryQuery } from "../inventory/inventory-ui";
 import { canOperate, inBranchScope, listTerminals, type Terminal } from "../shared/operations-api";
-import { canReconcileTerminal, listShifts } from "./payment-api";
+import { canUsePaymentShift, listShifts } from "./payment-api";
 import { ShiftPayments, useReconciliation } from "./ShiftPayments";
 import ShiftHandoverForm from "./ShiftHandoverForm";
 import {
@@ -67,7 +67,8 @@ type HandoverFilter = "ALL" | "mine" | CashShift["status"];
 export default function ShiftsPage() {
     const toast = useToast();
     const [pageSize, setPageSize] = useState(10);
-    const shiftSnapshot = useInventoryQuery(loadShiftSnapshot);
+    const shiftSnapshot = useInventoryQuery(loadShiftSnapshot, undefined, true);
+    const location = useLocation();
     const [searchParams] = useSearchParams();
     const [selectedId, setSelectedId] = useState(() => searchParams.get("shiftId") ?? "");
     const handoverPanel = useRef<HTMLDivElement>(null);
@@ -76,6 +77,17 @@ export default function ShiftsPage() {
     const [handoverSearch, setHandoverSearch] = useState("");
     const [handoverBranch, setHandoverBranch] = useState(() => scopedBranch() || "ALL");
     const [handoverStatus, setHandoverStatus] = useState<HandoverFilter>("ALL");
+    const reloadSnapshot = shiftSnapshot.reload;
+
+    useEffect(() => {
+        if (!location.state?.fromShiftNotification) return;
+        setSelectedId("");
+        setHandoverSearch("");
+        setHandoverBranch(scopedBranch() || "ALL");
+        setHandoverStatus("ALL");
+        scrollAfterLoad.current = true;
+        reloadSnapshot();
+    }, [location.key, location.state, reloadSnapshot]);
 
     const staff = currentStaff();
     const actor = getBackendStaff();
@@ -109,12 +121,13 @@ export default function ShiftsPage() {
         ? handoverFilteredShifts.find(shift => shift.id === selectedId)
         : handoverFilteredShifts.find(isMine)
             ?? handoverFilteredShifts.find(shift => handoverMode(shift, actor) === "sent")
+            ?? handoverFilteredShifts.find(shift => shift.status === "OPEN" && shift.lastRejection?.requesterId === actor?.id && !!shift.lastRejection)
             ?? handoverFilteredShifts.find(shift => shift.status !== "CLOSED")
             ?? handoverFilteredShifts[0];
 
     const reconciliation = useReconciliation(
         selectedShift?.id,
-        !!selectedShift && canReconcileTerminal(selectedShift.terminalId, actor),
+        !!selectedShift && canUsePaymentShift(selectedShift, actor),
     );
 
     const scrollToHandover = useCallback(() => {
@@ -485,8 +498,9 @@ export default function ShiftsPage() {
                 )}
                 {!shiftSnapshot.error && selectedShift && (
                     <section className="card">
-                        <ShiftHandoverForm key={selectedShift.id} shiftId={selectedShift.id}
-                            showTitle onReady={scrollToHandover} onSaved={message => onSaved(message, selectedShift)} onConflict={reconciliation.reload}>
+                        <ShiftHandoverForm key={`${location.key}:${selectedShift.id}`} shiftId={selectedShift.id}
+                            showTitle onReady={scrollToHandover} onSaved={message => onSaved(message, selectedShift)}
+                            onConflict={() => { reloadSnapshot(); reconciliation.reload(); }}>
                             {canOperate("payments.read") && <ShiftPayments query={reconciliation} />}
                         </ShiftHandoverForm>
                     </section>

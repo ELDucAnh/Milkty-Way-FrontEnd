@@ -13,9 +13,10 @@ import { formatCurrency } from "../shared/formatters";
 import { canOperate, inBranchScope, listTerminals, operationPage, readOperation, writeOperation, type Terminal } from "../shared/operations-api";
 import { fieldText, operationDate, OperationsPager, submitForm } from "../shared/operations-ui";
 import ShiftHandoverForm from "./ShiftHandoverForm";
-import { getTerminalStatus, handoverMode, handoverTitles, openCashShift, shiftStatus, shiftStatusLabel, terminalStatusLabel, type ShiftRecord as CashShift } from "./cash-handover-api";
+import { getTerminalStatus, handoverMode, handoverTitles, openCashShift, setTerminalStatus, shiftStatus, shiftStatusLabel, terminalStatusLabel, type ShiftRecord as CashShift } from "./cash-handover-api";
 
-type Panel = { kind: "terminal" | "open" } | { kind: "handover" | "summary"; shift: CashShift };
+type Panel = { kind: "terminal" | "open" } | { kind: "handover" | "summary"; shift: CashShift }
+  | { kind: "terminal-status"; terminal: Terminal };
 
 export default function CashOperationsPage() {
   const actor = getBackendStaff();
@@ -36,20 +37,30 @@ export default function CashOperationsPage() {
   const terminals = useInventoryQuery(loadTerminals);
   const assignment = actor?.assignments.find(item => item.branchId === branchId);
   const terminal = branchTerminal(branchId, terminals.data ?? [], assignment?.terminalId);
-  const displayedTerminal = terminal ?? terminals.data?.[0];
+  const displayedTerminal = terminal ?? terminals.data?.find(item => item.branchId === branchId);
   const displayedTerminalId = displayedTerminal?.id;
   const loadTerminalStatus = useCallback(() => displayedTerminalId
     ? getTerminalStatus(displayedTerminalId) : Promise.resolve(null), [displayedTerminalId]);
   const terminalState = useInventoryQuery(loadTerminalStatus);
   const shifts = useInventoryQuery(loadShifts);
   const canOpen = canOperate("shifts.open");
-  const terminalAvailable = !!branch?.isActive && !!terminal && terminalState.data?.status === "AVAILABLE";
+  const liveStatus = terminalState.data?.terminal.id === displayedTerminalId ? terminalState.data?.status : undefined;
+  const terminalAvailable = !!branch?.isActive && !!terminal && liveStatus === "AVAILABLE";
+  const canManageTerminal = !!displayedTerminal && canOperate("terminals.manage") && inBranchScope(branchId)
+    && displayedTerminal.lockVersion !== undefined;
+  const canChangeTerminal = canManageTerminal && !terminals.loading && !terminalState.loading && !!branch?.isActive
+    && (displayedTerminal?.isActive ? liveStatus === "AVAILABLE" : liveStatus === "INACTIVE");
   const canClose = canOperate("shifts.close");
   const canSummary = canOperate("shifts.summary");
   const close = () => setPanel(undefined);
+  function reloadTerminal() {
+    terminals.reload();
+    terminalState.reload();
+    shifts.reload();
+  }
   function saved(message: string) {
     close();
-    if (panel?.kind === "terminal") terminals.reload();
+    if (panel?.kind === "terminal" || panel?.kind === "terminal-status") reloadTerminal();
     else {
       shifts.reload();
       terminalState.reload();
@@ -71,7 +82,7 @@ export default function CashOperationsPage() {
       <PageFilter label="Bộ lọc quầy và ca bán">
         <PageFilterField label="Chi nhánh" htmlFor="cash-list-branch">
           <PageFilterSelect id="cash-list-branch" value={branchId} onChange={(event) => {
-            setSelectedBranch(event.target.value); setPage(1);
+            close(); setSelectedBranch(event.target.value); setPage(1);
           }}>{branches.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</PageFilterSelect>
         </PageFilterField>
         <PageFilterField label="Trạng thái ca" htmlFor="cash-list-status">
@@ -85,10 +96,18 @@ export default function CashOperationsPage() {
         <InventoryError message={terminalState.error} retry={terminalState.reload} />
         <h2 className="font-semibold">Quầy được phép xem</h2>
         {terminals.loading ? <p role="status">Đang tải quầy…</p> : displayedTerminal ?
-          <ul className="flex flex-wrap gap-2"><li>
-            <Badge variant={terminalState.data?.status === "HANDOVER_PENDING" ? "warning" : displayedTerminal.isActive ? "success" : "gray"}>
-              {displayedTerminal.code} · {terminalState.data ? terminalStatusLabel[terminalState.data.status] : "—"}
+          <ul className="flex flex-wrap gap-2"><li className="flex flex-wrap items-center gap-2">
+            <Badge variant={liveStatus === "HANDOVER_PENDING" ? "warning" : displayedTerminal.isActive ? "success" : "gray"}>
+              {displayedTerminal.code} · {liveStatus ? terminalStatusLabel[liveStatus] : "—"}
             </Badge>
+            {canManageTerminal && <button className="btn btn-secondary btn-sm" disabled={!canChangeTerminal}
+              title={!canChangeTerminal && displayedTerminal.isActive ? "Đóng ca và hoàn tất bàn giao trước khi tạm ngưng." : undefined}
+              onClick={() => setPanel({ kind: "terminal-status", terminal: displayedTerminal })}>
+              {displayedTerminal.isActive ? "Tạm ngưng" : "Kích hoạt lại"}
+            </button>}
+            {displayedTerminal.statusReason && <span className="text-xs text-[var(--muted)] break-all">
+              {displayedTerminal.statusChangedAt ? operationDate(displayedTerminal.statusChangedAt) + " · " : ""}{displayedTerminal.statusReason}
+            </span>}
           </li></ul> : <p className="text-sm text-[var(--muted)]">Chưa có quầy.</p>}
       </section>
       <InventoryError message={shifts.error} retry={shifts.reload} />
@@ -119,17 +138,45 @@ export default function CashOperationsPage() {
       </section>
       {panel?.kind === "summary" && <ShiftSummary shiftId={panel.shift.id} onClose={close} />}
       {panel?.kind === "handover" && <Modal isOpen title={`${handoverTitles[handoverMode(panel.shift, actor)]} · ${panel.shift.terminalCode}`} onClose={close}>
-        <ShiftHandoverForm shiftId={panel.shift.id} onSaved={saved} />
+        <ShiftHandoverForm shiftId={panel.shift.id} onSaved={saved}
+          onConflict={() => { shifts.reload(); terminalState.reload(); }} />
       </Modal>}
       {(panel?.kind === "terminal" || panel?.kind === "open") && <ShiftWriteDialog
         key={`${branchId}:${panel.kind}`} panel={panel} branchId={branchId} terminal={terminal}
         grantedId={assignment?.terminalId} onClose={close} onSaved={saved}
-        reloadTerminals={() => { terminals.reload(); terminalState.reload(); shifts.reload(); }}
+        reloadTerminals={reloadTerminal}
         canCreate={branch.isActive && !terminals.loading && terminals.data?.length === 0}
         canOpen={terminalAvailable}
       />}
+      {panel?.kind === "terminal-status" && <TerminalStatusDialog terminal={panel.terminal}
+        allowed={canChangeTerminal && displayedTerminal?.id === panel.terminal.id && displayedTerminal?.lockVersion === panel.terminal.lockVersion}
+        onClose={close} onSaved={saved} reload={reloadTerminal} />}
     </>}
   </div>;
+}
+
+function TerminalStatusDialog({ terminal, allowed, onClose, onSaved, reload }: {
+  terminal: Terminal; allowed: boolean; onClose: () => void; onSaved: (message: string) => void; reload: () => void;
+}) {
+  const { saving, error, run } = useInventorySave();
+  const label = terminal.isActive ? "Tạm ngưng" : "Kích hoạt lại";
+  return <Modal isOpen title={`${label} quầy ${terminal.code}`} onClose={() => { if (!saving) onClose(); }}>
+    <form className="space-y-4" onSubmit={submitForm(form => void run(async () => {
+      if (!allowed) return;
+      const reason = fieldText(form, "reason");
+      if (reason.length < 3 || reason.length > 300) throw new Error("Nhập lý do từ 3 đến 300 ký tự.");
+      await setTerminalStatus(terminal, reason);
+      onSaved(`Đã ${label.toLowerCase()} quầy ${terminal.code}.`);
+    }, failure => {
+      if (failure instanceof ApiError && [403, 404, 409].includes(failure.status)) reload();
+    }))}>
+      <label className="form-label">Lý do
+        <textarea name="reason" className="form-input" rows={2} minLength={3} maxLength={300} required disabled={saving} />
+      </label>
+      <InventoryError message={error} />
+      <SaveButtons label={label} busy={saving} disabled={!allowed} onCancel={onClose} />
+    </form>
+  </Modal>;
 }
 
 function ShiftWriteDialog({ panel, branchId, terminal, grantedId, onClose, onSaved, reloadTerminals, canCreate, canOpen }: {

@@ -29,11 +29,17 @@ type RecipeActor = { id: string; fullName: string | null };
 export function recipeActorName(actor?: RecipeActor | null) {
   return actor?.fullName?.trim() || "—";
 }
+export type RecipeCost = {
+  pricedAt: string; totalVnd: number | null; perYieldUnitVnd: number | null;
+  missingItems: { inventoryItemId: string; itemCode: string }[];
+};
 export type Recipe = WorkflowRecord & {
   targetType: RecipeTarget; variantId: string | null; optionValueId: string | null; outputItemId: string | null;
   versionNo: number; yieldQuantity: string; changeReason: string; itemCount?: number;
   approvedAt?: string | null;
   priority?: RecipePriority;
+  estimatedCostVnd?: number | null;
+  cost?: RecipeCost;
   actors?: { createdBy: RecipeActor; submittedBy: RecipeActor | null; reviewedBy: RecipeActor | null };
   items?: Array<RecipeIngredient & { id: string; itemCode: string; itemName: string; unitCode: string }>;
   steps?: Array<{ stepNo: number; instruction: string }>;

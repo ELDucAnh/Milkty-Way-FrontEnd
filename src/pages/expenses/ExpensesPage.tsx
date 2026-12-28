@@ -15,6 +15,8 @@ import { formatCurrency, formatNumber } from "../shared/formatters";
 import { queryString, reportError, vietnamToday } from "../reports/report-api";
 import { reportBranches, ReportStatus, useCsvExport } from "../reports/report-ui";
 import { actions, categories, listExpenses, processExpense, saveExpense, statuses, type Action, type Expense } from "./expense-api";
+import { AttachmentDownload, AttachmentInput } from "../../components/shared/PrivateAttachment";
+import { privateFileError, withPrivateUpload } from "../shared/private-files-api";
 
 const variants: Record<Expense["status"], BadgeVariant> = {
   APPROVED: "success", PENDING: "warning", REJECTED: "danger", VOIDED: "gray",
@@ -60,6 +62,7 @@ export default function ExpensesPage() {
   const staffId = getBackendStaff()?.id;
   const canApprove = canOperate("expenses.approve");
   const canCreate = canOperate("expenses.create");
+  const canUseFiles = canOperate("files.use");
   const { exporting, exportCsv } = useCsvExport();
   const branches = useInventoryQuery(reportBranches);
   const branchList = branches.data ?? [];
@@ -92,6 +95,8 @@ export default function ExpensesPage() {
 
   const [editor, setEditor] = useState<Expense | "new" | null>(null);
   const editing = editor === "new" ? null : editor;
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [removeAttachment, setRemoveAttachment] = useState(false);
   const [review, setReview] = useState<{ item: Expense; action: Action } | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -122,6 +127,8 @@ export default function ExpensesPage() {
     if (saving.current) return;
     setEditor(null);
     setReview(null);
+    setAttachment(null);
+    setRemoveAttachment(false);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -135,6 +142,7 @@ export default function ExpensesPage() {
     }
     saving.current = true;
     setBusy(true);
+    let writingExpense = !!review;
     try {
       if (review) {
         await processExpense(review.item, review.action, value("comment"));
@@ -148,16 +156,26 @@ export default function ExpensesPage() {
           editing && editingSplit && reasonText === editingSplit.reason
             ? editing.category
             : inferExpenseCategory(reasonText, editing?.category ?? "SUPPLIES");
-        const saved = await saveExpense(scope || value("branchId"), {
-          category: inferredCategory, amountVnd: Number(value("amount")),
-          expenseDate: value("date"), description: combinedDescription, attachmentName: value("attachment") || null,
-        }, editing);
+        const saved = await withPrivateUpload(canUseFiles ? attachment : null, "EXPENSE", id => {
+          writingExpense = true;
+          return saveExpense(scope || value("branchId"), {
+            category: inferredCategory, amountVnd: Number(value("amount")),
+            expenseDate: value("date"), description: combinedDescription,
+            attachmentFileId: id ?? (canUseFiles && removeAttachment ? null : undefined),
+            attachmentName: id || editing?.attachmentFileId ? undefined : value("attachment") || null,
+          }, editing);
+        });
         toast.success(`${saved.code} · ${statuses[saved.status]}`);
         if (!editing) setPage(1);
       }
     } catch (error) {
       // POST /expenses has no idempotency key. Reconcile before the user tries again.
-      const uncertain = !(error instanceof ApiError) || error.status >= 500;
+      const fileMessage = privateFileError(error);
+      if (!writingExpense || fileMessage) {
+        toast.warning(fileMessage ?? "Chưa tải lên được chứng từ. Vui lòng thử lại.");
+        return;
+      }
+      const uncertain = !(error instanceof ApiError) || error.status === 408 || error.status >= 500;
       toast.warning(uncertain
         ? "Chưa xác nhận được kết quả. Hãy kiểm tra lại sổ chi phí trước khi thực hiện lại."
         : reportError(error));
@@ -375,13 +393,16 @@ export default function ExpensesPage() {
                         {exp.voidReason && <div>{exp.voidedBy?.name} · {exp.voidReason}</div>}
                       </td>
                       <td>
-                        {exp.attachmentName ? <span className="text-[var(--primary)] text-xs flex items-center gap-1">
+                        {(exp.attachmentName || exp.attachment?.name) ? <span className="text-[var(--primary)] text-xs flex items-center gap-1 break-all">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                             <polyline points="14 2 14 8 20 8" />
                           </svg>
-                          {exp.attachmentName}
+                          {exp.attachmentName || exp.attachment?.name}
                         </span> : "—"}
+                        {canUseFiles && exp.attachmentFileId && <div className="mt-1">
+                          <AttachmentDownload id={exp.attachmentFileId} label="Tải chứng từ" name={exp.code} />
+                        </div>}
                       </td>
                       <td>
                         <Badge variant={variants[exp.status]}>{statuses[exp.status]}</Badge>
@@ -498,9 +519,27 @@ export default function ExpensesPage() {
             />
           </div>
           <div>
-            <label className="form-label" htmlFor="expense-attachment">Tên chứng từ</label>
-            <input id="expense-attachment" name="attachment" className="form-input" maxLength={200}
-              placeholder="Chỉ lưu tên tệp" defaultValue={editing?.attachmentName ?? ""} />
+            {editing?.attachmentFileId ? <div className="mb-2 space-y-1">
+              <p className="text-sm break-all">
+                {attachment ? "Sẽ thay chứng từ khi lưu." : removeAttachment ? "Sẽ gỡ chứng từ khi lưu." : editing.attachmentName || editing.attachment?.name}
+              </p>
+              {canUseFiles && <div className="flex flex-wrap gap-2">
+                <AttachmentDownload id={editing.attachmentFileId} label="Tải chứng từ hiện tại" name={editing.code} />
+                {!attachment && <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+                  onClick={() => setRemoveAttachment(!removeAttachment)}>
+                  {removeAttachment ? "Giữ chứng từ" : "Gỡ chứng từ"}
+                </button>}
+              </div>}
+            </div> : !attachment && <>
+              <label className="form-label" htmlFor="expense-attachment">Tên chứng từ</label>
+              <input id="expense-attachment" name="attachment" className="form-input" maxLength={200}
+                placeholder="Chỉ lưu tên tệp" defaultValue={editing?.attachmentName ?? ""} />
+            </>}
+            {canUseFiles && <AttachmentInput label={editing?.attachmentFileId ? "Thay chứng từ" : "Tệp chứng từ"}
+              file={attachment} disabled={busy} onChange={file => {
+                setAttachment(file);
+                if (file) setRemoveAttachment(false);
+              }} />}
           </div>
         </form>
       </Modal>

@@ -1,8 +1,12 @@
+import { useState } from "react";
 import ManagementBreadcrumb from "../../components/common/ManagementBreadcrumb";
+import Modal from "../../components/common/Modal";
 import StatCard from "../../components/common/StatCard";
 import Badge from "../../components/common/Badge";
 import { getBackendBranchId } from "../../utils/backend-auth";
 import { formatNumber } from "../shared/formatters";
+import { canOperate } from "../shared/operations-api";
+import LoyaltyHistoryTable from "../sales/LoyaltyHistoryTable";
 import { salesPeriod, shiftMonth, vietnamToday, type CustomerReport } from "./report-api";
 import { ReportStatus, useCsvExport, useReport } from "./report-ui";
 
@@ -12,6 +16,8 @@ const tierLabels = {
 } as const;
 
 export default function CustomerReportPage() {
+  const canReadHistory = canOperate("members.read");
+  const [historyCustomer, setHistoryCustomer] = useState<CustomerReport["topCustomers"][number] | null>(null);
   const today = vietnamToday();
   const branchId = getBackendBranchId() ?? "";
   const scope = { branchId, ...salesPeriod("month", today) };
@@ -213,7 +219,9 @@ export default function CustomerReportPage() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        disabled title="Chưa có API lịch sử tích điểm của hội viên"
+                        disabled={!canReadHistory}
+                        title={canReadHistory ? undefined : "Bạn không có quyền xem lịch sử tích điểm của hội viên."}
+                        onClick={() => setHistoryCustomer(c)}
                       >
                         Xem Lịch Sử
                       </button>
@@ -225,6 +233,16 @@ export default function CustomerReportPage() {
           </div>
         </div>
       </section>
+      {canReadHistory && historyCustomer && (
+        <Modal
+          open
+          size="xl"
+          title={`Lịch sử tích điểm · ${historyCustomer.name || historyCustomer.phone}`}
+          onClose={() => setHistoryCustomer(null)}
+        >
+          <LoyaltyHistoryTable customerId={historyCustomer.customerId} />
+        </Modal>
+      )}
     </div>
   );
 }

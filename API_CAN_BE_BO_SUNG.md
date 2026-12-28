@@ -1,115 +1,83 @@
 # MilktyWay · API cần bổ sung cho FE nội bộ
 
-**Gửi nhóm BE và FE** · Đợt 9A–9F đã đối chiếu với BE local tại [`8e3ea25`](https://github.com/AnnieEvar/MilktyWay-BE/tree/8e3ea25). Phần quầy POS cập nhật theo BE `origin/main` tại [`871b632`](https://github.com/AnnieEvar/MilktyWay-BE/tree/871b632). Tiền tố chung là `/api/v1`.
+**Sau đợt 11K** · Đối chiếu [BE `871b632…cbca3ec`](https://github.com/AnnieEvar/MilktyWay-BE/compare/871b632...cbca3ec) với FE nội bộ trên nhánh `THuong`. Tiền tố chung `/api/v1`. Không tính web customer. Cả 8 API mới đã có điểm gọi và phản hồi thành công trên BE thử nghiệm. Xem [tổng kết đợt 11](TONG_KET_TICH_HOP_API_FE.md#11-tích-hợp-đợt-11a-đến-11k).
 
-**Phạm vi** gồm Admin, quản lý chi nhánh, thu ngân, kho và các nghiệp vụ nhân viên thực hiện trên web nội bộ. Không bao gồm web customer, đăng nhập khách, hồ sơ tự phục vụ, địa chỉ, yêu thích hay đơn do khách tự tạo.
+## 1. Việc cần BE xử lý
 
-## 1. Tóm tắt để chia việc
+Đối chiếu lại ngày 28/12/2026 trên `origin/main` của BE tại `cbca3ec`. Có **9 vấn đề trên API hiện có**, gồm 8 mục sau rà soát 11K và một lỗi doanh thu mới phát hiện ở báo cáo khách hàng. Đề xuất xử lý 3 mục P0 trước, sau đó 6 mục P1. Công việc cấu hình và các tính năng cần chốt nghiệp vụ nằm ở mục 4–5.
 
-| Nhóm | Việc cần làm |
+| Ưu tiên | API | Phần cần bổ sung và tiêu chí kiểm tra |
+|---|---|---|
+| P0 · Hoàn tiền dở dang | `POST /returns/:returnId/complete`, `GET /returns/:returnId` | Kiểm tra đủ điều kiện của mọi khoản trước khi ghi. Theo dõi từng khoản đã hoàn theo ID phiếu và giao dịch. Sau lỗi hoặc khi hai người cùng gửi, chỉ tiếp tục phần còn thiếu. Tổng hoàn, điểm và tồn chỉ được ghi một lần. |
+| P0 · Hoàn riêng làm kẹt phiếu | `POST /payments/:paymentId/refunds`, `POST /returns/:returnId/decision`, `POST /returns/:returnId/complete` | Khi duyệt, giữ số tiền cần hoàn theo phiếu. Kiểm tra số dư khả dụng trong cùng giao dịch khi hoàn riêng hoặc duyệt phiếu khác. Cho phép hoàn phần dư hợp lệ. Cần quy trình đối soát và giải phóng phiếu đã kẹt có ghi nhật ký. |
+| P0 · Lệch tiền do làm tròn | `GET /orders/:orderId/returnable-items`, `POST /returns`, `POST /returns/:returnId/decision`, `POST /returns/:returnId/complete` | Theo dõi cả tiền và lượng đã hoàn hoặc đang giữ theo dòng. Khi từ chối một phiếu, tính lại phần còn lại dựa trên tiền thực tế. Khi trả hết, tổng tiền hoàn phải bằng đúng giá trị dòng sau giảm. |
+| P1 · Lập phiếu trùng | `POST /returns` | Hỗ trợ `Idempotency-Key` theo người lập. Cùng khóa và nội dung trả về phiếu cũ kể cả khi gửi đồng thời. Cùng khóa khác nội dung trả 409. Cho phép hai lần trả hợp lệ cùng nội dung khi dùng khóa khác nhau và còn đủ lượng. |
+| P1 · Lô có thể nhập lại | `GET /orders/:orderId/returnable-items`, `POST /returns` | Trả các lô đã xuất hợp lệ theo dòng, gồm ID, mã lô, đơn vị, lượng tối đa còn được nhập và quyền thao tác. Kiểm tra lại lô, lượng, phạm vi và trạng thái khi ghi. |
+| P1 · Món thay thế | `POST /returns`, `GET /returns/:returnId`, `POST /returns/:returnId/complete` | Trả cấu hình thực tế sau báo giá gồm tùy chọn mặc định. Kiểm tra đơn thay thế đã thu, đúng chi nhánh, biến thể, tùy chọn, số lượng, tổng và chưa liên kết. Chốt việc bắt buộc liên kết khi hoàn tất đổi món. |
+| P1 · CSV bán hàng và đơn hàng | `GET /reports/export?report=sales` và `report=orders` | Bổ sung cột giảm thủ công lấy từ `manualDiscountVnd`. CSV bán hàng cần tách cả tiền hoàn để đối chiếu doanh thu thuần với JSON trong cùng bộ lọc. |
+| P1 · Điểm khi hoàn một phần | `POST /returns/:returnId/complete` | Lưu hoặc xác định được mức quy đổi của đơn gốc. Dùng cùng căn cứ khi điều chỉnh điểm. Thử cả 10.000 và 20.000 đ/điểm, đổi cấu hình giữa hai lần, hoàn nhiều phiếu và hoàn hết. |
+| P1 · Doanh thu khách hàng chưa trừ hoàn tiền | `GET /reports/customers`, `GET /reports/export?report=customers` | Trừ tiền hoàn theo ngày kinh doanh của đơn gốc như báo cáo bán hàng. Áp dụng cho hội viên, khách vãng lai, cơ cấu hạng, tỷ trọng VIP/Gold, xếp hạng và CSV. Đối chiếu với `GET /reports/sales` khi cùng kỳ và phạm vi. |
+
+## 2. Bằng chứng và tình huống kiểm thử
+
+### Báo cáo khách hàng · Đã đối chiếu qua HTTP
+
+Ngày 28/12/2026, truy vấn cùng ngày trên DB thử với Admin toàn chuỗi và quản lý lọc chi nhánh. Cả hai lần cùng có 16 đơn trong bộ dữ liệu này.
+
+| Chỉ số | Giá trị |
+|---|---:|
+| Hội viên + khách vãng lai theo `/reports/customers` | 379.080 + 1.193.400 = 1.572.480 đ |
+| Doanh thu thuần theo `/reports/sales` | 713.700 đ |
+| Chênh lệch bằng đúng `refundedVnd` | 858.780 đ |
+
+[Truy vấn doanh thu khách hàng](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/report/infrastructure/prisma-report.repository.ts#L374-L409) đã trừ các khoản giảm nhưng còn thiếu tiền hoàn. [CSV hội viên](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/report/application/export.service.ts#L275-L300) lấy lại chính bảng xếp hạng này. Nghiệm thu bằng cách so sánh `memberNetSalesVnd + guestNetSalesVnd` với `netSalesVnd` trên cùng bộ lọc, gồm cả hoàn một phần, hoàn hết và hoàn khác ngày bán. Cộng bảng tổng hợp, tránh chỉ cộng nhóm Top 20.
+
+### Phiếu trả hàng · Đã chạy service với dữ liệu trong bộ nhớ
+
+- **Hoàn riêng** · Duyệt phiếu 100.000 đ, sau đó mô phỏng khoản hoàn riêng 10.000 đ. Hoàn tất trả `OR_RETURN_EXCEEDS_PAYMENTS`, từ chối trả `OR_RETURN_INVALID_STATE`. Phiếu vẫn `APPROVED` và giữ lượng. Thử thêm hai người duyệt và hoàn riêng đồng thời trên DB. [Luồng duyệt và hoàn tất](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/application/returns.service.ts#L330-L412).
+- **Làm tròn** · Dòng 3 ly giá 102.000 đ, giảm 2.000 đ. Lập A và B mỗi phiếu 1 ly, từ chối A rồi hoàn tất B. B hoàn 33.334 đ, còn 66.666 đ. BE báo 2 ly còn lại trị giá 66.667 đ rồi từ chối lập phiếu vì vượt 1 đ. [Cách tính tiền theo số lượng](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/domain/returns.ts#L14-L68).
+- **Gửi lại yêu cầu tạo** · Gửi hai lần cùng nội dung trả 1 trong 3 ly nhận hai ID khác nhau. FE đã khóa nút lúc gửi và yêu cầu tra cứu khi mất phản hồi. BE cần phân biệt lần thử lại với lần trả mới bằng khóa trên yêu cầu tạo. [Luồng tạo phiếu](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/application/returns.service.ts#L236-L311).
+
+### Các kiểm tra khác của đợt 11
+
+- **Hoàn nhiều phương thức** · Với khoản thẻ trước tiền mặt, gọi hoàn tất khi thiếu ca đã ghi hoàn thẻ rồi trả `422 PA_SHIFT_REQUIRED`. Phiếu vẫn `APPROVED`. [BE đang xử lý lần lượt rồi mới cập nhật phiếu](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/application/returns.service.ts#L386-L482). FE yêu cầu ca trước khi gửi và chặn gửi lại nếu đọc thấy lịch sử hoàn có lý do bắt đầu bằng mã phiếu. Cần tham chiếu cấu trúc từ BE để đối soát cả khi mất phản hồi hoặc người dùng thiếu `payments.read`. Trước khi xử lý phiếu dở dang, đối soát từng khoản đã hoàn, tránh hoàn riêng thêm trên Payment.
+- **Nhập lại kho** · Hiện `RESTOCK` yêu cầu `stockItems[{lotId, quantity}]`, lượng dạng chuỗi tối đa 3 số lẻ. Danh sách biến động kho chưa cho biết lượng hợp lệ theo dòng bán. FE hiện cho giữ riêng hoặc hủy bỏ. Đồ uống đã pha không tự động hoàn nguyên liệu.
+- **Đổi món** · FE đã hoàn tất được phiếu cũ có `options: []` khi POS tự áp dụng đường và đá miễn phí. FE vẫn kiểm tra tùy chọn khách chọn và phụ thu. [BE lưu đầu vào thay thế](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/application/returns.service.ts#L264-L291), còn bước hoàn tất cho phép bỏ ID và chưa đối chiếu toàn bộ món cùng tiền đã thu. BE vẫn cần lưu cấu hình sau báo giá và xác thực liên kết đơn khi hoàn tất.
+- **Báo cáo** · Hai tệp CSV tải thành công nhưng chỉ có cột giảm hội viên và giảm khuyến mãi. JSON đã tính giảm thủ công. [Cột xuất hiện tại](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/report/application/export.service.ts#L119-L205).
+- **Điểm hội viên** · [Khi hoàn tất đơn](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/application/order.service.ts#L979-L994), BE dùng `loyaltySpendPerPointVnd` nếu có cấu hình. [Khi trả một phần](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/infrastructure/prisma-return.repository.ts#L232-L260), BE gọi [hàm chia cố định cho 10.000](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/domain/totals.ts#L93). Đơn thử 94.770 đ tích 9 điểm, hoàn 63.180 đ điều chỉnh −6 điểm đúng ở mức mặc định. Đối chiếu riêng hàm tính ở mức 20.000 đ/điểm cho thấy đơn 100.000 đ tích 5 điểm, sau hoàn 20.000 đ cần còn 4 điểm nhưng hàm trả 8. Cần thử trọn luồng HTTP ở mức này.
+
+## 3. Các yêu cầu đã có và đã nối
+
+| Hạng mục | Kết quả |
 |---|---|
-| Quầy POS · P0 | Bổ sung `expectedShiftId` khi tạo đơn để tránh thu tiền sai ca. Thống nhất quyền thanh toán và đối soát của thu ngân chỉ được phân công chi nhánh. |
-| Bàn giao ca | Trả danh sách quản lý đủ điều kiện theo ca, phân biệt người trùng tên và hỗ trợ yêu cầu kiểm đếm lại. |
-| Đổi trả theo dòng | Giữ 6 thao tác đề xuất ở mục 3.2. |
-| Chứng từ chi phí | Dùng API tệp hiện có và bổ sung tham chiếu tệp trên phiếu chi. |
-| Mở rộng nghiệp vụ | Xem mục 4 và các nhu cầu có điều kiện ở mục 5. |
+| POS-TERM-01, 03 | Tối đa một quầy hiện hành mỗi chi nhánh. Dùng `branchId`, `terminalId` và mã quầy do BE trả về. Giỏ từ quầy lưu trữ có thể khôi phục trong cùng chi nhánh. |
+| POS-TERM-02, 04 | Thu ngân có phân công cấp chi nhánh thu tiền và đọc đối soát theo quyền. `POST /pos/orders` nhận `expectedShiftId`, chặn đổi ca và bàn giao đang chờ. |
+| HANDOVER-01, 02 | `eligibleReviewers`, tên và mã nhân viên trên biên bản, trả phiếu kèm lý do, thông báo, nhật ký và gửi lại. |
+| SHIFT-01 | `PATCH /pos-terminals/:id` tạm ngưng hoặc kích hoạt lại đúng quầy với lý do và phiên bản. |
+| M01, M05 | Giảm thủ công qua báo giá và tạo đơn. Giá vốn công thức theo size, mẻ, đơn vị sản lượng và thời điểm định giá. |
+| M06, M07 | Tệp riêng `EXPENSE` liên kết qua `attachmentFileId`. Khuyến mãi lưu `benefit` và `naturalRuleText` trên BE. |
+| RET-01–06 | Đã có kiểm tra dòng, tạo, danh sách, chi tiết, quyết định và hoàn tất phiếu. Xem giới hạn ở mục 1. |
 
-P0–P1 có **7 thao tác HTTP đề xuất** gồm 1 thao tác trả phiếu bàn giao và 6 thao tác trả hàng bán theo dòng. Thao tác thứ 8 là đổi trạng thái quầy, chỉ cần nếu cho phép tạm ngưng quầy độc lập với chi nhánh. Xem [14 API đã tích hợp trong đợt 9](TONG_KET_TICH_HOP_API_FE.md#9-tích-hợp-đợt-9a-đến-9f).
+## 4. Việc BE cần chuẩn bị ngoài thay đổi API
 
-## 2. P0 · Quầy và bàn giao ca
+### 4.1. Dữ liệu, vận hành và kiểm thử
 
-### 2.1. POS-TERM-01 · Tối đa một quầy hiện hành mỗi chi nhánh
+| Công việc | Kết quả cần kiểm tra |
+|---|---|
+| Đối soát dữ liệu cũ | Liệt kê phiếu `APPROVED` đã phát sinh hoàn hoặc thiếu tiền để hoàn tất. Ghép theo ID phiếu, đơn, giao dịch và ca. Kiểm tra điểm và tồn đã ghi trước khi xử lý tiếp. Tránh tự động hoàn lại dựa trên nội dung lý do. |
+| Kiểm thử đồng thời trên PostgreSQL | Chạy hai phiên tạo, duyệt, hoàn riêng và hoàn theo phiếu trên cùng đơn. Ngắt phản hồi sau từng bước, đổi ca rồi thử lại. Kiểm tra cả dòng tiền, lượng giữ, lô, lịch sử điểm và nhật ký. |
+| Bộ dữ liệu nghiệm thu | Có đơn xuất kho thật theo lô, thanh toán thẻ kèm tiền mặt, đơn có giảm thủ công, đơn hoàn khác ngày, hội viên ở cả hai mức quy đổi. Thử cả người có quyền xem báo cáo nhưng thiếu quyền xem danh bạ. |
+| Tệp riêng và email | Xác nhận cấu hình R2 cho chứng từ riêng và SMTP cho OTP trên môi trường triển khai. Kiểm tra đọc tệp đúng phạm vi, thay và gỡ tệp, OTP hết hạn và dùng lại. Đợt 11K dùng kho tệp cục bộ. |
+| Tác vụ nền | BE đã có tác vụ hủy đơn quá hạn và tạo cảnh báo. Khi triển khai, kiểm tra lịch chạy, nhật ký lỗi và việc tạo trùng khi chạy nhiều tiến trình. [Nguồn tác vụ](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/server.ts#L45-L84). |
+| Hợp đồng và nâng cấp dữ liệu | Khi thêm khóa chống trùng, tham chiếu hoàn hoặc mức quy đổi theo đơn, cập nhật migration, cách đọc dữ liệu cũ, OpenAPI và ví dụ lỗi để FE xử lý thử lại. |
 
-**BE đã triển khai trong PR #19.** FE dùng `branchId` để lấy danh sách quầy, dùng `terminalId` để thao tác và hiển thị mã `code` do BE trả về. CN01 và CN02 đều có thể dùng mã `Q1` với hai ID quầy riêng. Chi nhánh mới có thể chưa có quầy.
+### 4.2. Nghiệp vụ cần quyết định trước khi phát triển thêm
 
-- `GET /pos-terminals?branchId=…` loại quầy đã lưu trữ. `POST /pos-terminals` trả `409 BR_TERMINAL_ALREADY_EXISTS` nếu đã có quầy hiện hành, kể cả khi quầy tạm ngưng. [Hợp đồng API quầy](https://github.com/AnnieEvar/MilktyWay-BE/blob/871b632/doc/branch-api.md#pos-terminals)
-- Khi chuyển dữ liệu cũ, BE ưu tiên quầy có ca chưa đóng, tiếp theo là quầy đang hoạt động rồi đến mã `Q1`. BE lưu trữ quầy thừa, chuyển phân công còn hiệu lực và giữ liên kết lịch sử. Nếu một chi nhánh có nhiều ca chưa đóng, cần xử lý các ca thừa trước khi chạy migration. [Migration của PR #19](https://github.com/AnnieEvar/MilktyWay-BE/blob/871b632/prisma/migrations/202612250004_one_pos_terminal_per_branch/migration.sql)
-
-**Đã xử lý đến hết đợt 10E**
-
-- **POS-TERM-03 đã xác nhận trên BE local** · Thu ngân có thể tìm, nhận lại, giữ lại và chốt giỏ của quầy đã lưu trữ tại quầy hiện hành trong cùng chi nhánh. BE chặn nhận giỏ trong thời gian người khác giữ quyền xử lý. Xem [kết quả đợt 10D](TONG_KET_TICH_HOP_API_FE.md#kiểm-thử-đợt-10d).
-- **FE đã sửa 4 lỗi** · Khôi phục yêu cầu giữ mới sau F5, đối chiếu giỏ sau khi mất phản hồi cập nhật, giải phóng quầy khi giỏ đã chuyển người giữ và hiển thị đúng quầy tạm ngưng. Các lỗi này dùng API hiện có. Xem [kết quả đợt 10E](TONG_KET_TICH_HOP_API_FE.md#kết-quả-đợt-10e).
-
-#### POS-TERM-02 · Quyền Payment khi chỉ phân công chi nhánh (P0)
-
-Thu ngân có `terminalId = null` đã gửi, rút và gửi lại bàn giao thành công. Cùng tài khoản đó nhận `403` khi gọi `POST /orders/:id/payments` và `GET /cash-shifts/:id/reconciliation` tại quầy hiện hành của chi nhánh. FE đang ẩn thao tác thu riêng và bỏ qua truy vấn đối soát chi tiết cho trường hợp này.
-
-- Đề xuất BE xác định quầy hiện hành từ chi nhánh nếu thu ngân không có ID quầy cụ thể. Vẫn kiểm tra quyền từng thao tác và giữ giới hạn của phân công có ID quầy. Áp dụng cùng quy tắc khi kiểm tra ca cho hoàn tiền mặt nếu vai trò có quyền hoàn.
-- Kiểm thử tài khoản có và không có ID quầy. Chỉ cho thu tiền tại ca đang mở của đúng chi nhánh. Chặn truy cập khác chi nhánh kể cả khi hai quầy trùng mã. Không tự cấp thêm quyền thu, hoàn hay xem đối soát.
-
-#### POS-TERM-04 · Kiểm tra ca khi tạo đơn POS (P0, đợt 10E)
-
-**Đã tái hiện trên BE local.** FE vừa kiểm tra quầy đang mở ca A. Nếu ca A đóng và ca B mở trước khi BE xử lý `POST /pos/orders`, BE có thể ghi đơn và khoản thu vào ca B dù thu ngân xác nhận ở ca A.
-
-- Bổ sung trường UUID `expectedShiftId` cho `POST /pos/orders`. FE sẽ gửi ID ca đã xác nhận cùng `terminalId` khi BE hỗ trợ. Schema hiện tại từ chối trường lạ nên FE chưa gửi trường này.
-- Trong cùng giao dịch tạo đơn, kiểm tra ca thuộc đúng chi nhánh, đúng quầy, còn mở và chưa chờ bàn giao. Đồng bộ với thao tác đóng hoặc bàn giao ca để ca không đổi giữa lúc kiểm tra và ghi. Áp dụng cho cả đơn mới và đơn chuyển từ giỏ giữ.
-- Nếu ca thay đổi, đề xuất trả `409 OR_SHIFT_NOT_OPEN`. Không tạo đơn, ghi khoản thu, sử dụng ưu đãi hay chuyển trạng thái giỏ giữ. FE giữ giỏ và tải lại trạng thái quầy để thu ngân xác nhận lại.
-- Kiểm thử khi đổi từ ca A sang B, khi ca A chờ bàn giao và khi gửi sai quầy. Nếu đơn đã ghi thành công tại A nhưng mất phản hồi, gửi lại cùng người, nội dung và `Idempotency-Key` phải trả đơn cũ kể cả sau khi đổi ca. Không tạo thêm đơn ở B.
-
-### 2.2. HANDOVER-01 · Chọn quản lý theo tên
-
-| Mã | API hiện có | Hợp đồng đề xuất |
-|---|---|---|
-| HANDOVER-01 | `GET /cash-shifts/:id/handover-preview` | Trả danh sách ứng viên gồm `id`, `fullName` và `employeeCode` để phân biệt quản lý trùng tên. Bổ sung mã nhân viên người xác nhận vào biên bản và danh sách ca để đối chiếu sau khi gửi. |
-
-Hiện thu ngân thiếu `users.read` nhận mã từ ô **Mã xác nhận của tôi** của quản lý và dán vào biểu mẫu. Danh sách theo ca giúp thu ngân chọn tên mà không cần quyền đọc toàn bộ nhân sự. Tiếp tục kiểm tra quản lý còn hoạt động, được phân công, khác người gửi và có quyền xác nhận tại thời điểm gửi hoặc chốt.
-
-**Tiêu chí nghiệm thu HANDOVER-01**
-
-- Thu ngân có `shifts.close` và thiếu `users.read` vẫn nhận được `eligibleReviewers` trong phản hồi xem trước. Danh sách chỉ chứa quản lý đang hoạt động, được phân công tại chi nhánh của ca, khác người gửi và có quyền `shifts.verifyHandover`.
-- FE hiển thị tên và mã nhân viên trong ô **Quản lý xác nhận** rồi gửi ID đã chọn qua `reviewerId` của `POST /cash-shifts/:id/handover/request`. Thu ngân không phải sao chép hoặc nhập mã quản lý.
-- Trả `eligibleReviewers: []` khi không có người đủ điều kiện để FE báo rõ và chặn gửi. Nếu quản lý bị thu quyền hoặc chuyển chi nhánh sau khi tải danh sách, BE từ chối yêu cầu và FE tải lại danh sách.
-
-### 2.3. HANDOVER-02 · Từ chối và yêu cầu đếm lại
-
-Đề xuất `POST /cash-shifts/:id/handover/reject` nhận `handoverId` và lý do. Chỉ quản lý được chỉ định có quyền xác nhận mới được trả phiếu. BE lưu lịch sử, thông báo lý do cho người gửi và cho phép kiểm đếm, gửi lại. Ca vẫn chưa đóng. Chặn xử lý trùng hoặc xử lý đồng thời với xác nhận hay rút yêu cầu. Hiện `withdraw` chỉ dành cho người gửi, còn `confirmRecount` là xác nhận đã đếm lại khi duyệt.
-
-## 3. P1 · Nghiệp vụ còn thiếu
-
-### 3.1. Thay đổi trạng thái quầy
-
-| Mã | API đề xuất | Dữ liệu và hành vi |
-|---|---|---|
-| SHIFT-01 | `PATCH /pos-terminals/:id` | Đổi `isActive`, lưu lý do và dùng phiên bản để phát hiện ghi đồng thời. Chốt quy tắc với quầy có ca mở, giỏ đang xử lý hoặc giao dịch chưa chốt. |
-
-`GET /pos-terminals/:id/status` đã có trên POS và quản lý ca. Chỉ cần SHIFT-01 nếu cho phép tạm ngưng quầy độc lập với chi nhánh. Kích hoạt lại phải dùng quầy đã gắn với chi nhánh theo POS-TERM-01.
-
-
-### 3.2. Trả hàng bán và đổi món theo dòng
-
-[OrderLookup](src/pages/sales/OrderLookup.tsx) cho phép hoàn tiền theo giao dịch. Phiếu cũ trên máy chỉ dùng để tra cứu. BE cần quản lý số lượng được trả, giá trị sau ưu đãi, xử lý kho và trạng thái hoàn.
-
-| Mã | API đề xuất | Dữ liệu và hành vi |
-|---|---|---|
-| RET-01 | `GET /orders/:orderId/returnable-items` | Từng dòng gốc, số lượng mua, đã trả, còn trả, số tiền tối đa sau phân bổ giảm giá và hoàn trước đó. Có thể gộp vào chi tiết đơn. |
-| RET-02 | `POST /returns` | Tạo phiếu với `orderId, lines[], reason, mode`. Từng dòng có `orderItemId, quantity, disposition`. Nếu đổi món, nhận thông tin món thay thế để báo chênh lệch. |
-| RET-03 | `GET /returns` | Tra cứu theo mã phiếu, đơn, thời gian, trạng thái, chi nhánh, phân trang. |
-| RET-04 | `GET /returns/:id` | Chi tiết dòng, người lập và duyệt, hoàn tiền, đơn thay thế, bút toán kho, lịch sử và phiên bản. |
-| RET-05 | `POST /returns/:id/decision` | Duyệt hoặc từ chối theo quyền, lý do, phiên bản. Kiểm tra lại lượng và giá trị còn được trả. |
-| RET-06 | `POST /returns/:id/complete` | Hoàn tất các bước tài chính, đổi hàng và kho. Trả liên kết đến giao dịch hoàn, đơn mới, biến động kho và các bước đang chờ. |
-
-Dùng lại `POST /payments/:paymentId/refunds`. Chốt một bên điều phối hoàn tiền, tránh FE và BE cùng hoàn. Gửi lại sau lỗi kết nối không được hoàn, trả điểm hoặc nhập kho lần hai. Phân biệt bỏ hàng, không nhập lại và nhập lại có kiểm tra. Không tự cộng lại nguyên liệu của đồ uống đã pha. Tách khỏi trả hàng nhà cung cấp và khiếu nại.
-
-### 3.3. Tệp và chứng từ chi phí
-
-Các API `POST /files`, `GET /files/:id` và `DELETE /files/:id` đã dùng cho avatar, logo, phiếu nhập và chứng nhận lô. Mục đích `EXPENSE` đã có ở dịch vụ tệp. Phiếu chi vẫn cần tham chiếu tới tệp đã tải, xem M06. Kho private trên BE chính trả `503 FILES_UNAVAILABLE` trong lượt thử, cần cấu hình khi triển khai. Đây là việc cấu hình môi trường.
-
-### 3.4. Nhật ký thao tác
-
-`GET /audit-logs` đã dùng cho màn Nhật ký theo quyền và phạm vi. Chỉ bổ sung sự kiện cho nghiệp vụ mới nếu có yêu cầu nghiệp vụ cụ thể.
-
-## 4. Mở rộng API hiện có
-
-M02, M03, M08 và phần tồn theo lô của M09 đã tích hợp theo hợp đồng đợt 9. M04 đã hoàn thành trong 8B. Bảng theo dõi những phần mở rộng còn lại.
-
-| Mã | API hiện có | Phần cần bổ sung hoặc xác nhận |
-|---|---|---|
-| M01 · POS | `POST /pos/orders`, `POST /orders/quote` | Đã chốt được giỏ giữ bằng `draft: { id, lockVersion }`. Còn giảm thủ công, quyền, giới hạn và lý do. Nếu triển khai VAT, BE trả căn cứ tính, thuế suất, tiền thuế và tổng sau làm tròn. BE tính lại khi chốt. |
-| M05 · Công thức | Danh sách, chi tiết và cập nhật `/catalog/recipes` | Đã đọc và lưu `priority` P1–P3. Còn xác nhận giá vốn theo size và thời điểm định giá, cùng dữ liệu bước pha hoặc sản lượng nếu màn hình cần thêm. Thiếu giá nguyên liệu thì báo thiếu. |
-| M06 · Chứng từ chi phí | Các thao tác đọc và ghi `/expenses` | Nhận và trả `attachmentFileId`, giữ tương thích `attachmentName` cũ. Kiểm tra mục đích `EXPENSE`, người tải và quyền truy cập phiếu trước khi liên kết hoặc tải tệp. Chốt quy tắc thay thế và gỡ liên kết. |
-| M07 · Khuyến mãi | `/promotions`, `/promotions/:promotionId`, báo giá và tạo đơn | Đồng bộ nội dung ưu đãi, quy định viết tay đang lưu cục bộ. Nếu cần quà SKU riêng, chốt biến thể, số lượng, giá trị, tồn và hoàn trả. Chỉ thêm phạm vi ca khi khung giờ hiện có không đủ. Không cho FE tự cộng quà. |
-| M09 · Tồn và báo cáo | `/inventory/reports/stock`, `/inventory/movements`, `/reports/products` | Đã có báo cáo gộp theo mặt hàng hoặc lô, lọc ngày và ca theo luồng hiện có. Xác nhận cách tính giá vốn và các chỉ tiêu dự báo nếu triển khai. |
-| M10 · Báo cáo và xuất dữ liệu | `/reports/dashboard`, `/reports/sales`, `/reports/profit-loss`, `/reports/export` | Đợt 8 đã kiểm tra tiền hoàn trên doanh thu món, chiến dịch và cột CSV. Còn đối chiếu hoàn khác ngày bán và xác nhận báo cáo cho các nghiệp vụ đổi trả theo dòng hoặc VAT nếu triển khai. |
+- **Điểm đã đổi** · Lịch sử điểm cá nhân đã có. Riêng thẻ “Điểm Tích Lũy Đã Đổi” cần số tổng hợp cho cả kỳ và phạm vi chi nhánh. [Đặc tả hội viên](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/doc/modules/promotion/07-members.md) và [báo cáo](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/doc/modules/report/01-requirements.md) để nghiệp vụ đổi điểm ngoài phạm vi hiện tại. Nếu mở tính năng, chốt cách đổi, hủy và hoàn điểm, sau đó bổ sung tổng vào `GET /reports/customers`. Chỉ tính giao dịch đổi điểm hợp lệ, tách khỏi thu hồi do hoàn tiền và điều chỉnh điểm.
+- **Quyền xem lịch sử** · `reports.read` cho phép xem báo cáo. `members.read` cho phép xem giao dịch cá nhân toàn chuỗi. Nếu muốn quản lý chỉ xem lịch sử trong chi nhánh của mình, BE cần chốt phạm vi và lọc giao dịch tại máy chủ trước khi mở quyền đó.
+- **Giỏ giữ** · FE cảnh báo giảm thủ công phải nhập lại. Nếu cần giữ `manualDiscount`, mở rộng tạo, sửa, đọc và khôi phục `/pos/drafts`. Kiểm tra lại quyền và mức giảm tại thời điểm bán.
+- **Khuyến mãi và báo cáo** · Chốt nhu cầu quà theo SKU riêng, giới hạn theo ca, dự báo tồn và báo cáo đổi trả riêng. Hiện báo cáo bán hàng trừ tiền hoàn vào ngày của đơn gốc. Nếu cần xem dòng tiền theo ngày thực hoàn, định nghĩa thêm chỉ số riêng.
+- **Thanh toán thực** · Đợt 11 dùng Payment mô phỏng. Khi triển khai thu tiền qua nhà cung cấp, cần chốt nhà cung cấp, xác nhận giao dịch, hoàn tiền và đối soát. VAT ngoài phạm vi đợt 11.
 
 ## 5. P2 · Chỉ triển khai khi xác nhận nghiệp vụ
 
@@ -133,12 +101,12 @@ Tám route này nằm ngoài danh mục kế hoạch. Mã FE hiện hành có đ
 | `GET /customers` | Đã nối danh bạ hội viên. |
 | `POST /customers` | Đã nối đăng ký hội viên cho nhân viên thao tác. |
 | `GET /customers/:customerId` | Chưa thấy điểm gọi riêng cho chi tiết hội viên. |
-| `GET /customers/:customerId/loyalty-transactions` | Đã nối lịch sử điểm trên trang Khách hàng. |
+| `GET /customers/:customerId/loyalty-transactions` | Trang Khách hàng và nút **Xem Lịch Sử** ở Báo cáo khách hàng dùng chung bảng lịch sử, tải theo ID và quyền `members.read`. |
 | `GET /complaints` | Đã nối danh sách khiếu nại trên trang Trả hàng bán. |
 | `GET /complaints/:complaintId` | Chưa thấy điểm gọi riêng cho chi tiết khiếu nại. |
 | `POST /complaints/:complaintId/respond` | Đã nối phản hồi khiếu nại theo quyền. |
 
-Điểm gọi FE ở [Khách hàng](src/pages/sales/CustomersPage.tsx) và [Trả hàng bán](src/pages/sales/SalesReturnsPage.tsx). Nguồn hợp đồng ở [router Promotion](https://github.com/AnnieEvar/MilktyWay-BE/blob/1abcf88/src/modules/promotion/http/promotion.routes.ts) và [router Order](https://github.com/AnnieEvar/MilktyWay-BE/blob/1abcf88/src/modules/order/http/order.routes.ts).
+Điểm gọi FE ở [Khách hàng](src/pages/sales/CustomersPage.tsx), [Báo cáo khách hàng](src/pages/reports/CustomerReportPage.tsx), [bảng lịch sử điểm](src/pages/sales/LoyaltyHistoryTable.tsx) và [Trả hàng bán](src/pages/sales/SalesReturnsPage.tsx). Nguồn hợp đồng ở [router Promotion](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/promotion/http/promotion.routes.ts) và [router Order](https://github.com/AnnieEvar/MilktyWay-BE/blob/cbca3ec/src/modules/order/http/order.routes.ts).
 
 ### 6.2. Các hợp đồng cần tái sử dụng
 
@@ -157,15 +125,3 @@ Tám route này nằm ngoài danh mục kế hoạch. Mã FE hiện hành có đ
 3. **Nhất quán** · Tiền VND nguyên, lượng kho theo đơn vị và độ chính xác hiện hành, ngày nghiệp vụ theo giờ Việt Nam. Phân biệt giá trị 0 với dữ liệu chưa có. Dùng phiên bản cho bản ghi có thể sửa đồng thời và khóa chống lặp cho thao tác có tác động tài chính hoặc tồn.
 4. **Trường hợp bắt buộc thử** · Hai máy cùng khôi phục giỏ, mất phản hồi khi chốt, thu hồi quyền giữa phiên, dùng lại OTP đặt lại mật khẩu, hai người ký trùng, hoàn vượt hạn mức, tệp khác chi nhánh và công thức đổi sau bước xem trước. Kiểm tra cả trường hợp BE từ chối và đảm bảo không phát sinh bản ghi thừa.
 5. **Bàn giao** · Mỗi nhóm cần có route thực tế, quyền, schema, ví dụ request và response, dữ liệu thử và kết quả kiểm thử với BE. Phân biệt bằng chứng gọi BE thật với kiểm thử bằng phản hồi mô phỏng.
-
-### Thứ tự xử lý đề xuất sau đợt 10E
-
-1. Bổ sung `expectedShiftId` cho đơn POS, thống nhất quyền thu ngân chỉ được phân công chi nhánh, bổ sung danh sách quản lý theo ca và luồng yêu cầu đếm lại. Cấu hình kho tệp riêng, SMTP cho môi trường triển khai.
-2. Nối tham chiếu tệp cho chi phí và chốt quy tắc tạm ngưng quầy.
-3. Thống nhất hợp đồng đổi trả theo dòng và các phần mở rộng còn lại theo nhu cầu.
-
-**Việc đã xử lý ở FE.** Sidebar Cài đặt đã áp dụng quyền theo vai trò. Trang Lô sản xuất đếm riêng mẻ Không đạt QC từ các bản ghi `FAILED` của `GET /inventory/batches` trong phạm vi được phép xem.
-
-### Nguồn và giới hạn
-
-Danh sách dựa trên router và schema BE tại mốc local đã nêu. Đợt 9A đã xác nhận xóa hết mã trên cùng giỏ bằng PATCH, GET và thao tác khôi phục trên BE local. R2 thật và SMTP ngoài chưa được kiểm chứng. Chi tiết kiểm thử các phần hoàn thành nằm trong [tổng kết tích hợp FE](TONG_KET_TICH_HOP_API_FE.md).

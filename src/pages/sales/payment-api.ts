@@ -23,9 +23,10 @@ export type Reconciliation = {
   }[];
 };
 
-export function canReconcileTerminal(terminalId: string, actor = getBackendStaff()) {
-  return !!actor && (actor.role !== "POS_STAFF" ||
-    (!!terminalId && actor.assignments.some(a => a.terminalId === terminalId)));
+export function canUsePaymentShift({ branchId, terminalId }: Pick<ShiftRecord, "branchId" | "terminalId">, actor = getBackendStaff()) {
+  return !!actor && (actor.role === "ADMIN" || actor.assignments.some(assignment =>
+    assignment.branchId === branchId &&
+    (actor.role !== "POS_STAFF" || !assignment.terminalId || assignment.terminalId === terminalId)));
 }
 
 export const cashMethod = (method: Method) => method === "CASH" || method === "COD";
@@ -106,6 +107,10 @@ export function paymentError(error: unknown) {
     if (error.status === 403) return "Bạn không có quyền thao tác tại chi nhánh hoặc quầy này.";
     if (error.status === 401) return "Phiên đăng nhập đã hết hạn.";
     if (error.status === 429) return "Thao tác quá nhanh. Vui lòng đợi rồi thử lại.";
+    if (error.code === "PA_REFUND_EXCEEDS_PAYMENT" && typeof error.details?.reservedVnd === "number" &&
+      error.details.reservedVnd > 0 && typeof error.details.refundableVnd === "number") {
+      return `Giao dịch đang giữ ${error.details.reservedVnd.toLocaleString("vi-VN")} đ cho phiếu trả. Có thể hoàn riêng tối đa ${error.details.refundableVnd.toLocaleString("vi-VN")} đ.`;
+    }
     if (error.code?.startsWith("PA_") || error.code?.startsWith("OR_")) return error.message;
   }
   if (error instanceof Error && error.message.startsWith("Còn yêu cầu")) return error.message;

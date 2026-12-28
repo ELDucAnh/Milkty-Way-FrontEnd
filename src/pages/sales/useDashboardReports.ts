@@ -9,6 +9,7 @@ export interface Totals {
   grossSalesVnd: number;
   memberDiscountVnd?: number;
   promotionDiscountVnd?: number;
+  manualDiscountVnd?: number;
   discountVnd: number;
   discountRatePercent?: number;
   netSalesVnd: number;

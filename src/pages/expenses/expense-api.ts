@@ -17,9 +17,12 @@ export interface ExpenseFields {
   amountVnd: number;
   expenseDate: string;
   description: string;
-  attachmentName: string | null;
+  attachmentName?: string | null;
+  attachmentFileId?: string | null;
 }
 export interface Expense extends ExpenseFields {
+  attachmentName: string | null;
+  attachment?: { fileId: string; name: string } | null;
   id: string;
   code: string;
   branch: BranchRef;

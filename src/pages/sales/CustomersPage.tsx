@@ -10,6 +10,7 @@ import { InventoryError, useInventoryQuery } from "../inventory/inventory-ui";
 import { inventoryError } from "../inventory/inventory-api";
 import { canOperate, operationPage, readOperation, writeOperation } from "../shared/operations-api";
 import { formatCurrency, formatDateTime, SalesPageHeader } from "./sales-support";
+import LoyaltyHistoryTable from "./LoyaltyHistoryTable";
 
 type MemberTier = "member" | "silver" | "gold" | "vip";
 type BackendMemberTier = "BRONZE" | "SILVER" | "GOLD" | "VIP";
@@ -26,27 +27,6 @@ interface BackendMemberDto {
   completedOrders: number;
   spending12MonthsVnd: number;
   lastOrderAt: string | null;
-}
-
-interface BackendLoyaltyEntry {
-  id: string;
-  type: "EARN" | "REVOKE" | "REDEEM" | "ADJUST";
-  points: number;
-  balanceAfter: number;
-  note: string;
-  expiresAt: string | null;
-  createdAt: string;
-  order: { id: string; code: string; totalVnd: number } | null;
-}
-
-interface PointTransaction {
-  id: string;
-  invoiceId: string;
-  createdAt: string;
-  action: string;
-  amount: number;
-  points: number;
-  balance: number;
 }
 
 interface Customer {
@@ -198,13 +178,6 @@ function toCustomer(dto: BackendMemberDto): Customer {
   };
 }
 
-const LOYALTY_TYPE_LABEL: Record<BackendLoyaltyEntry["type"], string> = {
-  EARN: "Tích điểm đơn hàng",
-  REVOKE: "Thu hồi điểm hoàn đơn",
-  REDEEM: "Đổi điểm ưu đãi",
-  ADJUST: "Điều chỉnh điểm",
-};
-
 const tierLabels: Record<MemberTier, string> = {
   member: "Hạng Thành Viên",
   silver: "Hạng Bạc",
@@ -269,30 +242,6 @@ export default function CustomersPage() {
       setPage((cur) => Math.min(cur, Math.max(1, Math.ceil(totalMembers / PAGE_SIZE))));
     }
   }, [totalMembers]);
-
-  const loadTransactions = useCallback(() => {
-    if (!canReadList || !selectedCustomer) {
-      return Promise.resolve({ data: [] as BackendLoyaltyEntry[], meta: { page: 1, pageSize: 50, total: 0 } });
-    }
-    return operationPage<BackendLoyaltyEntry>(
-      `/customers/${encodeURIComponent(selectedCustomer.id)}/loyalty-transactions`,
-      1,
-      {},
-      50,
-    );
-  }, [canReadList, selectedCustomer?.id]);
-
-  const historyQuery = useInventoryQuery(loadTransactions, inventoryError);
-
-  const selectedHistory: PointTransaction[] = (historyQuery.data?.data ?? []).map((tx) => ({
-    id: tx.id,
-    invoiceId: tx.order?.code ?? "—",
-    createdAt: formatDateTime(tx.createdAt),
-    action: tx.note || LOYALTY_TYPE_LABEL[tx.type] || tx.type,
-    amount: tx.order?.totalVnd ?? 0,
-    points: tx.points,
-    balance: tx.balanceAfter,
-  }));
 
   const activePointCount = visibleCustomers.filter((c) => c.points > 0).length;
   const pageSpendTotal = visibleCustomers.reduce((sum, c) => sum + c.spending12Months, 0);
@@ -767,7 +716,7 @@ export default function CustomersPage() {
       )}
 
       {/* Bảng Lịch sử & Tiến trình thăng hạng của khách hàng được chọn */}
-      {selectedCustomer && (
+      {canReadList && selectedCustomer && (
         <section id="customer-history-section" className="card scroll-mt-24" aria-labelledby="history-title">
           <div className="card-header pb-3 mb-4 border-b border-[var(--border)] flex justify-between items-center flex-wrap gap-3">
             <div>
@@ -857,70 +806,7 @@ export default function CustomersPage() {
             </PageFilterField>
           </PageFilter>
 
-          <InventoryError message={historyQuery.error} retry={historyQuery.reload} />
-          <div className="overflow-x-auto">
-            <table className="data-table w-full">
-              <thead>
-                <tr>
-                  <th>Thời Gian</th>
-                  <th>Hóa Đơn Tham Chiếu</th>
-                  <th>Nội Dung Giao Dịch</th>
-                  <th className="text-right">Giá Trị Đơn</th>
-                  <th className="text-center">Biến Động Điểm</th>
-                  <th className="text-right">Số Dư Sau GD</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyQuery.loading ? (
-                  <tr>
-                    <td colSpan={6} className="text-center py-6 text-[var(--muted)]" role="status">
-                      Đang tải lịch sử điểm…
-                    </td>
-                  </tr>
-                ) : (() => {
-                  const hQuery = appliedHistorySearch.toLocaleLowerCase("vi-VN");
-                  const filteredHistory = selectedHistory.filter(
-                    (tx) =>
-                      !hQuery ||
-                      `${tx.invoiceId} ${tx.action} ${tx.createdAt}`
-                        .toLocaleLowerCase("vi-VN")
-                        .includes(hQuery),
-                  );
-                  if (filteredHistory.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={6} className="text-center py-6 text-[var(--muted)]">
-                          {appliedHistorySearch
-                            ? `Không tìm thấy hóa đơn / giao dịch nào khớp với "${appliedHistorySearch}".`
-                            : "Chưa có giao dịch tích điểm nào cho hội viên này."}
-                        </td>
-                      </tr>
-                    );
-                  }
-                  return filteredHistory.map((tx) => (
-                    <tr key={tx.id}>
-                      <td className="text-xs text-[var(--muted)] whitespace-nowrap">{tx.createdAt}</td>
-                      <td>
-                        <span className="font-mono text-xs text-[var(--muted)]">{tx.invoiceId}</span>
-                      </td>
-                      <td className="text-sm font-medium">{tx.action}</td>
-                      <td className="text-right font-semibold text-xs">
-                        {tx.amount > 0 ? formatCurrency(tx.amount) : "—"}
-                      </td>
-                      <td className="text-center font-bold">
-                        <span className={tx.points >= 0 ? "text-emerald-600" : "text-red-500"}>
-                          {tx.points > 0 ? `+${tx.points}` : tx.points}
-                        </span>
-                      </td>
-                      <td className="text-right font-bold text-[var(--primary)]">
-                        {tx.balance.toLocaleString("vi-VN")} điểm
-                      </td>
-                    </tr>
-                  ));
-                })()}
-              </tbody>
-            </table>
-          </div>
+          <LoyaltyHistoryTable customerId={selectedCustomer.id} search={appliedHistorySearch} />
         </section>
       )}
 

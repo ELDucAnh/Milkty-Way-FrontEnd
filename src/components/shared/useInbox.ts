@@ -71,6 +71,7 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
         "/production/batches",
         "/reports/profit-loss",
         "/sales",
+        "/sales/shifts",
       ].includes(n.path) ||
       !canVisit(n.path)
     ) {
@@ -81,7 +82,7 @@ export function useInbox(staffId: string | null, expanded: boolean, close: () =>
       if (!n.readAt) await mark(n, true);
       reload();
       close();
-      navigate(n.path);
+      navigate(n.path, { state: n.path === "/sales/shifts" ? { fromShiftNotification: true } : undefined });
     });
   }
   function bulk(action: "READ" | "ARCHIVE_READ") {

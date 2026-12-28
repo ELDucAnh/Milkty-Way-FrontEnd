@@ -24,7 +24,7 @@ import { usePromotionData } from "./usePromotionData";
 import { canOperate } from "../shared/operations-api";
 import {
     activatePromotion, channelText, conflictCodesFor, deletePromotionDraft, needsProductLookup, loadPromotionProducts, promotionDetail,
-    promotionEnd, promotionError, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
+    promotionEnd, promotionError, promotionTextLimits, ruleText, savePromotion, usageCapacity, type Promotion, type PromotionFields,
 } from "./promotions-api";
 
 type PromotionStatus = Lowercase<Promotion["effectiveStatus"]>;
@@ -40,20 +40,21 @@ function shiftFor(from: string, to: string): PromotionShift | "custom" {
         shiftHours[key][0] === from && shiftHours[key][1] === to) ?? "custom";
 }
 
-// Free-form labels have no fields in the API. Keep them separate from the
-// public description and never use them in pricing or eligibility checks.
 function noteKey(row: Promotion) {
     return `milktyway.promotion.notes:${getBackendStaff()?.id}:${row.id}`;
 }
 
-function promotionNotes(row: Promotion) {
+function legacyNotes(row: Promotion) {
     try {
-        const notes = JSON.parse(localStorage.getItem(noteKey(row)) ?? "null");
-        if (typeof notes?.benefit === "string" && typeof notes?.naturalRuleText === "string") return {
-            benefit: String(notes.benefit), naturalRuleText: String(notes.naturalRuleText) || null,
-        };
-    } catch { /* Storage can be unavailable. Use the API configuration. */ }
-    return { benefit: "", naturalRuleText: null };
+        const raw = localStorage.getItem(noteKey(row));
+        if (!raw) return null;
+        const notes = JSON.parse(raw);
+        const benefit = !row.benefit && typeof notes?.benefit === "string" ? notes.benefit.trim() : "";
+        const naturalRuleText = !row.naturalRuleText && typeof notes?.naturalRuleText === "string" ? notes.naturalRuleText.trim() : "";
+        return benefit || naturalRuleText ? { raw, benefit, naturalRuleText } : null;
+    } catch {
+        return null;
+    }
 }
 const channels = {
     all: ["COUNTER", "TAKEAWAY", "ONLINE"],
@@ -72,7 +73,7 @@ function formFor(row: Promotion): PromotionForm {
         name: row.name, code: row.code, description: row.description,
         startDate: dateText(row.startsOn), endDate: dateText(row.endsOn),
         hourFrom: row.hourFrom, hourTo: row.hourTo, channel: channel ?? "all",
-        ...promotionNotes(row), giftProductId: "",
+        benefit: row.benefit ?? "", naturalRuleText: row.naturalRuleText ?? "", giftProductId: "",
         branchMode: row.branchMode.toLowerCase() as PromotionForm["branchMode"],
         branchIds: row.branches.map(branch => branch.id),
         productId: row.product?.id ?? "", productCategory: row.category?.id ?? "",
@@ -111,8 +112,13 @@ function fieldsFor(form: PromotionForm, editing: Promotion | null): PromotionFie
     if (branchMode !== "ALL" && !form.branchIds.length && !(editing?.branchMode === branchMode && !editing.branches.length)) {
         throw new Error("Chọn ít nhất một chi nhánh.");
     }
+    const benefit = form.benefit.trim();
+    const naturalRuleText = form.naturalRuleText.trim();
+    if (benefit.length > promotionTextLimits.benefit || naturalRuleText.length > promotionTextLimits.naturalRuleText) {
+        throw new Error("Nội dung ưu đãi tối đa 200 ký tự, quy định tối đa 2.000 ký tự.");
+    }
     return {
-        code, name: form.name.trim(), description: form.description.trim(), startsOn, endsOn,
+        code, name: form.name.trim(), description: form.description.trim(), benefit, naturalRuleText, startsOn, endsOn,
         hourFrom: form.hourFrom, hourTo: form.hourTo, channels: channels[form.channel],
         branchMode, branchIds: branchMode === "ALL" ? [] : form.branchIds,
         productId: form.productId || null, categoryId: form.productCategory || null,
@@ -135,7 +141,7 @@ interface PromotionForm {
     hourTo: string;
     channel: PromotionChannel;
     benefit: string;
-    naturalRuleText: string | null;
+    naturalRuleText: string;
     giftProductId: string;
     branchMode: "all" | "include" | "exclude";
     stackWithMemberTier: boolean;
@@ -213,7 +219,7 @@ function createForm(): PromotionForm {
         hourTo: "22:00",
         channel: "all",
         benefit: "",
-        naturalRuleText: null,
+        naturalRuleText: "",
         giftProductId: "",
         branchMode: "include",
         branchIds: [],
@@ -293,12 +299,11 @@ export default function PromotionsPage() {
     const isChainAdmin = canOperate("promotions.manage");
     const userBranch = scopedBranch();
     const { campaigns, locations, branches, branchIds, dataError, retryFailed } = usePromotionData();
-    const [notesRevision, setNotesRevision] = useState(0);
-    const rows = useMemo(() => (campaigns.data ?? []).map(row => ({
-        ...row, ...promotionNotes(row),
-    })), [campaigns.data, notesRevision]);
+    const rows = campaigns.data ?? [];
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [editing, setEditing] = useState<Promotion | null>(null);
+    const [oldNotes, setOldNotes] = useState<ReturnType<typeof legacyNotes>>(null);
+    const [importedNotes, setImportedNotes] = useState(false);
     const [readOnly, setReadOnly] = useState(false);
     const [ending, setEnding] = useState("");
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -369,6 +374,8 @@ export default function PromotionsPage() {
             ]);
             setCategories(groups);
             setEditing(detail);
+            setOldNotes(detail && !view && detail.status !== "ENDED" ? legacyNotes(detail) : null);
+            setImportedNotes(false);
             setConfirmDelete(false);
             setReadOnly(view || detail?.status === "ENDED");
             setForm(detail ? formFor(detail) : createForm());
@@ -417,19 +424,13 @@ export default function PromotionsPage() {
         try {
             const saved = await savePromotion(fieldsFor(form, editing), editing);
             setIsCreateOpen(false);
-            const notes = { benefit: form.benefit.trim(), naturalRuleText: form.naturalRuleText?.trim() ?? "" };
-            const previous = editing && promotionNotes(editing);
-            if ((previous?.benefit ?? "") !== notes.benefit || (previous?.naturalRuleText ?? "") !== notes.naturalRuleText) {
-                try {
-                    if (notes.benefit || notes.naturalRuleText) localStorage.setItem(noteKey(saved), JSON.stringify(notes));
-                    else localStorage.removeItem(noteKey(saved));
-                    setNotesRevision(revision => revision + 1);
-                    toast.info("Nội dung ưu đãi và quy định viết tay chỉ lưu trên trình duyệt này.");
-                } catch {
-                    toast.error("Trình duyệt không lưu được phần ghi chú khuyến mãi.");
-                }
-            }
             if (saved === editing) return;
+            if (editing && oldNotes && importedNotes) {
+                try {
+                    const key = noteKey(editing);
+                    if (localStorage.getItem(key) === oldNotes.raw) localStorage.removeItem(key);
+                } catch { /* The campaign has already been saved. */ }
+            }
             reload();
             toast.success("Đã lưu chương trình khuyến mãi.");
         } catch (error) {
@@ -710,7 +711,7 @@ export default function PromotionsPage() {
                                             </div>
 
                                             <p className="table-item-rule">
-                                                {row.naturalRuleText ?? ruleText(row.usageLimit, row.usageScope, row.oncePerMember)}
+                                                {row.naturalRuleText || ruleText(row.usageLimit, row.usageScope, row.oncePerMember)}
                                             </p>
 
                                             {row.description && (
@@ -952,7 +953,10 @@ export default function PromotionsPage() {
                             type="button"
                             className="btn btn-secondary h-10 text-xs"
                             disabled={saving}
-                            onClick={() => setForm(editing ? formFor(editing) : createForm())}
+                            onClick={() => {
+                                setForm(editing ? formFor(editing) : createForm());
+                                setImportedNotes(false);
+                            }}
                         >
                             Nhập lại dữ liệu
                         </button>
@@ -1198,6 +1202,7 @@ export default function PromotionsPage() {
                                 id="promo-benefit"
                                 label="Nội dung ưu đãi"
                                 placeholder="Ví dụ: Tặng 1 phần trân châu hoàng kim"
+                                maxLength={promotionTextLimits.benefit}
                                 value={form.benefit}
                                 onChange={event => updateForm("benefit", event.target.value)}
                             />
@@ -1288,11 +1293,24 @@ export default function PromotionsPage() {
 
                             <PromotionInput
                                 id="promo-natural-rule"
-                                label="Quy định dễ hiểu *"
-                                required
-                                value={form.naturalRuleText ?? (form.usageLimit ? ruleText(Number(form.usageLimit), form.usageScope.toUpperCase() as PromotionFields["usageScope"], form.oncePerMember) : "")}
+                                label="Quy định dễ hiểu"
+                                maxLength={promotionTextLimits.naturalRuleText}
+                                value={form.naturalRuleText}
+                                placeholder={form.usageLimit ? ruleText(Number(form.usageLimit), form.usageScope.toUpperCase() as PromotionFields["usageScope"], form.oncePerMember) : undefined}
                                 onChange={event => updateForm("naturalRuleText", event.target.value)}
                             />
+
+                            {oldNotes && !importedNotes && <button type="button" className="btn btn-secondary btn-sm mt-2"
+                                onClick={() => {
+                                    setForm(current => ({
+                                        ...current,
+                                        benefit: current.benefit || oldNotes.benefit,
+                                        naturalRuleText: current.naturalRuleText || oldNotes.naturalRuleText,
+                                    }));
+                                    setImportedNotes(true);
+                                }}>
+                                Xem lại nội dung lưu trên trình duyệt
+                            </button>}
 
                             <p className="text-xs text-[var(--muted)] mt-2 mb-3">
                                 Trần tính theo lượt checkout, không xác minh số người duy nhất.

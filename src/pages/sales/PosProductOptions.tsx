@@ -5,7 +5,7 @@ import { MAX_LINE_OPTIONS, MAX_LINE_QUANTITY, type CartLine, type MenuOptionGrou
 
 type Selection = Record<string, number>;
 
-export default function PosProductOptions({defaultPercent, product, groups, busy, onClose, onAdd, onReportShortage }: {
+export default function PosProductOptions({ defaultPercent, product, groups, busy, onClose, onAdd, onReportShortage, hidePreparationNote }: {
   product: MenuProduct;
 defaultPercent?:number;
   groups: MenuOptionGroup[];
@@ -13,6 +13,7 @@ defaultPercent?:number;
   onClose: () => void;
   onAdd: (line: CartLine) => Promise<string | undefined>;
   onReportShortage?: () => void;
+  hidePreparationNote?: boolean;
 }) {
   const [variantId, setVariantId] = useState(() => product.variants.find((variant) => variant.isAvailable)?.id ?? "");
 const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.optionGroups.flatMap(group=>{
@@ -142,7 +143,7 @@ const [selected,setSelected]=useState<Selection>(()=>Object.fromEntries(product.
             {product.comboItems.map((item) => <li key={item.variantId}>{item.productName} · {item.sku} × {item.quantity}</li>)}
           </ul>
         )}
-        <label className="form-label">Ghi chú pha chế<textarea className="form-input" placeholder="Ví dụ: Ít đá, mang đi ngay..." maxLength={200} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>
+        {!hidePreparationNote && <label className="form-label">Ghi chú pha chế<textarea className="form-input" placeholder="Ví dụ: Ít đá, mang đi ngay..." maxLength={200} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>}
         {unitEstimate !== null && <div className="flex items-center justify-between gap-3 text-sm"><span>Đơn giá tùy chọn: <strong className="text-[var(--primary)]">{formatCurrency(unitEstimate)}</strong></span>
           {onReportShortage && <button type="button" className="btn btn-ghost btn-sm" onClick={onReportShortage}>Báo hết nguyên liệu</button>}
         </div>}

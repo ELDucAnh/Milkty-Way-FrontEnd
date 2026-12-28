@@ -1078,7 +1078,7 @@ export default function DashboardPage() {
             <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/30 p-3 space-y-1">
               <div className="font-semibold text-emerald-900 dark:text-emerald-200">Công thức tính Doanh thu thuần</div>
               <div className="text-[var(--muted)]">
-                <b>Doanh thu gộp</b> − <b>Giảm hạng TV</b> − <b>Khuyến mãi</b> − <b>Tiền hoàn</b> = <b>Doanh thu thuần</b>
+                <b>Doanh thu gộp</b> − <b>Giảm hạng TV</b> − <b>Khuyến mãi</b> − <b>Giảm thủ công</b> − <b>Tiền hoàn</b> = <b>Doanh thu thuần</b>
               </div>
             </div>
             <div className="rounded-xl border border-[var(--border)] overflow-hidden">
@@ -1093,8 +1093,10 @@ export default function DashboardPage() {
                     <td className="px-3 py-2 text-right font-semibold text-amber-600 tabular-nums">−{formatCurrency(current?.memberDiscountVnd ?? 0)}</td>
                   </tr>
                   <tr className="border-b border-[var(--border)]">
-                    <td className="px-3 py-2 text-[var(--muted)]">(−) Chiết khấu khuyến mãi</td>
-                    <td className="px-3 py-2 text-right font-semibold text-amber-600 tabular-nums">−{formatCurrency(current?.promotionDiscountVnd ?? current?.discountVnd ?? 0)}</td>
+                    <td className="px-3 py-2 text-[var(--muted)]">(−) Khuyến mãi và giảm thủ công</td>
+                    <td className="px-3 py-2 text-right font-semibold text-amber-600 tabular-nums">−{formatCurrency(current
+                      ? (current.promotionDiscountVnd ?? current.discountVnd - (current.memberDiscountVnd ?? 0) - (current.manualDiscountVnd ?? 0)) + (current.manualDiscountVnd ?? 0)
+                      : 0)}</td>
                   </tr>
                   <tr className="border-b border-[var(--border)]">
                     <td className="px-3 py-2 text-[var(--muted)]">(−) Tiền đã hoàn (Refunds)</td>

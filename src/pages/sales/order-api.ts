@@ -66,6 +66,7 @@ confirmDueAt?:string|null;
     createdById: string | null;
     items: Array<{
         id: string;
+        variantId: string;
     productId: string;
         productName: string;
         sizeCode: string;
@@ -73,11 +74,13 @@ confirmDueAt?:string|null;
         unitPriceVnd: number;
         lineTotalVnd: number;
         note: string;
-        options: Array<{ optionValueId: string; name: string; quantity: number }>;
+        options: Array<{ optionValueId: string; name: string; quantity: number; isDefaultApplied?: boolean; unitPriceVnd?: number }>;
     }>;
     subtotalVnd: number;
     memberDiscountVnd: number;
     promotionDiscountVnd?: number;
+    manualDiscountVnd?: number;
+    manualDiscount?: { percent: number; reason: string; byId: string | null } | null;
     shippingFeeVnd: number;
     note: string;
     cancelReason: keyof typeof orderCancelReasons | null;
@@ -123,9 +126,9 @@ export async function countOrdersByPayment(filters: Record<string, string>) {
 }
 
 export const getOrder = (idOrCode: string) => readOperation<OrderDetail>(`${ordersPath}/${encodeURIComponent(idOrCode)}`);
-export function orderDiscountVnd(order: { memberDiscountVnd: number; promotionDiscountVnd?: number }) {
+export function orderDiscountVnd(order: { memberDiscountVnd: number; promotionDiscountVnd?: number; manualDiscountVnd?: number }) {
     // BE has already removed the member share when a promotion excludes it.
-    return order.memberDiscountVnd + (order.promotionDiscountVnd ?? 0);
+    return order.memberDiscountVnd + (order.promotionDiscountVnd ?? 0) + (order.manualDiscountVnd ?? 0);
 }
 
 export const orderBillPath = (code: string) => `/invoices/invoice-details?${new URLSearchParams({ orderCode: code })}`;
